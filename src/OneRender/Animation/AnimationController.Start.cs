@@ -75,6 +75,7 @@ internal sealed partial class AnimationController
                 inst.CountsTree = CountsTree(resolved);
                 if (inst.CountsTree)
                 {
+                    _anyCounts = true;
                     Recount(tree, node, inst);
                 }
 

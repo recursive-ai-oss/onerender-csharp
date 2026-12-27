@@ -162,6 +162,15 @@ public class CustomPropertyTransitionTests
     }
 
     [Fact]
+    public void AKeyframeValueWithAttrReadsTheElementsAttribute()
+    {
+        string html = Ix.Head.Replace("</style>", "@property --n{syntax:'<number>';inherits:false;initial-value:0}@keyframes k{from,to{--n:attr(data-n type(<number>))}}#a{animation:k 1s linear both}</style>", StringComparison.Ordinal) + "<div id=a data-n=42></div></body></html>";
+        InteractivePage p = InteractivePage.Create(html, new HtmlPageOptions(FontProviders.CreateDefault()) { ViewportWidth = 400, ViewportHeight = 300, AnimationTime = 0 });
+        p.Advance(500);
+        Assert.Equal("42", p.GetResolvedValue(Ix.Id(p, "a"), "--n"));
+    }
+
+    [Fact]
     public void ADiscreteKeyframeAnimationSwapsAtHalfAndFiresItsEvents()
     {
         InteractivePage p = Page("@property --p{syntax:'<custom-ident>';inherits:false;initial-value:a}@keyframes k{from{--p:a}to{--p:b}}#a{width:50px;height:50px;animation:k 1s linear both}");

@@ -602,6 +602,7 @@ internal sealed partial class AnimationController : IStyleHolder
             RecalcNode(tree, node, null, true, tree.OldStyleOf(node), now);
         }
 
+        RecountSiblings(tree, now);
         RecalcSvg(tree, now, true);
         RefollowChanged(tree);
         _preserveRows = false;

@@ -11,6 +11,43 @@ internal sealed partial class AnimationController
     private readonly Dictionary<int, (int Index, int Count)> _siblingPositions = [];
     private int _siblingPositionsStamp = -1;
 
+    // Set once an animation counts, so that pages without one do not look through their effects at every change.
+    private bool _anyCounts;
+
+    // An element whose siblings came or went keeps its style, so nothing else looks at it again: those whose numbers changed are recalculated.
+    private void RecountSiblings(StyledTree tree, double now)
+    {
+        if (!_anyCounts)
+        {
+            return;
+        }
+
+        List<int>? stale = null;
+        foreach (ElementEffects e in _effects.Values)
+        {
+            foreach (AnimationInstance inst in e.Animations)
+            {
+                if (inst.CountsTree && e.Stamp != _stamp && e.NodeIndex >= 0 && e.NodeIndex < tree.Count
+                    && SiblingPosition(tree, e.NodeIndex) != (inst.SiblingIndex, inst.SiblingCount))
+                {
+                    (stale ??= []).Add(e.NodeIndex);
+                    break;
+                }
+            }
+        }
+
+        if (stale is null)
+        {
+            return;
+        }
+
+        stale.Sort();
+        foreach (int node in stale)
+        {
+            RecalcNode(tree, node, null, true, tree.StyleOf(node), now);
+        }
+    }
+
     // Whether the element's numbers differ from those the animation's values were computed with, which are replaced by the current ones.
     private bool Recount(StyledTree tree, int node, AnimationInstance inst)
     {
