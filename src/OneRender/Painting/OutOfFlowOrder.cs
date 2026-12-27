@@ -120,9 +120,12 @@ internal sealed class OutOfFlowOrder
         }
     }
 
+    // An absolutely positioned child of a flex or grid container is left alone: the walk already paints it as an item of order 0 among
+    // items whose `order` moves them (Flexbox §5.4.1).
     private bool IsOutOfFlowFragment(int f) =>
         (FragmentKind)_tree.KindOf(f) == FragmentKind.Box && _tree.BoxOf(f) is var b && b >= 0
-        && _boxes.Make(b).Values.Position is PositionKind.Absolute or PositionKind.Fixed;
+        && _boxes.Make(b).Values.Position is PositionKind.Absolute or PositionKind.Fixed
+        && (_boxes.ParentOf(b) is var p && (p < 0 || _boxes.Make(p).Context is not (FormattingContext.Flex or FormattingContext.Grid)));
 
     private int RankOf(int f) => (FragmentKind)_tree.KindOf(f) == FragmentKind.Box && _tree.BoxOf(f) is var b && b >= 0 ? _boxRank[b] : 0;
 
