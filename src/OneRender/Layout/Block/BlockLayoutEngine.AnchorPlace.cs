@@ -140,6 +140,32 @@ public sealed partial class BlockLayoutEngine
             _anShrinkY = false;
         }
 
+        KeepZeroed(box);
+        ResolveAnchorExpressions(an, ref lv, cbw, cbh);
+        KeepResolved(box, an, ref lv);
+    }
+
+    private void KeepZeroed(int box)
+    {
+        int node = _boxes.NodeIndexOf(box);
+        if (AnchorScrollState is null || node < 0)
+        {
+            return;
+        }
+
+        int axes = (_anZeroX ? 1 : 0) | (_anZeroY ? 2 : 0);
+        if (axes != 0)
+        {
+            AnchorScrollState.AutoIsZero[node] = axes;
+        }
+        else if (AnchorScrollState.AutoIsZero.Count > 0)
+        {
+            AnchorScrollState.AutoIsZero.Remove(node);
+        }
+    }
+
+    private void ResolveAnchorExpressions(AnchorStyle an, ref ComputedValues lv, double cbw, double cbh)
+    {
         if (an.Exprs is null)
         {
             return;
@@ -157,7 +183,7 @@ public sealed partial class BlockLayoutEngine
             // The expression belongs to the property as written; the style being changed is the frame's view of it.
             AnchorSlot slot = MapSlot(_anFrame, written);
             double basis = slot is AnchorSlot.Top or AnchorSlot.Bottom or AnchorSlot.Height or AnchorSlot.MinHeight or AnchorSlot.MaxHeight ? cbh : cbw;
-            double val = ex.Eval(_anEnv, written, basis);
+            double val = ex.Eval(_anEnv!, written, basis);
             switch (slot)
             {
                 case AnchorSlot.Top:
@@ -353,6 +379,8 @@ public sealed partial class BlockLayoutEngine
         }
         else
         {
+            // Marked before the others are placed: one of them may look for its own earlier boxes, this one among them.
+            _abs[e].Resolved = true;
             ResolveEarlierBoxes(e, box);
             ResolveAnchored(e, c, an);
         }
@@ -375,10 +403,12 @@ public sealed partial class BlockLayoutEngine
             return;
         }
 
+        EnsureAnchorIndex();
+
         for (int o = _pendFrom; o < Math.Min(_absCount, 4096); o++)
         {
             AbsEntry other = _abs[o];
-            if (o == e || other.Resolved || other.Cb == int.MinValue || other.Box >= box)
+            if (o == e || other.Resolved || other.Cb == int.MinValue || (ComesAfter(other.Box, box) && !ContainedDeeper(o, e)))
             {
                 continue;
             }
@@ -395,6 +425,74 @@ public sealed partial class BlockLayoutEngine
         }
     }
 
+    // Whether one queued box is laid out in a containing block inside the other's: it is then an acceptable anchor wherever it stands in
+    // tree order, and it can never anchor back.
+    private bool ContainedDeeper(int inner, int outer)
+    {
+        int icb = _abs[inner].Cb >= 0 ? _out.BoxOf(_abs[inner].Cb) : -1;
+        int ocb = _abs[outer].Cb >= 0 ? _out.BoxOf(_abs[outer].Cb) : -1;
+        return icb >= 0 && icb != ocb && (ocb < 0 || IsDescendantOrSelf(icb, ocb));
+    }
+
+    // Records what the anchor functions and the option in use came to, for transitions, and gives the properties a running transition
+    // holds the value the box's own style has.
+    private void KeepResolved(int box, AnchorStyle an, ref ComputedValues lv)
+    {
+        if (AnchorScrollState is null)
+        {
+            return;
+        }
+
+        Box b = _boxes.Make(box);
+        ref readonly ComputedValues own = ref b.Values;
+        AnchorStyle? ownAnchor = own.AnchorData;
+        int held = ownAnchor?.Held ?? 0;
+        int node = _boxes.NodeIndexOf(box);
+        if (node >= 0)
+        {
+            int generation = _boxes.Styled.GenerationOf(node);
+            bool made = false;
+            AnchoredValues.Entry? entry = ownAnchor is { Exprs: not null } or { Fallbacks.Length: > 0 }
+                ? AnchorScrollState.Anchored.Of(node, generation, in own, out made)
+                : AnchorScrollState.Anchored.Find(node, generation);
+            if (entry is not null)
+            {
+                entry.Set = 0;
+                for (int s = 0; s < AnchoredValues.Slots; s++)
+                {
+                    AnchorSlot slot = MapSlot(_anFrame, (AnchorSlot)s);
+                    bool expression = an.ExprOf((AnchorSlot)s) is not null;
+                    Length value = expression && slot <= AnchorSlot.Left
+                        ? (double.IsNaN(_anInset[(int)slot]) ? Length.Auto : Length.FromPx(_anInset[(int)slot]))
+                        : AnchoredValues.Get(in lv, slot);
+                    if (expression || value != AnchoredValues.Get(in own, slot))
+                    {
+                        entry.Set |= 1 << s;
+                        entry.Resolved[s] = value;
+                    }
+
+                    if (made)
+                    {
+                        entry.Shown[s] = (entry.Set & (1 << s)) != 0 ? value : AnchoredValues.Get(in own, slot);
+                    }
+                }
+            }
+        }
+
+        for (int s = 0; held != 0 && s < AnchoredValues.Slots; s++)
+        {
+            if ((held & (1 << s)) != 0)
+            {
+                AnchorSlot slot = MapSlot(_anFrame, (AnchorSlot)s);
+                AnchoredValues.Put(ref lv, slot, AnchoredValues.Get(in own, slot));
+                if (slot <= AnchorSlot.Left)
+                {
+                    _anInsetSet[(int)slot] = false;
+                }
+            }
+        }
+    }
+
     private void ResolveAnchored(int e, Box c, AnchorStyle an)
     {
         EnsureAnchorIndex();
@@ -406,24 +504,57 @@ public sealed partial class BlockLayoutEngine
             ResolveCore(e, in c.Values, an, NoTactics);
             fit = Fits();
         }
-        else if (an.TryOrder == 0)
+        else
         {
-            fit = RunOption(e, c, an, -1, keepIfFit: true);
-            for (int i = 0; i < n && !fit; i++)
+            fit = ResolveFallbacks(e, c, an, n);
+        }
+
+        ApplyVisibility(e, c, an, fit);
+    }
+
+    // Anchor Positioning 1 §6.5: the option the box used when the page was last shown is tried first; then the others; and when none avoids
+    // the overflow the box keeps that one, or its own styles when it has none.
+    private bool ResolveFallbacks(int e, Box c, AnchorStyle an, int n)
+    {
+        PositionTryRules? rules = _boxes.Styled.PositionTryRules;
+        PositionChoices.Choice? choice = null;
+        FallbackSensitive style = default;
+        int node = _boxes.NodeIndexOf(c.Index);
+        if (node >= 0 && AnchorScrollState is not null)
+        {
+            choice = AnchorScrollState.PositionChoices.Of(node, _boxes.Styled.GenerationOf(node));
+            int cb = _abs[e].Cb >= 0 ? _boxes.NodeIndexOf(_out.BoxOf(_abs[e].Cb)) : -1;
+            style = FallbackSensitive.Of(in c.Values, an, cb);
+        }
+
+        int last = -1;
+        bool recorded = choice is { Recorded: true } && choice.LastStyle == style && choice.Last < n
+            && (ReferenceEquals(choice.LastRules, rules) || !NamesAnyOf(an, PositionTryRules.ChangedNames(choice.LastRules, rules)));
+        if (recorded)
+        {
+            last = choice!.Last;
+        }
+
+        int used = last;
+        bool fit = recorded && RunOption(e, c, an, last, keepIfFit: true);
+        if (!fit && an.TryOrder == 0)
+        {
+            for (int i = -1; i < n && !fit; i++)
             {
-                if (OptionFor(c, an, i) is not null)
+                if ((!recorded || i != last) && (i < 0 || OptionFor(c, an, i) is not null))
                 {
                     fit = RunOption(e, c, an, i, keepIfFit: true);
+                    used = fit ? i : last;
                 }
             }
 
             if (!fit)
             {
-                // Nothing avoids the overflow: the box keeps its own styles.
-                ResolveCore(e, in c.Values, an, NoTactics);
+                // Nothing avoids the overflow.
+                RunOption(e, c, an, last, keepIfFit: true, always: true);
             }
         }
-        else
+        else if (!fit)
         {
             // position-try-order: measure every option's inset-modified containing block, then take the first that fits in size order.
             double[] size = new double[n + 1];
@@ -454,17 +585,29 @@ public sealed partial class BlockLayoutEngine
             }
 
             fit = best != -1 || fits[0];
-            if (best >= 0)
+            used = fit ? best : last;
+            RunOption(e, c, an, used, keepIfFit: true, always: true);
+        }
+
+        if (choice is not null)
+        {
+            (choice.Used, choice.UsedStyle, choice.UsedRules) = (used, style, rules);
+        }
+
+        return fit;
+    }
+
+    private static bool NamesAnyOf(AnchorStyle an, HashSet<string>? names)
+    {
+        foreach (TryOption o in an.Fallbacks ?? [])
+        {
+            if (names is not null && o.Name is not null && names.Contains(o.Name))
             {
-                RunOption(e, c, an, best, keepIfFit: true);
-            }
-            else
-            {
-                ResolveCore(e, in c.Values, an, NoTactics);
+                return true;
             }
         }
 
-        ApplyVisibility(e, c, an, fit);
+        return false;
     }
 
     private void ResetFit()
@@ -482,10 +625,10 @@ public sealed partial class BlockLayoutEngine
     }
 
     /// <summary>Lays the box out with one position option; an option that does not fit is undone when <paramref name="keepIfFit"/> is set (or always, when not).</summary>
-    private bool RunOption(int e, Box c, AnchorStyle an, int option, bool keepIfFit)
+    private bool RunOption(int e, Box c, AnchorStyle an, int option, bool keepIfFit, bool always = false)
     {
         OptionStyle? os = option >= 0 ? OptionFor(c, an, option) : null;
-        if (option >= 0 && os is null)
+        if (option >= 0 && os is null && !always)
         {
             return false;
         }
@@ -507,7 +650,7 @@ public sealed partial class BlockLayoutEngine
 
         _trialNesting--;
         bool fit = Fits();
-        if (fit && keepIfFit)
+        if (always || (fit && keepIfFit))
         {
             return true;
         }
@@ -726,7 +869,14 @@ public sealed partial class BlockLayoutEngine
             return cached;
         }
 
-        OptionStyle? built = BuildOption(c, sid, an, an.Fallbacks![index], rules);
+        TryOption option = an.Fallbacks![index];
+        OptionStyle? built = BuildOption(c, sid, an, option, rules);
+        if (option.Name is not null && rules is not null && rules.TryGet(option.Name, out PositionTryRule? read) && read.UsesVar)
+        {
+            // Boxes of one style can have other custom properties.
+            return built;
+        }
+
         if (_optionCache.Count > 4096)
         {
             _optionCache.Clear();
@@ -755,7 +905,8 @@ public sealed partial class BlockLayoutEngine
                     return null; // an unknown name has no effect (§6.1)
                 }
 
-                StyleDeclaration.Source src = rule.GetSource(v.Direction == DirectionKind.Rtl);
+                int node = _boxes.NodeIndexOf(c.Index);
+                StyleDeclaration.Source src = rule.GetSource(v.Direction == DirectionKind.Rtl, rule.UsesVar && node >= 0 ? _boxes.Styled.CustomOf(node) : null);
                 ComputedValues cv = _boxes.Styled.Styles.ComputeDetached(src, sid, true);
                 // The rule names physical sides, while layout reads the box through its flow frame; the rule is applied to the box's own
                 // style and the frame view is made again.
@@ -969,15 +1120,40 @@ public sealed partial class BlockLayoutEngine
 
         int anchorFragment = AnchorScrollState is null ? -1 : _out.FirstFragmentOfBox(anchor);
 
-        // A positioned anchor that was itself hidden hides what hangs on it.
+        // Only the boxes on the anchor's containing block chain clip it: an absolutely positioned box escapes the ones in between.
+        PositionKind held = _boxes.Make(anchor).Values.Position;
         for (int x = anchor; x >= 0; x = _boxes.ParentOf(x))
         {
+            bool clipper = false;
+            if (x != anchor)
+            {
+                ref readonly ComputedValues xv = ref _boxes.Make(x).Values;
+                bool holdsFixed = xv.CreatesTransformContext || xv.CreatesFilterContainingBlock;
+                clipper = held switch
+                {
+                    PositionKind.Fixed => holdsFixed,
+                    PositionKind.Absolute => holdsFixed || xv.Position != PositionKind.Static,
+                    _ => true,
+                };
+                if (clipper)
+                {
+                    held = xv.Position;
+                }
+            }
+
             if (x != anchor && x == query)
             {
                 break;
             }
 
-            if (x != anchor && ClipsOverflow(x) && !IsContainingBlockOf(x, query))
+            // A positioned anchor, or one inside a positioned box, that was itself hidden hides what hangs on it.
+            if (_out.AnyHidden && _out.FirstFragmentOfBox(x) is int own and >= 0 && (_out.TraitsOf(own) & (byte)FragmentTraits.Hidden) != 0)
+            {
+                return true;
+            }
+
+            // What the viewport scrolls (the root, and the box whose overflow it took) clips nothing inside the document.
+            if (clipper && x != _vpSource && _boxes.ParentOf(x) >= 0 && ClipsOverflow(x) && !IsContainingBlockOf(x, query))
             {
                 int f = _out.FirstFragmentOfBox(x);
                 if (f >= 0)
@@ -989,10 +1165,12 @@ public sealed partial class BlockLayoutEngine
                     if (anchorFragment >= 0)
                     {
                         // Where scrolling has carried the anchor within this clipper.
-                        AnchorScroll.Of(_out, AnchorScrollState!, anchorFragment, _out.ParentOf(f), false, _vpSource, _icbW, _icbH, out dx, out dy);
+                        AnchorScroll.Of(_out, AnchorScrollState!, anchorFragment, _out.ParentOf(f), false, _vpSource, _icbW, _icbH, out dx, out dy, layingOut: true, turned: _anFrame != FlowFrame.HorizontalTb);
                     }
 
-                    double il = Math.Max(l + dx, cl), it = Math.Max(t + dy, ct), ir = Math.Min(r + dx, cr), ib = Math.Min(b + dy, cb);
+                    double sl = l, st = t, sr = r, sb = b;
+                    ShiftByPageDistance(dx, dy, ref sl, ref st, ref sr, ref sb);
+                    double il = Math.Max(sl, cl), it = Math.Max(st, ct), ir = Math.Min(sr, cr), ib = Math.Min(sb, cb);
                     bool zeroArea = r - l <= 0 || b - t <= 0;
                     if (ir < il || ib < it || (!zeroArea && (ir <= il || ib <= it)))
                     {
@@ -1014,7 +1192,7 @@ public sealed partial class BlockLayoutEngine
     // Whether box is the containing block of the positioned box (or above it): clipping there is not "intervening".
     private bool IsContainingBlockOf(int box, int query)
     {
-        int cbFrag = -1;
+        int cbFrag = -2; // not a positioned box that is being placed
         for (int e = 0; e < _absCount; e++)
         {
             if (_abs[e].Box == query)
@@ -1026,7 +1204,8 @@ public sealed partial class BlockLayoutEngine
 
         if (cbFrag < 0)
         {
-            return true;
+            // Every clipping box in the document is inside the initial containing block.
+            return cbFrag == -2;
         }
 
         int cbBox = _out.BoxOf(cbFrag);

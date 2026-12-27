@@ -56,6 +56,10 @@ public sealed partial class BlockLayoutEngine
     private double _anImL, _anImT, _anImR, _anImB; // inset-modified containing block, document space
     private bool _anImNegative;
 
+    private int[] _anRank = []; // each box's place in tree order
+
+    private bool ComesAfter(int a, int b) => _anRank[a] > _anRank[b];
+
     private void BeginAnchors(int boxCount)
     {
         if (_anDone.Length < boxCount)
@@ -90,20 +94,34 @@ public sealed partial class BlockLayoutEngine
         }
 
         int n = _boxes.Count;
-        for (int i = 0; i < n; i++)
+        if (_anRank.Length < n)
         {
+            _anRank = new int[Math.Max(n, _anRank.Length * 2)];
+        }
+
+        // Tree order, walked: boxes added by an edit take numbers at the end wherever they stand.
+        int rank = 0;
+        for (int i = n > 0 ? 0 : -1; i >= 0;)
+        {
+            _anRank[i] = rank++;
             // anchor-name applies to elements that generate a principal box (Anchor Positioning 1 §2.1), which a ::marker does not.
-            if (_boxes.Make(i).Values.AnchorData?.Names is null || (_boxes.Make(i).Flags & BoxTraits.Continuation) != 0 || _boxes.Make(i).Kind == BoxKind.Marker)
+            if (_boxes.Make(i).Values.AnchorData?.Names is not null && (_boxes.Make(i).Flags & BoxTraits.Continuation) == 0 && _boxes.Make(i).Kind != BoxKind.Marker)
             {
-                continue;
+                if (_anNamedCount == _anNamed.Length)
+                {
+                    Array.Resize(ref _anNamed, _anNamed.Length * 2);
+                }
+
+                _anNamed[_anNamedCount++] = i;
             }
 
-            if (_anNamedCount == _anNamed.Length)
+            int next = _boxes.FirstChildOf(i);
+            for (int up = i; next < 0 && up > 0; up = _boxes.ParentOf(up))
             {
-                Array.Resize(ref _anNamed, _anNamed.Length * 2);
+                next = _boxes.NextSiblingOf(up);
             }
 
-            _anNamed[_anNamedCount++] = i;
+            i = next;
         }
     }
 
@@ -162,23 +180,38 @@ public sealed partial class BlockLayoutEngine
     }
 
     // The nearest ancestor-or-self whose anchor-scope covers the name, or -1.
-    private int NearestScope(int box, string name, bool includeSelf)
+    // The nearest element whose anchor-scope covers the name. Walked over elements, not boxes: a display: contents element scopes too.
+    private StyledNode NearestScope(int box, string name, bool includeSelf)
     {
-        for (int b = includeSelf ? box : _boxes.ParentOf(box); b >= 0; b = _boxes.ParentOf(b))
+        StyledNode n = _boxes.NodeOf(box);
+        if (!n.IsNull && !includeSelf)
         {
-            AnchorStyle? a = _boxes.Make(b).Values.AnchorData;
-            if (a is null || a.ScopeKind == 0)
-            {
-                continue;
-            }
+            n = n.Parent;
+        }
 
-            if (a.ScopeKind == 1 || HasScopeName(a, name))
+        for (; !n.IsNull; n = n.Parent)
+        {
+            AnchorStyle? a = n.Values.AnchorData;
+            if (a is not null && a.ScopeKind != 0 && (a.ScopeKind == 1 || HasScopeName(a, name)))
             {
-                return b;
+                return n;
             }
         }
 
-        return -1;
+        return default;
+    }
+
+    private bool IsInside(int box, StyledNode ancestor)
+    {
+        for (StyledNode n = _boxes.NodeOf(box); !n.IsNull; n = n.Parent)
+        {
+            if (n == ancestor)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static bool HasScopeName(AnchorStyle a, string name)
@@ -263,7 +296,7 @@ public sealed partial class BlockLayoutEngine
                 return false;
             }
 
-            if (IsAbsolutelyPositioned(x) && (_anDone[x] != _anGen || x > query))
+            if (IsAbsolutelyPositioned(x) && _anDone[x] != _anGen)
             {
                 return false;
             }
@@ -278,14 +311,14 @@ public sealed partial class BlockLayoutEngine
         if (name is not null)
         {
             // anchor-scope: a name an element scopes is visible only inside its subtree, and an element that scopes it sees only anchors inside.
-            int sa = NearestScope(anchor, name, includeSelf: true);
-            if (sa >= 0 && (sa == query || !IsDescendantOrSelf(query, sa)))
+            StyledNode sa = NearestScope(anchor, name, includeSelf: true);
+            if (!sa.IsNull && (sa == _boxes.NodeOf(query) || !IsInside(query, sa)))
             {
                 return false;
             }
 
-            int sq = NearestScope(query, name, includeSelf: false);
-            if (sq >= 0 && !IsDescendantOrSelf(anchor, sq))
+            StyledNode sq = NearestScope(query, name, includeSelf: false);
+            if (!sq.IsNull && !IsInside(anchor, sq))
             {
                 return false;
             }
@@ -337,7 +370,8 @@ public sealed partial class BlockLayoutEngine
             int acb = OriginalCbOf(a);
             if (acb == qcb)
             {
-                return true;
+                // Tree order counts where the two meet: a box positioned in a block inside the query's own may come after it.
+                return !(IsAbsolutelyPositioned(a) && ComesAfter(a, query));
             }
 
             // An inline box is the containing block of the positioned box, but the blocks inside it that a block-in-inline split gave their own
@@ -523,23 +557,58 @@ public sealed partial class BlockLayoutEngine
             return;
         }
 
-        _anScrolls = AnchorScroll.Of(_out, AnchorScrollState!, f, _anCbFrag, _anIsFixed && _anCbFrag < 0, _vpSource, _icbW, _icbH, out _anScrollX, out _anScrollY);
+        _anScrolls = AnchorScroll.Of(_out, AnchorScrollState!, f, _anCbFrag, _anIsFixed && _anCbFrag < 0, _vpSource, _icbW, _icbH, out _anScrollX, out _anScrollY, layingOut: true, turned: _anFrame != FlowFrame.HorizontalTb);
+        ShiftByPageDistance(_anScrollX, _anScrollY, ref _anDefL, ref _anDefT, ref _anDefR, ref _anDefB);
+    }
+
+    // Moves a rectangle in the containing block's frame by a distance along the page's axes.
+    private void ShiftByPageDistance(double dx, double dy, ref double l, ref double t, ref double r, ref double b)
+    {
         for (int pageAxis = 0; pageAxis < 2; pageAxis++)
         {
-            double d = pageAxis == 0 ? _anScrollX : _anScrollY;
+            double d = pageAxis == 0 ? dx : dy;
             PageAxisInFrame(_anFrame, pageAxis, out int frameAxis, out bool pageMinIsFrameMin);
             d = pageMinIsFrameMin ? d : -d;
             if (frameAxis == 0)
             {
-                _anDefL += d;
-                _anDefR += d;
+                l += d;
+                r += d;
             }
             else
             {
-                _anDefT += d;
-                _anDefB += d;
+                t += d;
+                b += d;
             }
         }
+    }
+
+    // The nearest scroll container around a fragment's box, as its fragment; -1 when that is the viewport.
+    private int ScrollerAround(int f)
+    {
+        for (int p = _out.ParentOf(f), n = 0; p >= 0 && n < 4096; p = _out.ParentOf(p), n++)
+        {
+            int box = _out.BoxOf(p);
+            if ((FragmentKind)_out.KindOf(p) == FragmentKind.Box && box >= 0 && box != _vpSource && _boxes.Make(box).Values.IsScrollContainer)
+            {
+                return p;
+            }
+        }
+
+        return -1;
+    }
+
+    // Anchor Positioning 1 §3.3: a box compensates for the default anchor's scrolling also when what an inset refers to scrolls with that
+    // anchor. Such an anchor is measured where the default one is shown, so that the box moves with both.
+    private bool ScrollsWithDefaultAnchor(int target)
+    {
+        int def = ResolveDefaultAnchor();
+        if (def < 0 || AnchorScrollState is null)
+        {
+            return false;
+        }
+
+        int a = _out.FirstFragmentOfBox(target), b = _out.FirstFragmentOfBox(def);
+        return a >= 0 && b >= 0 && ScrollerAround(a) == ScrollerAround(b);
     }
 
     // Anchor Positioning 1 §2 (fragmented anchors): a box outside the fragmentation context that holds the anchor measures the bounding
@@ -574,6 +643,7 @@ public sealed partial class BlockLayoutEngine
     /// <summary>The border box of an anchor in document space: the bounding rectangle of its fragments (§2).</summary>
     private bool RectOfBox(int box, out double l, out double t, out double r, out double b)
     {
+        _boxes.NoteAnchor(box);
         if (_anQuery >= 0 && _anCbFrag != -2)
         {
             int m = MulticolOfBox(box);
@@ -898,7 +968,17 @@ public sealed partial class BlockLayoutEngine
             return true;
         }
 
-        return target >= 0 && RectOfBox(target, out l, out t, out r, out b);
+        if (target < 0 || !RectOfBox(target, out l, out t, out r, out b))
+        {
+            return false;
+        }
+
+        if (_anScrolls && ScrollsWithDefaultAnchor(target))
+        {
+            ShiftByPageDistance(_anScrollX, _anScrollY, ref l, ref t, ref r, ref b);
+        }
+
+        return true;
     }
 
     // Whether the start edge of an axis is its lesser coordinate, for a writing mode (Writing Modes 4 §3.3).
@@ -1005,7 +1085,7 @@ public sealed partial class BlockLayoutEngine
             return double.NaN; // anchor() is for the inset properties only
         }
 
-        if (e.Name is null || FindAnchor(e.Name, _anQuery) == ResolveDefaultAnchor())
+        if (e.Name is null || FindAnchor(e.Name, _anQuery) is int named && (named == ResolveDefaultAnchor() || (named >= 0 && ScrollsWithDefaultAnchor(named))))
         {
             _anRefAxes |= horizontalSlot ? 1 : 2;
         }
@@ -1059,9 +1139,9 @@ public sealed partial class BlockLayoutEngine
 
             default:
             {
-                // A percentage runs from the property's own side of the anchor (Anchor Positioning 1 §2.5: 0% is the side the inset is on).
+                // Anchor Positioning 1 §3.2: a percentage runs from the start side (0%) to the end side (100%), whichever inset it is in.
                 double w = max - min;
-                edge = slotMin ? min + (w * e.Value / 100) : max - (w * e.Value / 100);
+                edge = LogicalStartIsFrameMin(axisIndex, _anFrame, _anCbRtl) ? min + (w * e.Value / 100) : max - (w * e.Value / 100);
                 break;
             }
         }

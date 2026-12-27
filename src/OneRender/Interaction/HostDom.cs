@@ -45,7 +45,7 @@ internal sealed class HostDom
 
     private bool PreservesSpaces(MutableNode n) => _whiteSpace(n) is "pre" or "pre-wrap" or "break-spaces";
 
-    private bool PreservesBreaks(MutableNode n) => _whiteSpace(n) is "pre" or "pre-wrap" or "pre-line" or "break-spaces";
+    public bool PreservesBreaks(MutableNode n) => _whiteSpace(n) is "pre" or "pre-wrap" or "pre-line" or "break-spaces";
 
     // ------------------------------------------------------------------ tree helpers
 
@@ -428,14 +428,89 @@ internal sealed class HostDom
             return Step(p, forward);
         }
 
-        string d = p.Node.Data;
-        int i = p.Offset;
-        if (forward)
+        // A word runs on through inline elements, so the stop is sought in the text of the whole run on that side of the caret.
+        var run = new List<MutableNode> { p.Node };
+        for (MutableNode next = p.Node; run.Count < MaxWordNodes && !(next = TextBeside(next, forward)).IsNull;)
         {
-            return i >= d.Length ? Step(p, true) : new DomPoint(p.Node, Forms.WordStops.Next(d, i));
+            run.Add(next);
         }
 
-        return i <= 0 ? Step(p, false) : new DomPoint(p.Node, Forms.WordStops.Previous(d, i));
+        if (!forward)
+        {
+            run.Reverse();
+        }
+
+        var text = new System.Text.StringBuilder();
+        foreach (MutableNode n in run)
+        {
+            text.Append(n.Data);
+        }
+
+        int at = forward ? p.Offset : text.Length - p.Node.Data.Length + p.Offset;
+        if (forward ? at >= text.Length : at <= 0)
+        {
+            return Step(p, forward);
+        }
+
+        int stop = forward ? Forms.WordStops.Next(text.ToString(), at) : Forms.WordStops.Previous(text.ToString(), at);
+        foreach (MutableNode n in run)
+        {
+            // At a seam a forward stop stays at the end of the node before it, a backward one goes to the start of the node after it.
+            int length = n.Data.Length;
+            if (stop < length || (stop == length && (forward || n.Equals(run[^1]))))
+            {
+                return new DomPoint(n, stop);
+            }
+
+            stop -= length;
+        }
+
+        return Step(p, forward);
+    }
+
+    private const int MaxWordNodes = 64;
+
+    // The text node that follows on the same line within inline elements, or none where a block, a break or replaced content comes first.
+    private MutableNode TextBeside(MutableNode from, bool forward)
+    {
+        MutableNode cur = forward ? from.NextSibling : from.PreviousSibling, container = from.Parent;
+        for (int guard = 0; guard < MaxSteps; guard++)
+        {
+            if (cur.IsNull)
+            {
+                if (container.IsNull || container.Equals(Host) || IsBlock(container))
+                {
+                    break;
+                }
+
+                cur = forward ? container.NextSibling : container.PreviousSibling;
+                container = container.Parent;
+            }
+            else if (IsText(cur))
+            {
+                if (cur.Data.Length > 0 && !IsCollapsedAway(cur))
+                {
+                    return cur;
+                }
+
+                cur = forward ? cur.NextSibling : cur.PreviousSibling;
+            }
+            else if (!IsElement(cur))
+            {
+                cur = forward ? cur.NextSibling : cur.PreviousSibling;
+            }
+            else if (IsBr(cur) || IsAtomic(cur) || IsBlock(cur))
+            {
+                break;
+            }
+            else
+            {
+                container = cur;
+                cur = forward ? cur.FirstChild : cur.LastChild;
+            }
+        }
+
+        return default;
     }
 
     private static bool IsWordChar(char c) => char.IsLetterOrDigit(c) || c == '_';
@@ -637,6 +712,7 @@ internal sealed class HostDom
             }
         }
 
+        NormalizeSeam(p);
         MutableNode block = BlockOf(p.Node);
         if (block.IsNull)
         {
@@ -810,6 +886,35 @@ internal sealed class HostDom
             }
 
             c = c.PreviousSibling;
+        }
+    }
+
+    // A run of spaces can be split between two text nodes at the point, each with one space that looks like a word gap on its own.
+    private void NormalizeSeam(DomPoint p)
+    {
+        MutableNode before = p.Node, after = default;
+        if (!IsText(before))
+        {
+            before = p.Offset > 0 ? ChildAt(p.Node, p.Offset - 1) : default;
+        }
+        else if (p.Offset == 0)
+        {
+            (before, after) = (TextBeside(p.Node, forward: false), p.Node);
+        }
+        else if (p.Offset < before.Data.Length)
+        {
+            return;
+        }
+
+        if (before.IsNull || !IsText(before))
+        {
+            return;
+        }
+
+        after = after.IsNull ? TextBeside(before, forward: true) : after;
+        if (!after.IsNull && before.Data.EndsWith(' ') && after.Data.StartsWith(' ') && !PreservesSpaces(before.Parent) && !PreservesSpaces(after.Parent))
+        {
+            after.ReplaceData(0, 1, "\u00A0");
         }
     }
 
@@ -1099,6 +1204,76 @@ internal sealed class HostDom
     /// Splits the block at a point in two (Enter): the content after the point moves to a new block after the first. Content directly in the host
     /// moves to a new <c>div</c>. Returns the start of the new block.
     /// </summary>
+    // Where typing at a caret goes: before or after a link whose start or end the caret is at, not into it, as browsers do.
+    public DomPoint OutOfLink(DomPoint p)
+    {
+        if (!IsText(p.Node))
+        {
+            return p;
+        }
+
+        MutableNode link = LinkAround(p.Node);
+        if (link.IsNull)
+        {
+            // The start of the text after a link is the same place as the link's end, which typing leaves.
+            for (MutableNode n = p.Node; p.Offset == 0 && !n.Equals(Host) && !IsBlock(n); n = n.Parent)
+            {
+                MutableNode before = n.PreviousSibling;
+                if (!before.IsNull)
+                {
+                    return IsElement(before) && !LinkAround(before).IsNull ? new DomPoint(n.Parent, IndexOf(n)) : p;
+                }
+            }
+
+            return p;
+        }
+
+        bool start = p.Offset == 0, end = p.Offset >= p.Node.Data.Length;
+        for (MutableNode n = p.Node; !n.Equals(link) && (start || end); n = n.Parent)
+        {
+            for (MutableNode s = n.PreviousSibling; start && !s.IsNull; s = s.PreviousSibling)
+            {
+                start = IsText(s) && s.Data.Length == 0;
+            }
+
+            for (MutableNode s = n.NextSibling; end && !s.IsNull; s = s.NextSibling)
+            {
+                end = (IsText(s) && s.Data.Length == 0) || (IsElement(s) && IsBr(s) && s.NextSibling.IsNull);
+            }
+        }
+
+        return start ? new DomPoint(link.Parent, IndexOf(link)) : end ? new DomPoint(link.Parent, IndexOf(link) + 1) : p;
+    }
+
+    // Types over characters of one text node inside a link: the new text goes in before the old comes out, so the link is never
+    // empty and the text stays in it. False elsewhere.
+    public bool TryTypeOverInLink(DomPoint s, DomPoint e, string text, out DomPoint after)
+    {
+        after = e;
+        if (!s.Node.Equals(e.Node) || !IsText(s.Node) || e.Offset <= s.Offset || LinkAround(s.Node).IsNull)
+        {
+            return false;
+        }
+
+        DomPoint end = InsertText(e, text);
+        s.Node.DeleteData(s.Offset, e.Offset - s.Offset);
+        after = new DomPoint(end.Node, end.Offset - (e.Offset - s.Offset));
+        return true;
+    }
+
+    private MutableNode LinkAround(MutableNode n)
+    {
+        for (; !n.IsNull && !n.Equals(Host); n = n.Parent)
+        {
+            if (IsElement(n) && n.LocalName == "a" && n.GetAttribute("href") is not null)
+            {
+                return n;
+            }
+        }
+
+        return default;
+    }
+
     public DomPoint InsertParagraph(DomPoint p)
     {
         // A plaintext-only host takes no new element of its own, but a block already in it splits as any block does.
@@ -1421,7 +1596,8 @@ internal sealed class HostDom
         }
 
         string source = _whiteSpace(from), target = _whiteSpace(to);
-        bool keep = !Plain && source != target && AuthorWhiteSpace(from, to);
+        bool authored = !Plain && AuthorWhiteSpace(from, to);
+        bool keep = authored && source != target;
 
         // Where the line ends.
         var stopAt = new DomPoint(from, ChildCount(from));
@@ -1490,18 +1666,20 @@ internal sealed class HostDom
         for (MutableNode move = first; count-- > 0 && !move.IsNull;)
         {
             MutableNode next = move.NextSibling;
-            if (!keep || (IsElement(move) && (IsBlock(move) || IsAtomic(move) || IsBr(move) || DeclaresWhiteSpace(move))))
+            bool speaksForItself = IsElement(move) && (IsBlock(move) || IsAtomic(move) || IsBr(move) || DeclaresWhiteSpace(move));
+            // A class or the element itself may say otherwise than the block, where its style may not reach: that stays with it,
+            // whether or not the two blocks differ.
+            string? own = authored && IsElement(move) && !speaksForItself && _whiteSpace(move) is var other && other != source ? other : null;
+            if (own is not null)
             {
-                MoveKeeping(run, source, to, before);
-                to.InsertBefore(move, before);
-            }
-            else if (IsElement(move) && _whiteSpace(move) != source)
-            {
-                // A class or the element itself says otherwise than the block; that stays with it where the class may not reach.
-                string own = _whiteSpace(move);
                 MoveKeeping(run, source, to, before);
                 run.Add(move);
                 MoveKeeping(run, own, to, before);
+            }
+            else if (!keep || speaksForItself)
+            {
+                MoveKeeping(run, source, to, before);
+                to.InsertBefore(move, before);
             }
             else
             {

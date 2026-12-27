@@ -730,6 +730,49 @@ public sealed partial class BlockLayoutEngine
     // A size that was measured and dropped again: what the boxes around it were told is not known any more.
     private bool[] _lost = [];
 
+    // A changed box may have another height, and the sizes of an orthogonal flow root inside it are of lines that long (CSS Writing
+    // Modes 4 section 7.3.1), however little changed in the root itself. So are those of what hangs from it by heights that need a basis.
+    // Forgets them, and the sizes of the boxes between, which hold them.
+    private void ForgetSizesOfHeightTakers(BoxTree boxes, int changed, bool keep)
+    {
+        if (!boxes.UsesBlockSizeWithin(changed))
+        {
+            return;
+        }
+
+        for (int c = boxes.FirstChildOf(changed); c >= 0;)
+        {
+            Box box = boxes.Make(c);
+            bool turned = (box.Values.Frame == FlowFrame.HorizontalTb) != (box.Values.OwnFrame == FlowFrame.HorizontalTb);
+            if (turned && !boxes.IsDirty(c) && !double.IsNaN(_minContent[c]))
+            {
+                for (int x = c; x >= 0 && x != changed; x = boxes.ParentOf(x))
+                {
+                    if (keep)
+                    {
+                        KeepSizes(x);
+                    }
+
+                    ForgetIntrinsic(x);
+                }
+            }
+
+            // Only a box that hands the height on is gone into: an anonymous one, or one whose own height follows it.
+            if (!turned && boxes.UsesBlockSizeWithin(c) && (box.IsAnonymous || BoxTree.SizesByBlockSize(in box.Values)) && boxes.FirstChildOf(c) >= 0)
+            {
+                c = boxes.FirstChildOf(c);
+                continue;
+            }
+
+            while (c != changed && boxes.NextSiblingOf(c) < 0)
+            {
+                c = boxes.ParentOf(c);
+            }
+
+            c = c == changed ? -1 : boxes.NextSiblingOf(c);
+        }
+    }
+
     private void ForgetIntrinsic(int box)
     {
         if (box < _alt.Length)

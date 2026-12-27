@@ -2253,7 +2253,8 @@ public sealed partial class BlockLayoutEngine
         }
 
         Fragment parent = new(_out, L.Ctx[0].Frag);
-        FragmentMark mark = _out.Mark(parent);
+        // A container measured before any fragment exists (a relayout from the change) hangs its trials from no parent.
+        FragmentMark mark = parent.Index < 0 ? _out.MarkRoot() : _out.Mark(parent);
         int savedAbs = _absCount;
         _shrinkNext = false;
         _absForce = true;

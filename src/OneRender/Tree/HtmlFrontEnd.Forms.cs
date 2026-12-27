@@ -485,7 +485,14 @@ public sealed partial class HtmlFrontEnd
 
         // 50 x 27 px outside, whatever the box-sizing, where the author gave no size; a size the author sets back to auto follows from the swatch.
         bool borderBox = v.BoxSizing == BoxSizingKind.BorderBox;
-        if (IsUnsized(v.Width, 50 * z, authoredStyle, "width"))
+        if (IsVertical(in v) && IsUnsized(v.Width, 50 * z, authoredStyle, "width") && IsUnsized(v.Height, 27 * z, authoredStyle, "height"))
+        {
+            // The swatch button lies along the line, so a vertical one is 27 px wide and 50 px high.
+            v.Width = Length.FromPx(borderBox ? 27 * z : (27 * z) - FormMetrics.Extra(in v, true));
+            v.Height = Length.FromPx(borderBox ? 50 * z : (50 * z) - FormMetrics.Extra(in v, false));
+            v.WidthIsIntrinsic = v.HeightIsIntrinsic = true;
+        }
+        else if (IsUnsized(v.Width, 50 * z, authoredStyle, "width"))
         {
             v.Width = Length.FromPx(borderBox ? 50 * z : (50 * z) - FormMetrics.Extra(in v, true));
             v.WidthIsIntrinsic = true;
@@ -497,7 +504,7 @@ public sealed partial class HtmlFrontEnd
             v.HeightIsIntrinsic = true;
         }
 
-        if (v.Height.Kind == LengthKind.Px)
+        if (v.Height.Kind == LengthKind.Px && !IsVertical(in v))
         {
             // CSS Flexbox 1 section 8.5: the swatch wrapper is a flex container whose item, the swatch, has no text, so the baseline is the swatch's
             // border-box bottom: the content box's bottom less the wrapper's 4 px of padding (Chrome 156: the baseline of the default 50 x 27 input is
@@ -1133,10 +1140,10 @@ public sealed partial class HtmlFrontEnd
                 {
                     // HTML rendering, range: the slider runs along the inline axis, so in a vertical writing mode it is 129 px high and as
                     // wide as its track.
-                    SetContentHeight(ref v, 129 * v.Zoom, borderBox);
+                    SetInlineHeight(ref v, 129 * v.Zoom, borderBox);
                     if (!v.Width.IsAuto)
                     {
-                        SetContentWidth(ref v, 16 * v.Zoom, borderBox);
+                        SetPhysicalWidth(ref v, 16 * v.Zoom, borderBox);
                     }
 
                     v.BaselineAtBorderEdge = true;
@@ -1212,6 +1219,12 @@ public sealed partial class HtmlFrontEnd
                 // Probe: a row is the larger of the line and 1.2em, plus the 1 px under each option's text; an empty list's rows have no extra.
                 double row = Math.Max(FormMetrics.LineSpacing(fonts, in v, withGap: true), Math.Floor(1.2 * v.FontSize * 64) / 64);
                 SetContentHeight(ref v, rows * (row + (!HasRenderedOption(element) || v.HasSizeContainment ? 0 : 1)), borderBox, stretchable: true);
+                if (IsVertical(in v))
+                {
+                    // The rows stack along the block axis, which is the horizontal one here, so that is where the list scrolls.
+                    (v.OverflowX, v.OverflowY) = (v.OverflowY, v.OverflowX);
+                }
+
                 break;
             }
         }
@@ -1713,7 +1726,17 @@ public sealed partial class HtmlFrontEnd
         double inner = Math.Ceiling(widest);
         // The widget keeps a normal line whatever line-height says; with appearance none line-height applies (observed in Chrome).
         double line = native ? FormMetrics.LineSpacing(fonts, in v, withGap: false) : MenulistLine(fonts, in v);
-        if (native)
+        if (native && IsVertical(in v))
+        {
+            // The same insets turned with the lines: the arrow's room is at the line's end.
+            bool fromBottom = v.WritingMode == WritingModeKind.SidewaysLr;
+            double end = 16 * v.Zoom, start = 4 * v.Zoom;
+            v.PaddingTop = Length.FromPx(FormMetrics.Px(v.PaddingTop) + (fromBottom ? end : start));
+            v.PaddingBottom = Length.FromPx(FormMetrics.Px(v.PaddingBottom) + (fromBottom ? start : end));
+            v.PaddingLeft = Length.FromPx(FormMetrics.Px(v.PaddingLeft) + v.Zoom);
+            v.PaddingRight = Length.FromPx(FormMetrics.Px(v.PaddingRight) + v.Zoom);
+        }
+        else if (native)
         {
             // CSS UI 4 §6.1: with appearance none there is no widget, so no room for the arrow and no inset (probe: an `a` select is 10 x 17).
             v.ControlInnerPadding = 20 * v.Zoom;
@@ -1726,7 +1749,7 @@ public sealed partial class HtmlFrontEnd
             v.PaddingTop = Length.FromPx(FormMetrics.Px(v.PaddingTop) + v.Zoom);
             v.PaddingBottom = Length.FromPx(FormMetrics.Px(v.PaddingBottom) + v.Zoom);
         }
-        if (v.AspectRatio > 0 && v.Height.Kind == LengthKind.Px && v.Width.IsAuto)
+        if (!IsVertical(in v) && v.AspectRatio > 0 && v.Height.Kind == LengthKind.Px && v.Width.IsAuto)
         {
             // CSS Sizing 4 §5.1: the height and the ratio give the width; the widest option is the automatic minimum (min-width: auto).
             v.ControlWidth = inner; 
@@ -1813,9 +1836,51 @@ public sealed partial class HtmlFrontEnd
         v.TextWrapMode = TextWrapModeKind.NoWrap;
     }
 
+    private static bool IsVertical(in ComputedValues v) => v.WritingMode != WritingModeKind.HorizontalTb;
+
+    // The size of a widget along its lines: its width, or its height in a vertical writing mode (HTML rendering, form controls are laid out
+    // logically).
     private static void SetContentWidth(ref ComputedValues v, double content, bool borderBox)
     {
+        if (IsVertical(in v))
+        {
+            SetInlineHeight(ref v, content, borderBox);
+            return;
+        }
+
         v.ControlWidth = content;
+        SetPhysicalWidth(ref v, content, borderBox);
+    }
+
+    // The size of a widget across its lines: its height, or its width in a vertical writing mode.
+    private static void SetContentHeight(ref ComputedValues v, double content, bool borderBox, bool stretchable = false)
+    {
+        if (IsVertical(in v))
+        {
+            SetPhysicalWidth(ref v, content, borderBox);
+        }
+        else
+        {
+            SetPhysicalHeight(ref v, content, borderBox, stretchable);
+        }
+    }
+
+    // The height of a vertical widget is its size along its lines. A percentage one that does not resolve floors nothing, and these are
+    // compressible: in a flex column they shrink below it (CSS Sizing 3 section 5.2.1).
+    private static void SetInlineHeight(ref ComputedValues v, double content, bool borderBox)
+    {
+        if (v.Height.IsPercentage && v.MinHeight.IsAuto)
+        {
+            v.MinHeight = Length.Zero;
+        }
+        else
+        {
+            SetPhysicalHeight(ref v, content, borderBox, stretchable: true);
+        }
+    }
+
+    private static void SetPhysicalWidth(ref ComputedValues v, double content, bool borderBox)
+    {
         // CSS Box Alignment 3 section 6.2: justify-self: stretch makes a block-level widget fill its containing block; the other values
         // (normal included) leave it at its own width.
         if (v.Width.IsAuto && v.JustifySelf != AlignKind.Stretch)
@@ -1826,7 +1891,7 @@ public sealed partial class HtmlFrontEnd
     }
 
     // stretchable: the widget height only stands in for auto, so a grid or flex item stretches and a box with both insets fills them.
-    private static void SetContentHeight(ref ComputedValues v, double content, bool borderBox, bool stretchable = false)
+    private static void SetPhysicalHeight(ref ComputedValues v, double content, bool borderBox, bool stretchable = false)
     {
         if (v.Height.IsAuto)
         {

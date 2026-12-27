@@ -226,6 +226,10 @@ internal interface IReferenceBoxes
 
 internal sealed class ElementEffects
 {
+    // The anchor style of the row while transitions hold some of its properties, and the cascaded one it was made from.
+    public AnchorStyle? HeldFrom;
+    public AnchorStyle? HeldStyle;
+
     public int Key;
     public int Stamp;
 

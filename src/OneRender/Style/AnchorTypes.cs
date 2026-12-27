@@ -390,6 +390,9 @@ internal sealed class AnchorStyle : IEquatable<AnchorStyle>
     /// <summary>Expressions that stand in for the property's <see cref="Length"/>, by <see cref="AnchorSlot"/>; null when none does.</summary>
     public AnchorExpr?[]? Exprs;
 
+    /// <summary>In the style of an animated element: by <see cref="AnchorSlot"/> bit, the properties whose value a running transition gives.</summary>
+    public ushort Held;
+
     private string? _key;
 
     public AnchorStyle Clone()
@@ -532,7 +535,7 @@ internal sealed class AnchorStyle : IEquatable<AnchorStyle>
             }
         }
 
-        sb.Append('|').Append(TryOrder).Append(Visibility).Append(JustifyAnchorCenter ? 'j' : '-').Append(AlignAnchorCenter ? 'a' : '-').Append('|');
+        sb.Append('|').Append(Held).Append('|').Append(TryOrder).Append(Visibility).Append(JustifyAnchorCenter ? 'j' : '-').Append(AlignAnchorCenter ? 'a' : '-').Append('|');
         if (Exprs is not null)
         {
             foreach (AnchorExpr? e in Exprs)

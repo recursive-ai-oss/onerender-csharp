@@ -257,6 +257,7 @@ public sealed partial class BlockLayoutEngine
         for (int i = 0; _passGen == 0 && i < _boxes.DirtyCount; i++)
         {
             ForgetIntrinsic(_boxes.DirtyAt(i));
+            ForgetSizesOfHeightTakers(_boxes, _boxes.DirtyAt(i), keep: false);
         }
 
         if (_passGen == 0)
