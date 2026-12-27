@@ -143,6 +143,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- `contain-intrinsic-size: auto` uses the last remembered size while a box skips its contents (CSS Sizing 4 section 5.2.1), recorded when the host runs a frame with `InteractivePage.Advance`; computed values keep the `auto`.
 - Editing hosts: two spaces a deletion brings together from different text nodes both stay visible.
 - Ctrl+C copies a selection of text that is not editable.
 - `execCommand` run by a listener of another command does nothing; `insertText` edits a focused text control; what a listener writes to the clipboard during a paste is not pasted.

@@ -17,6 +17,9 @@ internal static partial class ComputedValueText
 
     private static readonly string[] TransformBoxNames = ["content-box", "border-box", "fill-box", "stroke-box", "view-box"];
 
+    private static string ContainIntrinsicText(double size, bool auto) =>
+        (auto ? "auto " : string.Empty) + (double.IsNaN(size) ? "none" : CssText.Px(size));
+
     private static string? EffectsText(PropertyId id, in ComputedValues v)
     {
         switch (id)
@@ -57,8 +60,8 @@ internal static partial class ComputedValueText
             case PropertyId.Isolation: return v.Isolate ? "isolate" : "auto";
             case PropertyId.WillChange: return v.WillChange ?? "auto";
             case PropertyId.ObjectViewBox: return v.ObjectViewBox.ToCss();
-            case PropertyId.ContainIntrinsicWidth: return double.IsNaN(v.ContainIntrinsicWidth) ? "none" : CssText.Px(v.ContainIntrinsicWidth);
-            case PropertyId.ContainIntrinsicHeight: return double.IsNaN(v.ContainIntrinsicHeight) ? "none" : CssText.Px(v.ContainIntrinsicHeight);
+            case PropertyId.ContainIntrinsicWidth: return ContainIntrinsicText(v.ContainIntrinsicWidth, (v.RemembersSize & 1) != 0);
+            case PropertyId.ContainIntrinsicHeight: return ContainIntrinsicText(v.ContainIntrinsicHeight, (v.RemembersSize & 2) != 0);
             case PropertyId.ImageOrientation: return v.ImageOrientationNone ? "none" : "from-image";
             case PropertyId.FontVariationSettings: return v.FontVariationSettings is null ? "normal" : v.FontVariationSettings.ToString();
             case PropertyId.WritingMode: return WritingModeNames[(int)v.WritingMode];

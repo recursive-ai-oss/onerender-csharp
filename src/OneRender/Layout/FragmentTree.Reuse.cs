@@ -82,6 +82,8 @@ public sealed partial class FragmentTree
 
     internal int FirstFragmentOfBox(int box) => box < _boxFirst.Length ? _boxFirst[box] : -1;
 
+    internal int NextFragmentOfBox(int fragment) => _nextOfBox[fragment];
+
     internal int CountInternal => _count;
 
     /// <summary>

@@ -547,11 +547,17 @@ public partial struct ComputedValues
     /// <summary>CSS Images 4 <c>object-view-box</c>: the part of replaced content that stands for the whole of it.</summary>
     internal ViewBoxSpec ObjectViewBox { get; set; }
 
-    /// <summary>CSS Sizing 4 §6 <c>contain-intrinsic-width</c> in px: the width size containment gives the box, NaN for <c>none</c>. <c>auto</c> falls back to the length, as no last-remembered size exists.</summary>
+    /// <summary>CSS Sizing 4 §6 <c>contain-intrinsic-width</c> in px: the width size containment gives the box, NaN for <c>none</c>. After <c>auto</c>, this is the length used while no last remembered size applies.</summary>
     public double ContainIntrinsicWidth { get; internal set; }
 
     /// <summary>CSS Sizing 4 §6 <c>contain-intrinsic-height</c> in px, NaN for <c>none</c>.</summary>
     public double ContainIntrinsicHeight { get; internal set; }
+
+    /// <summary>Which of the two were written with <c>auto</c>: bit 1 the width, bit 2 the height.</summary>
+    internal byte ContainIntrinsicAuto { get; set; }
+
+    // CSS Sizing 4 §6.1: content-visibility: auto makes both behave as written with auto.
+    internal readonly int RemembersSize => ContentVisibility == ContentVisibilityKind.Auto ? 3 : ContainIntrinsicAuto;
 
     /// <summary>True when the extra height of a control was already moved into its top padding to center its text, so layout need not center it again.</summary>
     internal bool ContentCenteredByPadding { get; set; }
