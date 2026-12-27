@@ -161,7 +161,9 @@ public sealed partial class InteractivePage
                 }
             }
 
-            current.AddRange(CurrentGroupAnchors());
+            List<int> links = CurrentGroupAnchors();
+            MirrorCurrentLinks(links);
+            current.AddRange(links);
             disabled.Sort(static (a, b) => a.Key.CompareTo(b.Key));
             current.Sort();
             long[] keys = new long[disabled.Count];

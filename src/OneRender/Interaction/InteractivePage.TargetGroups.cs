@@ -1,6 +1,7 @@
 using OneRender.Layout;
 using OneRender.Tree;
 using RecursiveAI.OneHtml;
+using RecursiveAI.OneHtml.Mutation;
 using RecursiveAI.OneHtml.Css;
 
 namespace OneRender.Interaction;
@@ -151,5 +152,31 @@ public sealed partial class InteractivePage
 
         Node root = _page.Document.DocumentElement;
         return ScrollTarget(root, out _, out _) ? root : default;
+    }
+
+    // The links of the mutable document that were last told they match :target-current.
+    private readonly List<MutableNode> _mirroredLinks = [];
+
+    // Element.matches on the live document reads the document's own states, not the cascade's, and a flush takes its set of current targets from
+    // there too. So the links of scroll-target-groups are mirrored into it. Marker targets are not: only their markers match :target-current.
+    private void MirrorCurrentLinks(List<int> links)
+    {
+        if (_mutable is null || (links.Count == 0 && _mirroredLinks.Count == 0))
+        {
+            return;
+        }
+
+        foreach (MutableNode was in _mirroredLinks)
+        {
+            _mutable.SetTargetCurrent(was, false);
+        }
+
+        _mirroredLinks.Clear();
+        foreach (int link in links)
+        {
+            MutableNode now = MutableNodeOf(_page.Document.GetNode(link));
+            _mutable.SetTargetCurrent(now, true);
+            _mirroredLinks.Add(now);
+        }
     }
 }
