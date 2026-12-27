@@ -645,6 +645,27 @@ public sealed partial class InteractivePage
             }
         }
 
+        // A mandatory container comes to rest on a snap position whichever way it is scrolled: with none ahead, the one nearest the
+        // destination is taken, so a scroll past the last area stays on it (CSS Scroll Snap 1 §6.1).
+        if (directional && mandatory && type != ScrollSnapAxis.Pair)
+        {
+            for (int k = 0; k < _snapAreaCount; k++)
+            {
+                SnapArea a = _snapAreas[k];
+                if (snapX && x != fromX && a.AlignX && (double.IsNaN(bestX) || (!IsBeyondStart(bestX, fromX, x) && Math.Abs(a.X - x) < Math.Abs(bestX - x))))
+                {
+                    bestX = a.X;
+                    distX = Math.Abs(a.X - x);
+                }
+
+                if (snapY && y != fromY && a.AlignY && (double.IsNaN(bestY) || (!IsBeyondStart(bestY, fromY, y) && Math.Abs(a.Y - y) < Math.Abs(bestY - y))))
+                {
+                    bestY = a.Y;
+                    distY = Math.Abs(a.Y - y);
+                }
+            }
+        }
+
         // CSS Scroll Snap 1 §5.2.2: where an area larger than the snapport covers it, every scroll position that keeps it covering is a snap
         // position, provided the snap positions on either side of it are further apart than the snapport.
         if (snapX && CoveringPosition(x, true, portW - pl - pr))
@@ -727,6 +748,9 @@ public sealed partial class InteractivePage
             y = stopY;
         }
     }
+
+    // True when the position lies on the side of the scroll's origin that the scroll was going to.
+    private static bool IsBeyondStart(double position, double from, double to) => to > from ? position > from : position < from;
 
     // The snap area of a box: the union of all its fragments (a box cut by columns or pages is one area), with transforms applied, in the content
     // space of the scroll container that scrolls it. False for a fragment that is not the box's first.
@@ -942,6 +966,19 @@ public sealed partial class InteractivePage
             Start = double.NaN,
             Duration = Math.Clamp(Math.Sqrt(distance) * 25, 100, 750),
         };
+    }
+
+    private bool IsScrollingSmoothly(bool viewport, Node node)
+    {
+        for (int i = 0; i < _smoothCount; i++)
+        {
+            if (_smooth[i].Viewport == viewport && (viewport || _smooth[i].Target.Equals(node)))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private void CancelSmooth(bool viewport, Node node)

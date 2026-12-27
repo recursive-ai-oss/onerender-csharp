@@ -91,6 +91,20 @@ public sealed partial class HtmlPage
             : name is "class" or "id" or "style" or "title" or "role" or "tabindex"
                 || name.StartsWith("data-", StringComparison.Ordinal) || name.StartsWith("aria-", StringComparison.Ordinal);
 
+    // The node and everything under it, walked with a list so that depth costs no stack.
+    private static void AddWithDescendants(StyledTree st, int node, List<int> into)
+    {
+        int next = into.Count;
+        into.Add(node);
+        for (; next < into.Count; next++)
+        {
+            for (int c = st.FirstChildOf(into[next]); c >= 0; c = st.NextSiblingOf(c))
+            {
+                into.Add(c);
+            }
+        }
+    }
+
     // A one-line text field shows its value in a text node of its own, which can be written again where it stands. With dir=auto the
     // value also decides the direction, so such a field is built again.
     private static bool FieldShowsValue(Node element, string name) =>
@@ -420,6 +434,14 @@ public sealed partial class HtmlPage
                 if (d.LocalName == "lang" && (_front.UsesQuotes || _front.UsesCounters))
                 {
                     _recount = true;
+                }
+
+                // Casing, hyphenation and font choice read the language kept with the styled node.
+                if (d.LocalName == "lang")
+                {
+                    int node = st.FindBySource(el.Index).Index;
+                    st.SetLanguage(node, el.GetAttribute("lang") ?? (st.ParentOf(node) < 0 ? el.Language : null));
+                    AddWithDescendants(st, node, images ??= []);
                 }
 
                 // A style attribute that starts to count turns the counters on for the whole page, which only a build does.

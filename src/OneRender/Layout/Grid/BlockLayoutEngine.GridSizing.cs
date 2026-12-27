@@ -693,9 +693,12 @@ public sealed partial class BlockLayoutEngine
         MeasureFlowRoot(b, _out.Count == 0 ? default : _out.Root, in v, double.NaN, lineLength, ph, 0, double.NaN, double.NaN, out double fw, out _);
         _measureRootLast = false;
         double bl = trueLast ? _measuredRootLastBaseline : _measuredRootBaseline;
-        if (double.IsNaN(bl) || !double.IsFinite(fw))
+        // A vertical box with no line of its own has its first baseline synthesized on its line-under edge, the left one in both vertical-rl
+        // and vertical-lr (Box Alignment 3 §9.1): where its group sits at the end of the track, that is a whole box width from the end.
+        bool synthesized = double.IsNaN(bl) && it.JB && !content && !lanes && !inVertical && EndsGroup(true, flowsRl, rtl);
+        if ((double.IsNaN(bl) && !synthesized) || !double.IsFinite(fw))
         {
-            return (content || lanes ? last : EndsGroup(it.JB, flowsRl, rtl)) ? mEnd : mStart;
+            return last ? mEnd : mStart;
         }
 
         double borderW = Math.Max(0, fw) + ph;
@@ -726,7 +729,7 @@ public sealed partial class BlockLayoutEngine
             return last ? (with ? mEnd : mStart) + borderW - bl : (with ? mStart : mEnd) + bl;
         }
 
-        double fromLeft = inVertical ? (v.Frame == FlowFrame.SidewaysLr ? borderW - bl : bl) : v.OwnFrame == FlowFrame.VerticalLr ? bl : borderW - bl;
+        double fromLeft = synthesized ? 0 : inVertical ? (v.Frame == FlowFrame.SidewaysLr ? borderW - bl : bl) : v.OwnFrame == FlowFrame.VerticalLr ? bl : borderW - bl;
         double fromStart = rtl ? borderW - fromLeft : fromLeft;
         // The distance is measured from the side the box's group lines up on.
         return (lanes ? it.JL && flowsRl == rtl : EndsGroup(it.JB, flowsRl, rtl)) ? mEnd + borderW - fromStart : mStart + fromStart;

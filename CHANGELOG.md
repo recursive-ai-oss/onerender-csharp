@@ -6,6 +6,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- An SVG image draws its text with the fonts its own style sheet carries as `data:` addresses.
+- A changed `lang` attribute cases, hyphenates and picks fonts for the text again.
+- SVG images up to 16384 px on an edge are drawn (before, 8192), so a `cover` background of a tall drawing shows; one drawn at its own ratio is no longer letterboxed by a pixel when its box is snapped to whole pixels.
+- Scroll anchoring keeps the viewport still for text and absolutely positioned content, prefers the focused text field, and leaves the position alone when a box enters or leaves the flow, when `overflow-anchor: none` arrives with the change and after an editing command. A relative scroll past the last snap area of a mandatory container stays on it.
 - Animations: `element.animate()` animates custom properties; many more properties interpolate and compose (add, accumulate), grid tracks change one by one, and interpolated paths keep their commands.
 - Computed values are written as browsers write them: basic shapes (`rect()` and `xywh()` as `inset()`, `path()` with absolute commands), gradient directions and positions, the `rotate` axis, `linear()` easing and fixed grid `repeat()`s; `will-change` lists and `calc()` in font feature and variation settings are no longer dropped.
 - In text shaped right to left, a letter that starts a line no longer keeps the kerning of its pair with the space the line broke at.

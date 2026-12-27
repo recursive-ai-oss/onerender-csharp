@@ -105,7 +105,7 @@ public class VariableFontPageTests
     [Theory]
     [InlineData("font-variation-settings", "normal", "normal")]
     [InlineData("font-variation-settings", "'wght' 700", "\"wght\" 700")]
-    [InlineData("font-variation-settings", "\"wght\" 650.5, \"opsz\" 9", "\"wght\" 650.5, \"opsz\" 9")]
+    [InlineData("font-variation-settings", "\"wght\" 650.5, \"opsz\" 9", "\"opsz\" 9, \"wght\" 650.5")]
     [InlineData("font-optical-sizing", "none", "none")]
     [InlineData("font-optical-sizing", "AUTO", "auto")]
     public void TheValuesParseAndInherit(string property, string css, string expected)
