@@ -2813,6 +2813,19 @@ public sealed partial class Painter
         return false;
     }
 
+    private bool IsTransformed(int f)
+    {
+        for (int a = f; a >= 0; a = _tree.ParentOf(a))
+        {
+            if ((FragmentKind)_tree.KindOf(a) == FragmentKind.Box && _boxes.Make(_tree.BoxOf(a)).Values.CreatesTransformContext)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     // A transform, perspective or filter makes its box the containing block of fixed (and absolute) descendants; the root is excepted for filters.
     private bool FormsFixedBlock(int a)
     {
@@ -3134,7 +3147,8 @@ public sealed partial class Painter
             blx = bly = brx = bry = 0;
         }
 
-        return new CornerRadii(tlx, tly, trx, tryy, brx, bry, blx, bly);
+        // Shortened to fit the box (Backgrounds 3 §5.5) before any inner curve is derived from them (§5.2).
+        return new CornerRadii(tlx, tly, trx, tryy, brx, bry, blx, bly).Constrained((float)width, (float)height);
     }
 
     private static float Radius(Length l, double basis)

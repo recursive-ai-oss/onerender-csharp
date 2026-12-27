@@ -2014,7 +2014,7 @@ public sealed partial class Painter
         }
 
         double nw = info.Width > 0 ? info.Width : cr.Width, nh = info.Height > 0 ? info.Height : cr.Height;
-        // With a view box the box's part of the picture is fitted and placed; the rest of the picture is drawn around it and cut away.
+        // With a view box the box's part of the picture is fitted and placed, and the rest of the picture lies around it.
         Rect view = default;
         // Content without a natural size of its own has nothing a view box could be a part of.
         bool viewed = box.Node.WholeNaturalWidth is > 0 and < double.PositiveInfinity && v.ObjectViewBox.TryResolve(nw, nh, out view);
@@ -2057,14 +2057,14 @@ public sealed partial class Painter
         double dx = cr.X + (imageDocument ? (cr.Width - dw) / 2 : v.ObjectPosition.X.Resolve(cr.Width - dw));
         double dy = cr.Y + (imageDocument ? (cr.Height - dh) / 2 : v.ObjectPosition.Y.Resolve(cr.Height - dh));
         var dest = new RectF(C(dx), C(dy), C(dw), C(dh));
-        bool inside = dest.X >= cr.X - 0.001f && dest.Y >= cr.Y - 0.001f && dest.Right <= cr.Right + 0.001f && dest.Bottom <= cr.Bottom + 0.001f;
-        RectF viewClip = default;
         if (viewed)
         {
-            viewClip = dest;
+            // CSS Images 4, object-view-box: what lies outside the view box is still drawn where the content box has room for it.
             double kx = dw / nw, ky = dh / nh;
             dest = new RectF(C(dx - (view.X * kx)), C(dy - (view.Y * ky)), C(wholeW * kx), C(wholeH * ky));
         }
+
+        bool inside = dest.X >= cr.X - 0.001f && dest.Y >= cr.Y - 0.001f && dest.Right <= cr.Right + 0.001f && dest.Bottom <= cr.Bottom + 0.001f;
 
         // CSS Overflow 4 section 3: overflow applies to replaced elements, which clip their content unless overflow: visible is declared.
         bool clip = (!inside || !g.ContentRadii.IsZero || g.Shape != 0) && !v.OverflowVisibleDeclared && _scopes < MaxScopes;
@@ -2086,20 +2086,7 @@ public sealed partial class Painter
             _scopes++;
         }
 
-        viewed &= _scopes < MaxScopes;
-        if (viewed)
-        {
-            _list.PushClipRect(Id2(f, 10, 1), viewClip);
-            _scopes++;
-        }
-
         _list.DrawImage(Id2(f, 11, 0), info.Handle, default, dest, SamplingOf(in v));
-        if (viewed)
-        {
-            _list.PopClip();
-            _scopes--;
-        }
-
         if (clip)
         {
             _list.PopClip();
