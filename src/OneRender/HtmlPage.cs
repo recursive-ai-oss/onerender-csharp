@@ -732,7 +732,9 @@ public sealed partial class HtmlPage : Animation.IReferenceBoxes
         catalog.StartDocument(incremental);
         if (bytes is not null)
         {
-            catalog.ScopeResolver(new PageFontResolver(bytes, options.BaseUrl, options.FontPending, options.FontBlocking, options.Replaced));
+            var fonts = new PageFontResolver(bytes, options.BaseUrl, options.FontPending, options.FontBlocking, options.Replaced);
+            catalog.ScopeResolver(fonts);
+            catalog.SetRequestKeys(options.Replaced is null ? null : fonts);
         }
 
         try

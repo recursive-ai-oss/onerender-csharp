@@ -64,6 +64,12 @@ public sealed partial class FontCatalog
 
     private IFontResourceResolver? _resolver;
 
+    // Who names a font source with request modifiers for the page using the catalog. Kept past the page's own scope: a host may put its
+    // own resolver on the catalog for later loads, and the modifiers still have to reach the page's host.
+    private IFontResourceResolver? _keys;
+
+    internal void SetRequestKeys(IFontResourceResolver? keys) => _keys = keys;
+
     // Set by the public members that change how text comes out, so that a shared catalog knows it is no longer as it was made.
     internal volatile bool HostChanged;
 
@@ -1066,7 +1072,7 @@ public sealed partial class FontCatalog
                 continue;
             }
 
-            string address = src.Modifiers is { } m && Resolver is { } host && !src.Value.StartsWith("data:", StringComparison.OrdinalIgnoreCase)
+            string address = src.Modifiers is { } m && (_keys ?? Resolver) is { } host && !src.Value.StartsWith("data:", StringComparison.OrdinalIgnoreCase)
                 ? host.AddressWithModifiers(rule.BaseUrl is null ? src.Value : ResourceAddress.Resolve(rule.BaseUrl, src.Value), m)
                 : src.Value;
             byte[]? file = address.StartsWith("data:", StringComparison.OrdinalIgnoreCase)
