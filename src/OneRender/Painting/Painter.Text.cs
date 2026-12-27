@@ -924,7 +924,8 @@ public sealed partial class Painter
             lineBlock = _tree.ParentOf(lineBlock);
         }
 
-        for (int d = 0; d < decorators; d++)
+        // The outermost box's lines are painted first, so an inner box's lie on top of them (CSS Text Decoration 4 section 2).
+        for (int d = decorators - 1; d >= 0; d--)
         {
             Box b = _boxes.Make(_decoratorBoxes[d]);
             ref readonly ComputedValues dv = ref (_decoStyle is null ? ref b.Values : ref _decoStyle.Values);

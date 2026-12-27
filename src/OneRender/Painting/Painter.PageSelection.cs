@@ -168,12 +168,7 @@ public sealed partial class Painter
         }
 
         // The highlight covers the whole line, not just the height of the glyphs' box.
-        double top = bb.Y, height = bb.Height;
-        if (LineOf(f, out Rect line))
-        {
-            top = line.Y;
-            height = line.Height;
-        }
+        (double top, double height) = SelectionExtent(f, bb.Y, bb.Height);
 
         if (!h.Background.IsTransparent)
         {
@@ -192,19 +187,20 @@ public sealed partial class Painter
         return true;
     }
 
-    private bool LineOf(int f, out Rect line)
+    // Where the selection of a fragment's text begins and how tall it is: the line's, when line-height or a neighbour makes the line another
+    // height than the text's box, else the text's box itself, so that rounding does not set the two apart by a pixel.
+    private (double Top, double Height) SelectionExtent(int f, double top, double height)
     {
         for (int a = _tree.ParentOf(f), up = 0; a >= 0 && up < 16; a = _tree.ParentOf(a), up++)
         {
             if (_tree.KindOf(a) == (byte)FragmentKind.Line)
             {
-                line = _tree.AbsoluteBorderBox(_tree.Make(a));
-                return true;
+                Rect line = _tree.AbsoluteBorderBox(_tree.Make(a));
+                return Math.Abs(line.Height - height) < 1 ? (top, height) : (line.Y, line.Height);
             }
         }
 
-        line = default;
-        return false;
+        return (top, height);
     }
 
     // Whether nothing but forced breaks follows the fragment on its line.
