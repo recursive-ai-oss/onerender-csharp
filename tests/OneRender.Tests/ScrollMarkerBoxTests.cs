@@ -78,7 +78,24 @@ public class ScrollMarkerBoxTests
 
         p.Flush();
 
-        var st = p.Page.Styled;
-        Assert.True(p.ScrollControlState.CurrentTargets.Length == 1, "parts " + string.Join(",", st.ScrollParts.Select(e => st.KindOf(e.Key) + ":" + e.Value)) + " markers " + Markers(p) + " y " + p.Layout.GetBoundingClientRect(Ix.Id(p, "a")).Y);
+        Assert.Single(p.ScrollControlState.CurrentTargets);
+    }
+
+    [Fact]
+    public void ALinkBecomesCurrentWhenItsGroupIsMadeByAScriptChange()
+    {
+        MutableDocument md = MutableDocument.Parse("""
+            <style>.g { scroll-target-group: auto } #s { height: 100px; overflow: auto } #s div { height: 100px }</style>
+            <div id=w><a href="#a">a</a> <a href="#b">b</a></div>
+            <div id=s><div id=a></div><div id=b></div></div>
+            """);
+        InteractivePage p = InteractivePage.Create(md, Options());
+        p.Flush();
+        Assert.Empty(p.ScrollControlState.CurrentTargets);
+
+        md.GetElementById("w").SetAttribute("class", "g");
+        p.Flush();
+
+        Assert.Single(p.ScrollControlState.CurrentTargets);
     }
 }
