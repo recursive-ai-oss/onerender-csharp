@@ -11,8 +11,8 @@ public partial struct ComputedValues
     /// <summary>True when <c>offset-path</c> is not <c>none</c>: the element has an offset transform (Motion Path 1 §2.1).</summary>
     internal readonly bool HasOffsetPath => OffsetPath.Kind != OffsetPathKind.None;
 
-    /// <summary>True when the element has a transform or a perspective: it then is a stacking context and the containing block of fixed and absolute boxes (Transforms 1 §2, Transforms 2 §10).</summary>
-    internal readonly bool CreatesTransformContext => HasTransform || Perspective > 0;
+    /// <summary>True when the element has a transform, a perspective or <c>transform-style: preserve-3d</c>: it then is a stacking context and the containing block of fixed and absolute boxes (Transforms 1 §2, Transforms 2 §10).</summary>
+    internal readonly bool CreatesTransformContext => HasTransform || Perspective > 0 || TransformStyle == TransformStyleKind.Preserve3D;
 
     /// <summary>
     /// True when <c>transform-style: preserve-3d</c> takes effect: the used value is <c>flat</c> when the element clips or scrolls its
@@ -33,7 +33,7 @@ public partial struct ComputedValues
     internal readonly bool ClipsBlockOverflow => OverflowY != OverflowKind.Visible || ClipsDescendantPaint;
 
     internal readonly bool CreatesEffectContext =>
-        Opacity < 1.0 || AnimatesOpacity || CreatesTransformContext || TransformStyle == TransformStyleKind.Preserve3D || !Filter.IsNone || !BackdropFilter.IsNone
+        Opacity < 1.0 || AnimatesOpacity || CreatesTransformContext || !Filter.IsNone || !BackdropFilter.IsNone
         || ClipPath.Kind != ClipPathKind.None || Mask.HasImages || MixBlendMode != BlendMode.Normal || Isolate || WillChangeEffects || WillChangePosition || HasHostScope;
 
     /// <summary>

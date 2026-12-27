@@ -471,6 +471,8 @@ public sealed partial class Painter
             _outlineTail = new int[_mapSize];
             _nextOutline = new int[_mapSize];
             _deferOrder = new int[_mapSize];
+            _planeRoot = new int[_mapSize];
+            _planeDepth = new int[_mapSize];
             _rMark = new int[_mapSize];
             _rDone = new int[_mapSize];
             _rList = new int[_mapSize];

@@ -106,7 +106,7 @@ public readonly struct HitResult
 /// Coordinates are viewport (client) coordinates: the scroll offset of the viewport is applied inside.
 /// </para>
 /// </remarks>
-public sealed class HitTester
+public sealed partial class HitTester
 {
     /// <summary>The most clipping, scrolling or transformed ancestors applied to one fragment. 1,024.</summary>
     public const int MaxEffectChain = 1024;
@@ -988,6 +988,7 @@ public sealed class HitTester
 
         EnsureCapacity(n);
         _sortCount = 0;
+        _has3D = false;
         _escapes.Clear();
         _pairCount = 0;
         _orderCount = 0;
@@ -1030,11 +1031,16 @@ public sealed class HitTester
         _outOfFlowOrder.Apply(_tree, _boxes, _sortKeys, _sortFrags, _sortCount);
         _escapes.Apply(_tree, _context, _sortKeys, _sortFrags, _sortCount);
         Array.Sort(_sortKeys, _sortFrags, 0, _sortCount);
+        if (_has3D)
+        {
+            SortPlanes();
+        }
+
         for (int k = 0; k < _sortCount; k++)
         {
             int f = _sortFrags[k];
             int z = (int)((_sortKeys[k] >> 32) - 0x80000000L);
-            int p = _tree.ParentOf(f);
+            int p = _tree.ParentOf(_planeRoot[f] > 0 ? _planeRoot[f] : f);
             int context = p < 0 ? f : _context[p];
             if (IsTopLayer(f))
             {
@@ -1120,6 +1126,8 @@ public sealed class HitTester
         _range = new ScrollRange[size];
         _sortKeys = new long[size];
         _sortFrags = new int[size];
+        _planeRoot = new int[size];
+        _planeDepth = new int[size];
     }
 
     // What the index takes from each box's style (see IndexedStyle), and whether styles were rewritten since without the tree changing.
@@ -1148,6 +1156,9 @@ public sealed class HitTester
             | (HasInset(v.Top) || HasInset(v.Right) || HasInset(v.Bottom) || HasInset(v.Left) ? 1L << 10 : 0)
             | (v.TopLayerOrder > 0 ? 1L << 11 : 0)
             | (v.Floating != FloatKind.None ? 1L << 12 : 0)
+            | (v.TransformStyle == TransformStyleKind.Preserve3D ? 1L << 13 : 0)
+            | (v.BackfaceHidden ? 1L << 14 : 0)
+            | (v.Perspective > 0 ? 1L << 15 : 0)
             | ((long)v.Position << 16);
         return bits | ((long)v.ZIndex << 32);
     }
@@ -1224,7 +1235,9 @@ public sealed class HitTester
             }
         }
 
-        if (v.HasTransform)
+        _planeRoot[i] = 0;
+        _has3D |= v.TransformStyle == TransformStyleKind.Preserve3D;
+        if (box.IsTransformable && (v.HasTransform || MovedByParent(i)))
         {
             _flags[i] |= FlagTransform;
         }
@@ -1281,10 +1294,16 @@ public sealed class HitTester
         bool item = parentBox >= 0 && v.Position != PositionKind.Absolute && v.Position != PositionKind.Fixed && v.Floating == FloatKind.None
             && _boxes.Make(parentBox).Context is FormattingContext.Flex or FormattingContext.Grid;
         bool zApplies = positioned || item;
-        bool stacking = (positioned && (v.Position is PositionKind.Fixed or PositionKind.Sticky || !v.ZIndexAuto)) || (item && !v.ZIndexAuto) || ((positioned || item) && v.WillChangeZIndex) || v.CreatesEffectContext || v.TopLayerOrder > 0;
+        bool stacking = (positioned && (v.Position is PositionKind.Fixed or PositionKind.Sticky || !v.ZIndexAuto)) || (item && !v.ZIndexAuto) || ((positioned || item) && v.WillChangeZIndex) || (box.IsTransformable ? v.CreatesEffectContext : v.CreatesEffectContextOnInline || v.HasHostScope || v.WillChangePosition) || v.TopLayerOrder > 0
+            || (v.BackfaceHidden && ThreeDimensional.Participates(this, i));
         if (stacking)
         {
             int z = zApplies && !v.ZIndexAuto ? v.ZIndex : 0;
+            if (!_lazyVisit && v.TopLayerOrder == 0 && (box.IsTransformable && (v.CreatesTransformContext || v.WillChangeContainingBlock) || v.BackfaceHidden) && ThreeDimensional.Participates(this, i))
+            {
+                z = JoinContext(i, z);
+            }
+
             _flags[i] |= FlagAtomic | FlagStacking;
             _owner[i] = i;
             _context[i] = i;
@@ -1406,7 +1425,20 @@ public sealed class HitTester
             Array.Resize(ref _sortFrags, _sortFrags.Length * 2);
         }
 
+        // The planes of one 3D rendering context share the establishing element's place and are ordered by depth after the sort.
         uint order = (uint)_sortCount;
+        if (_planeRoot[fragment] > 0 && _planeRoot[fragment] != fragment)
+        {
+            for (int k = _sortCount - 1; k >= 0; k--)
+            {
+                if (_sortFrags[k] == _planeRoot[fragment])
+                {
+                    order = (uint)_sortKeys[k];
+                    break;
+                }
+            }
+        }
+
         int rank = TopLayerRankOf(fragment);
         if (rank == 0 && ClipEscape(fragment) is var escape and >= 0)
         {
@@ -2840,7 +2872,7 @@ public sealed class HitTester
         return known.Has;
     }
 
-    private bool ComputeTransform(int a, out System.Numerics.Matrix4x4 m)
+    private bool ComputeOwnTransform(int a, out System.Numerics.Matrix4x4 m)
     {
         ref readonly ComputedValues v = ref _boxes.Make(_tree.BoxOf(a)).Values;
         Rect bb = _tree.BorderBoxOf(a);
@@ -2926,6 +2958,11 @@ public sealed class HitTester
     private bool InverseTransform(int a, ref double qx, ref double qy)
     {
         // No transform (the value ended at none since the index was made) maps a point to itself; one that cannot be inverted takes no hit.
+        if (HiddenBack(a))
+        {
+            return false;
+        }
+
         if (!TransformOf(a, out System.Numerics.Matrix4x4 m))
         {
             return true;
@@ -4177,7 +4214,7 @@ public sealed class HitTester
 
     internal void EnsureBuilt()
     {
-        if (_tree.Count != _built || _tree.Version != _builtVersion || (_stylesMoved && IndexedStylesDiffer()))
+        if (_tree.Count != _built || _tree.Version != _builtVersion || (_stylesMoved && (_has3D || IndexedStylesDiffer())))
         {
             // The index by place is made by the hit test that wants it.
             RebuildForQueries();
