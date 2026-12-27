@@ -146,6 +146,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- Editing hosts: `delete` and `forwardDelete` report that they ran where nothing lies that way; deleting a selection of a whole editable document keeps its body; an inline host gets no placeholder break; focus puts the caret inside an opening line block.
+- Editing hosts: an image inserted into a run of spaces leaves the spaces after it as they were.
 - `contain-intrinsic-size: auto` uses the last remembered size while a box skips its contents (CSS Sizing 4 section 5.2.1), recorded when the host runs a frame with `InteractivePage.Advance`; computed values keep the `auto`.
 - Editing hosts: two spaces a deletion brings together from different text nodes both stay visible.
 - Ctrl+C copies a selection of text that is not editable.
