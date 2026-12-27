@@ -851,11 +851,10 @@ internal sealed partial class InlineWorker
         }
 
         rb = -minTop;
-        // CSS Inline 3 §4.2.3 leaves open where the rest of the line sits when a bottom-aligned box is taller than it. In horizontal text browsers
-        // grow the line upward for such a box (and downward for a top-aligned one), so the other boxes move down with the baseline;
-        // the vertical modes keep the rest of the line at the line-over side.
+        // CSS Inline 3 §4.2.3 leaves open where the rest of the line sits when a bottom-aligned box is taller than it. Browsers grow the line
+        // toward its over side for such a box (and toward its under side for a top-aligned one), so the other boxes move with the baseline.
         double rest = maxBottom - minTop;
-        if (double.IsFinite(rest) && tallBottom > rest && _container.Values.WritingMode == WritingModeKind.HorizontalTb)
+        if (double.IsFinite(rest) && tallBottom > rest)
         {
             rb += tallBottom - rest;
             rest = tallBottom;
