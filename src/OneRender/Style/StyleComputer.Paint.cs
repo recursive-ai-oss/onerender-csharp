@@ -502,6 +502,21 @@ internal sealed partial class StyleComputer
         return false;
     }
 
+    // The hosts asked for the key of an address with request modifiers; null where there is none to ask (validation, the builder).
+    internal Painting.IImageSource? ImageKeys { get; set; }
+
+    internal Tree.IResourceResolver? FileKeys { get; set; }
+
+    private ImageSpec UrlImage(string url, UrlRequestModifiers? modifiers) =>
+        modifiers is { } m && ImageKeys is { } host
+            ? ImageSpec.FromRequest(host.AddressWithModifiers(url, m), url, m)
+            : ImageSpec.FromUrl(url);
+
+    private FilterFunction UrlFilter(string url, UrlRequestModifiers? modifiers) =>
+        modifiers is { } m && FileKeys is { } host
+            ? new FilterFunction(FilterKind.Url, 0, 0, 0, default, host.AddressWithModifiers(url, m)) { Request = (url, m) }
+            : new FilterFunction(FilterKind.Url, 0, 0, 0, default, url);
+
     private bool TryImage(ComponentValue p, out ImageSpec image)
     {
         image = ImageSpec.None;
@@ -532,7 +547,7 @@ internal sealed partial class StyleComputer
 
                 if (c.Kind == ComponentValueKind.Token && c.Token.Kind == CssTokenKind.QuotedString)
                 {
-                    image = ImageSpec.FromUrl(ResolveUrl(c.Token.Value));
+                    image = UrlImage(ResolveUrl(c.Token.Value), UrlRequestModifiers.Of(p.Children));
                     return true;
                 }
 

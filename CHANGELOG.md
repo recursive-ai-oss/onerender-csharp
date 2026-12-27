@@ -4,6 +4,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+
+- A `url()` with request modifiers (`cross-origin()`, `integrity()`, `referrer-policy()`): `IImageSource`, `IResourceResolver` and `IFontResourceResolver` are asked for the host's own key for it (`AddressWithModifiers`, `UrlRequestModifiers`), and computed values keep the modifiers.
+
 ### Changed
 
 - `overscroll-behavior` is supported: `contain` and `none` keep a wheel or key scroll from going on to the boxes around, or out of a framed document.

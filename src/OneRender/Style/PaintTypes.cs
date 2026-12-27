@@ -239,6 +239,9 @@ public sealed class ImageSpec : IEquatable<ImageSpec>
     /// <summary>The address of <c>url()</c>: absolute when it was written in a linked or imported style sheet, otherwise as written; or null.</summary>
     public string? Url { get; }
 
+    // A url() with request modifiers: the address as written and they, for serialization. Url is then the host's key.
+    internal (string Written, UrlRequestModifiers Modifiers)? Request { get; init; }
+
     /// <summary>The gradient, or null.</summary>
     public GradientSpec? Gradient { get; }
 
@@ -264,10 +267,10 @@ public sealed class ImageSpec : IEquatable<ImageSpec>
             return this;
         }
 
-        return new ImageSpec(Kind, Url, Gradient?.Scaled(f), FilterInner?.Scaled(f), FilterOps?.Scaled(f), Resolution, Set, FadeItems, Painted);
+        return new ImageSpec(Kind, Url, Gradient?.Scaled(f), FilterInner?.Scaled(f), FilterOps?.Scaled(f), Resolution, Set, FadeItems, Painted) { Request = Request };
     }
 
-    internal static ImageSpec FromSet(ImageSpec chosen, double resolution, ImageSetItem[] set) => new(chosen.Kind, chosen.Url, chosen.Gradient, chosen.FilterInner, chosen.FilterOps, chosen.Kind == ImageSourceKind.Url ? resolution : 1, set, chosen.FadeItems, chosen.Painted);
+    internal static ImageSpec FromSet(ImageSpec chosen, double resolution, ImageSetItem[] set) => new(chosen.Kind, chosen.Url, chosen.Gradient, chosen.FilterInner, chosen.FilterOps, chosen.Kind == ImageSourceKind.Url ? resolution : 1, set, chosen.FadeItems, chosen.Painted) { Request = chosen.Request };
 
     /// <summary>The arguments of a <see cref="ImageSourceKind.CrossFade"/> image with their computed percentages, or null.</summary>
     internal CrossFadeItem[]? FadeItems { get; }
@@ -281,12 +284,14 @@ public sealed class ImageSpec : IEquatable<ImageSpec>
 
     internal static ImageSpec FromUrl(string url, double resolution = 1) => new(ImageSourceKind.Url, url, null, null, null, resolution);
 
+    internal static ImageSpec FromRequest(string key, string written, UrlRequestModifiers modifiers) => new(ImageSourceKind.Url, key, null) { Request = (written, modifiers) };
+
     internal static ImageSpec FromGradient(GradientSpec g) => new(ImageSourceKind.Gradient, null, g);
 
     /// <inheritdoc/>
     public bool Equals(ImageSpec? other) =>
         other is not null && Kind == other.Kind && string.Equals(Url, other.Url, StringComparison.Ordinal) && Resolution == other.Resolution && Equals(Gradient, other.Gradient)
-        && Equals(FilterInner, other.FilterInner) && Equals(FilterOps, other.FilterOps) && SameSet(Set, other.Set) && SameFade(FadeItems, other.FadeItems) && Equals(Painted, other.Painted);
+        && Equals(FilterInner, other.FilterInner) && Equals(FilterOps, other.FilterOps) && SameSet(Set, other.Set) && SameFade(FadeItems, other.FadeItems) && Equals(Painted, other.Painted) && Request == other.Request;
 
     private static bool SameFade(CrossFadeItem[]? a, CrossFadeItem[]? b)
     {

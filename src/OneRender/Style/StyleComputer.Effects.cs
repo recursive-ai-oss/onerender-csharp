@@ -1048,7 +1048,7 @@ internal sealed partial class StyleComputer
                 FilterKind.Blur => "blur(" + CssText.Px(f.Amount) + ")",
                 FilterKind.HueRotate => "hue-rotate(" + Num(f.Amount * 180 / Math.PI) + "deg)",
                 FilterKind.DropShadow => "drop-shadow(" + f.Color.ToCss() + " " + CssText.Px(f.OffsetX) + " " + CssText.Px(f.OffsetY) + " " + CssText.Px(f.Amount) + ")",
-                FilterKind.Url => "url(\"" + f.Url + "\")",
+                FilterKind.Url => f.UrlText,
                 _ => FilterNames[(int)f.Kind] + "(" + Num(f.Amount) + ")",
             });
         }
@@ -1080,7 +1080,7 @@ internal sealed partial class StyleComputer
             {
                 if (!c.IsWhitespace && c.Kind == ComponentValueKind.Token && c.Token.Kind == CssTokenKind.QuotedString)
                 {
-                    f = new FilterFunction(FilterKind.Url, 0, 0, 0, default, c.Token.Value);
+                    f = UrlFilter(c.Token.Value, UrlRequestModifiers.Of(p.Children));
                     return true;
                 }
             }
