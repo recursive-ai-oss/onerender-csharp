@@ -303,7 +303,7 @@ are reused, so a relayout of unchanged content allocates nothing.
   - `sub` lowers by a fifth of the parent's font size plus 1 px and `super` raises by a third plus 1 px.
   - An inline box's open and close edges take the bidi level of the next/previous content, so the box's pieces stay contiguous.
     Known deviation: an RTL-direction box around left-to-right text puts its start edge on the wrong side.
-  - `text-justify: inter-character` is treated as `inter-word`; `line-break: strict | loose | normal` are alike; letter-spacing
+  - `text-justify: inter-character` is treated as `inter-word`; letter-spacing
     does not disable ligatures; a percentage `word-spacing` is a fraction of the separator's advance.
   - An empty inline box alone on a line produces no fragment (Chrome gives a zero-size box).
   - Percentage `line-height`, and `em` lengths of `letter-spacing`, `word-spacing`, `text-indent` and `tab-size`, inherit as the

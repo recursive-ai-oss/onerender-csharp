@@ -103,7 +103,9 @@ OneFont follows UAX #14. The browser breaks at a few more places and at a few fe
 
 So `c++`, `a}b`, `a/b`, `and/or`, `a|b` and `http://x.test/a/b` stay whole: a URL wraps after a `?` or a hyphen and nowhere else, and a long path overflows its box instead of breaking (CSS Text 3 §5.5 `overflow-wrap` still applies). Evidence: the `width: min-content` width and height in Chrome 156 of every pair of a letter, a digit and the ASCII punctuation characters.
 
-**`line-break: auto`** breaks before small kana and the prolonged sound mark (U+30FC, U+FF70) as `normal` does, and before U+301C and U+30A0 in Chinese text only. CSS Text 3 §5.3 leaves `auto` to the user agent. Evidence: the same probe with each character after a hiragana letter, under `lang` empty, `ja`, `zh` and `en`.
+**`line-break: auto`** breaks before small kana and the prolonged sound mark (U+30FC, U+FF70) as `normal` does, and before U+301C and U+30A0 in Chinese text only. CSS Text 3 §5.3 leaves `auto` to the user agent.
+
+**`line-break` and the writing system.** Under `normal` and `loose` the breaks before U+301C and U+30A0, and under `loose` those before the centered punctuation marks and wide postfixes and after wide prefixes, are taken only in Chinese and Japanese text (CSS Text 3 §5.3): the script subtag of the language tag decides where there is one, else the primary language (`zh`, `ja`, `yue`). Evidence: the same probe with each character after a hiragana letter, under `lang` empty, `ja`, `zh` and `en`.
 
 ## Tables and cells
 
