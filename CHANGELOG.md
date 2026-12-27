@@ -6,6 +6,9 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- Hit testing follows `clip-path` `path()`, `shape()`, rounded insets and `url()` references; a basic shape on an SVG element uses CSS geometry, stroke and transformed group boxes.
+- `overlay` is supported: it reads `auto` while an element is in the top layer, and a transition of it delays entering or leaving the top layer.
+- Animations: `clip-path` `shape()` interpolates command by command, also with `path()`, and basic shapes add under `animation-composition`.
 - Filters: math functions in filter arguments are clamped to their range, and a percentage in a primitive of a referenced `userSpaceOnUse` filter refers to the filtered box.
 - 3D transforms: `preserve-3d` contexts accumulate matrices and paint planes by depth, `backface-visibility` follows the accumulated matrix, `perspective` reaches child elements only, transforms no longer apply to inline boxes, and transformed table rows and row groups contain their positioned content.
 - A filtered inline box contains fixed boxes, which scroll with it, and a filter referred to by `filter: url()` inherits `color-interpolation-filters`.

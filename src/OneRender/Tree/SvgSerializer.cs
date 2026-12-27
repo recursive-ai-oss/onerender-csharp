@@ -67,7 +67,7 @@ internal static class SvgSerializer
                     if (written is not null)
                     {
                         var defs = new StringBuilder();
-                        if (SvgShapeClips.TryLower(n, written, ++clips, defs, out string clipId))
+                        if (SvgShapeClips.TryLower(n, written, ++clips, defs, out string clipId, styles))
                         {
                             sb.Append("<defs>").Append(defs).Append("</defs>");
                             shapeClip = "url(#" + clipId + ")";

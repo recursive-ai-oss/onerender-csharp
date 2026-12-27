@@ -631,6 +631,10 @@ internal sealed partial class StyleComputer
         switch (id)
         {
             case PropertyId.FontSize: d.FontSize = s.FontSize; break;
+
+            // Declarations do not set overlay; only a copy between computed styles (a transition) carries it.
+            case PropertyId.Overlay when !fromParent: d.TopLayerOrder = s.TopLayerOrder; break;
+            case PropertyId.Overlay: break;
             case PropertyId.Display: d.Display = s.Display; break;
             case PropertyId.Position: d.Position = s.Position; break;
             case PropertyId.Float: d.Floating = s.Floating; _floatLogical = 0; break;
