@@ -6,6 +6,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- Container queries and container units no longer lose the room of a scrollbar that `overflow: auto` adds to the query container; `overflow: scroll` bars and stable gutters still count.
 - `position: sticky` works on inline-block and other boxes on a line, and on table cells and rows, which stick through their table.
 - The resolution of an `image-set()` candidate divides the natural size of images in `content` and of list-marker images.
 - The CSS `mask` and `mask-*` properties work on elements inside an inline `svg` (shapes, groups and images): image and linear-gradient layers with their mode, position, size, repeat, origin, clip and composite, and references to `<mask>` elements.
