@@ -908,6 +908,23 @@ public sealed partial class BlockLayoutEngine
         e.StartRight = cx.Rtl;
     }
 
+    // CSS Box Alignment 3 section 6.1: self-start and self-end are the sides where the box's own writing mode and direction start and end,
+    // on whichever of the container's axes is aligned. The fraction is measured in the container's flow frame (the box's parent frame).
+    private static double SelfFraction(AlignKind k, in ComputedValues box, bool containerRtl, bool inlineAxis)
+    {
+        if (k is not (AlignKind.SelfStart or AlignKind.SelfEnd))
+        {
+            return StaticFraction(k, containerRtl, false, inlineAxis);
+        }
+
+        FlowFrame container = box.Frame;
+        bool vertical = inlineAxis ? container != FlowFrame.HorizontalTb : container == FlowFrame.HorizontalTb;
+        // Whether the low end of the frame's axis is the page's top or left: lines of sideways-lr run up, blocks of vertical-rl run leftwards.
+        bool frameLow = inlineAxis ? container != FlowFrame.SidewaysLr : container != FlowFrame.VerticalRl;
+        bool startIsAtLow = StartIsLow(box.OwnFrame, box.Direction == DirectionKind.Rtl, vertical) == frameLow;
+        return startIsAtLow == (k == AlignKind.SelfStart) ? 0 : 1;
+    }
+
     internal static double StaticFraction(AlignKind k, bool containerRtl, bool childRtl, bool inlineAxis = true) => k switch
     {
         AlignKind.End or AlignKind.FlexEnd or AlignKind.LastBaseline => containerRtl ? 0 : 1,

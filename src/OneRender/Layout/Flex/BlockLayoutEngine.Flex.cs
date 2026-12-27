@@ -34,6 +34,8 @@ public sealed partial class BlockLayoutEngine
     private const int TableMinFlag = 16384;
     private const int TableCapFlag = 32768;
     private const int MinKeywordFlag = 65536;
+    private const int BaselineEndFlag = 131072;     // the item's baseline-sharing group sits at the end of its line, not the start
+    private const int MeasureBaselineFlag = 262144; // a column item whose own lines give its baseline in the cross axis
 
     private const int MaxResolveRounds = 256;
     private const long FlexBudgetBase = 1_000_000;
@@ -149,6 +151,7 @@ public sealed partial class BlockLayoutEngine
         public double X, Y;
         public double FinalW, FinalH;
         public double BaseAbove, BaseBelow;
+        public double CrossBase; // a column item's measured baseline, from the low edge of the cross axis (NaN when it has none)
         public double Strut;
     }
 
@@ -517,7 +520,7 @@ public sealed partial class BlockLayoutEngine
             {
                 // Flexbox §8.5: items aligned on their last baseline share the baseline of their last line, which is not the first one for a wrapped item.
                 Fragment measured = _out.FragmentOf(_boxes.Make(it.Box));
-                it.TrialBaseLast = measured.IsNull ? double.NaN : WithinScroller(_boxes.Make(it.Box), LastBaselineFromFragment(measured, h), h);
+                it.TrialBaseLast = measured.IsNull ? double.NaN : WithinScroller(_boxes.Make(it.Box), LastBaselineOfItem(measured, h), h);
             }
 
             if ((it.Flags & TableCapFlag) != 0)
@@ -593,12 +596,19 @@ public sealed partial class BlockLayoutEngine
                 if ((it.Flags & LastBaselineFlag) != 0)
                 {
                     // Walking down the last children costs the item's depth, so it is only done for items that align on it.
-                    it.FinalLastBase = WithinScroller(_boxes.Make(it.Box), LastBaselineFromFragment(frag, h), h);
+                    it.FinalLastBase = WithinScroller(_boxes.Make(it.Box), LastBaselineOfItem(frag, h), h);
                 }
             }
         }
 
         fx.Mode = ModeIdle;
+    }
+
+    // A flex item's content is already turned to the page's axes when its blocks stack against its container's, so its lines are read across.
+    private double LastBaselineOfItem(Fragment frag, double height)
+    {
+        ref readonly ComputedValues v = ref frag.Box.Values;
+        return LastBaselineFromFragment(frag, height, false, OppositeBlockFlow(v.Frame, v.OwnFrame));
     }
 
     /// <summary>
