@@ -806,13 +806,30 @@ public sealed partial class BlockLayoutEngine
         }
 
         int savedAbs = _absCount;
-        if (_boxes.Make(_out.BoxOf(rowFrag.Index)).Values.Position != PositionKind.Static)
+        // CSS Position 3 §2.1 and CSS Transforms 1 §2: a positioned or transformed row or row group is the containing block of what its cells
+        // position. Neither has a frame of its own, so the cell is told.
+        ref readonly ComputedValues rowValues = ref _boxes.Make(_out.BoxOf(rowFrag.Index)).Values;
+        bool rowTransformed = rowValues.CreatesTransformContext;
+        bool groupTransformed = false;
+        if (rowValues.Position != PositionKind.Static || rowTransformed)
         {
             _cbOverride = rowFrag.Index;
         }
-        else if (!rowFrag.Parent.IsNull && _boxes.Make(_out.BoxOf(rowFrag.Parent.Index)).Values.Position != PositionKind.Static)
+
+        if (!rowFrag.Parent.IsNull)
         {
-            _cbOverride = rowFrag.Parent.Index;
+            ref readonly ComputedValues groupValues = ref _boxes.Make(_out.BoxOf(rowFrag.Parent.Index)).Values;
+            groupTransformed = _boxes.Make(_out.BoxOf(rowFrag.Parent.Index)).Context
+                is FormattingContext.TableRowGroup or FormattingContext.TableHeaderGroup or FormattingContext.TableFooterGroup && groupValues.CreatesTransformContext;
+            if (_cbOverride < 0 && (groupValues.Position != PositionKind.Static || groupTransformed))
+            {
+                _cbOverride = rowFrag.Parent.Index;
+            }
+        }
+
+        if (rowTransformed || groupTransformed)
+        {
+            _tfOverride = rowTransformed ? rowFrag.Index : rowFrag.Parent.Index;
         }
 
         Fragment f = RunIndependent(cb, rowFrag, tableContentW, double.NaN, out _);

@@ -191,6 +191,9 @@ public readonly struct Box : IEquatable<Box>
     /// <summary>True for an inline-level container, replaced box or marker that lays out as one unit in a line (an atomic inline).</summary>
     public bool IsAtomicInline => Level == BoxLevel.Inline && Kind is BoxKind.Container or BoxKind.Replaced;
 
+    // CSS Transforms 1 §2: a non-replaced inline box is not a transformable element.
+    internal bool IsTransformable => Level != BoxLevel.Inline || IsAtomicInline;
+
     /// <summary>The style row.</summary>
     public StyleId Style => Tree!.StyleOf(Index);
 
