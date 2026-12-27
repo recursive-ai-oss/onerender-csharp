@@ -426,7 +426,8 @@ public sealed partial class BlockLayoutEngine
             it.Flags |= CollapsedFlag;
         }
 
-        if (a is AlignKind.Baseline or AlignKind.LastBaseline)
+        // Flexbox 1 §8.3: with an auto margin in the cross axis align-self has no effect, so the item shares no baseline.
+        if (a is AlignKind.Baseline or AlignKind.LastBaseline && (mask & 12) == 0)
         {
             bool last = a == AlignKind.LastBaseline;
             it.Flags |= last ? BaselineFlag | LastBaselineFlag : BaselineFlag;

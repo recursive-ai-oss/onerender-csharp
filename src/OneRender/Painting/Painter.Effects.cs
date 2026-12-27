@@ -1136,7 +1136,8 @@ public sealed partial class Painter
             _scopes++;
         }
 
-        if (v.OverflowX == OverflowKind.Visible && v.OverflowY == OverflowKind.Visible && !clip && SvgOverflow.MarginFor(cr.Width, cr.Height) is double margin and > 0)
+        // The svg element that is the whole document draws inside its own viewport, whatever overflow says.
+        if (v.OverflowX == OverflowKind.Visible && v.OverflowY == OverflowKind.Visible && !clip && box.Node.Index != 0 && SvgOverflow.MarginFor(cr.Width, cr.Height) is double margin and > 0)
         {
             // CSS Overflow 3 §3: the document paints outside its viewport, so the item covers a larger area around it.
             var key = (markup, cr.Width, cr.Height);
