@@ -6,6 +6,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- Animations: keyframes take `sibling-index()` and `sibling-count()`, and a CSS animation keyframe that sets a custom property with `attr()` reads the element's attribute.
+- A CSS animation keyframe that sets a custom property with `attr()` now takes the value of the element's attribute.
 - An SVG image draws its text with the fonts its own style sheet carries as `data:` addresses.
 - A changed `lang` attribute cases, hyphenates and picks fonts for the text again.
 - SVG images up to 16384 px on an edge are drawn (before, 8192), so a `cover` background of a tall drawing shows; one drawn at its own ratio is no longer letterboxed by a pixel when its box is snapped to whole pixels.
