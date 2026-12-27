@@ -31,4 +31,17 @@ public class SvgImageResolverTests
         int at = ((25 * drawn.Width) + 25) * 4;
         Assert.True(drawn.Pixels[at] < 64 && drawn.Pixels[at + 1] > 96);
     }
+
+    [Theory]
+    [InlineData("auto")]
+    [InlineData("min-content")]
+    public void AStyledAutoSizeOfAnImageWinsOverItsAttributes(string size)
+    {
+        var store = new ImageStore(_ => Green, "http://a/");
+        string html = "<!DOCTYPE html><body style='margin:0'><svg width=50 height=50 style='display:block'><image width=40 height=40 style='width:" + size + ";height:" + size + "' href='g.png' /></svg>";
+        RgbaImage drawn = HtmlRender.ToImage(html, new HtmlRenderOptions { Width = 50, Height = 50, BaseUrl = "http://a/", Resources = _ => Green });
+        // The picture is 4 px square.
+        Assert.True(drawn.Pixels[((2 * drawn.Width) + 2) * 4] < 64);
+        Assert.True(drawn.Pixels[((20 * drawn.Width) + 20) * 4] > 192);
+    }
 }
