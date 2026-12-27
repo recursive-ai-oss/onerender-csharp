@@ -100,9 +100,9 @@ public class CustomHighlightTests
         string expected = rules + "<body><div>first</div><div><span style='background: yellow; color: green'>second</span></div>";
         Assert.Equal(Draw(expected), screen.Draw());
 
-        // The selection covers the highlighted word and paints over it on the whole line, keeping the highlight's text color.
+        // The selection covers the highlighted word and paints over it, keeping the highlight's text color.
         Assert.True(page.SetBaseAndExtent(text, 0, text, 6));
-        Assert.Equal(Draw(expected.Replace("background: yellow", "display: inline-block; background: black", StringComparison.Ordinal)), screen.Draw());
+        Assert.Equal(Draw(expected.Replace("background: yellow", "background: black", StringComparison.Ordinal)), screen.Draw());
     }
 
     [Fact]
