@@ -97,6 +97,57 @@ public class PaintPixelTests
         Near(Blue, img, 20, 38);
     }
 
+    [Theory]
+    [InlineData("alpha", 0)]
+    [InlineData("luminance", 237)]
+    public void MaskModeOverridesTheTypeOfAReferencedMask(string mode, int red)
+    {
+        // The mask element gets a style of its own from the cascade; the override has to join it, not stand beside it.
+        RgbaImage img = Render(
+            "<div style='width:40px;height:40px;background:blue;mask-image:url(#m);mask-mode:" + mode + "'></div>"
+            + "<svg height='0'><mask id='m'><rect width='100%' height='100%' fill='blue'/></mask></svg>");
+        Near(((byte)red, (byte)red, 255), img, 20, 20);
+    }
+
+    [Theory]
+    [InlineData("clip-path:url(defs.svg#c)")]
+    [InlineData("mask-image:url(defs.svg#m)")]
+    [InlineData("filter:url(defs.svg#f)")]
+    public void AReferenceToADefinitionInAnotherSvgFileIsFollowed(string declaration)
+    {
+        byte[] file = System.Text.Encoding.UTF8.GetBytes(
+            "<svg xmlns='http://www.w3.org/2000/svg'><clipPath id='c'><rect width='20' height='40'/></clipPath>"
+            + "<mask id='m' maskUnits='userSpaceOnUse' width='20' height='40'><rect width='20' height='40' fill='white'/></mask>"
+            + "<filter id='f' x='0' y='0' width='0.5' height='1'><feOffset/></filter></svg>");
+        RgbaImage img = Render("<div style='width:40px;height:40px;background:blue;" + declaration + "'></div>", resources: a => a.EndsWith("defs.svg", StringComparison.Ordinal) ? file : null);
+        Near(Blue, img, 10, 20);
+        Near(White, img, 30, 20);
+    }
+
+    [Theory]
+    [InlineData("<svg width='20' height='20'><image href='a.png' width='20' height='20'/></svg>")]
+    [InlineData("<div style='width:20px;height:20px;filter:url(#f);will-change:filter'></div><svg width='0' height='0'>"
+        + "<filter id='f' x='0' y='0' width='1' height='1'><feImage href='a.png'/></filter></svg>")]
+    public void AFileNamedByAnImageOfAnInlineSvgIsDrawn(string body)
+    {
+        var png = new MemoryStream();
+        OneImage.Image.FromPixels<OneImage.Rgba32>(System.Linq.Enumerable.ToArray(System.Linq.Enumerable.Repeat(new OneImage.Rgba32(0, 0, 255, 255), 16)), 4, 4).Save(png, OneImage.PngFormat.Instance);
+        RgbaImage img = Render(body, resources: a => a.EndsWith("a.png", StringComparison.Ordinal) ? png.ToArray() : null);
+        Near(Blue, img, 10, 10);
+    }
+
+    [Fact]
+    public void TheBackgroundOfAnInlineBrokenAcrossLinesIsThatOfOneLongBox()
+    {
+        // Two 40 px lines of one span; the gradient's hard stop lies at the end of the first, so the second line is all blue.
+        RgbaImage img = Render(
+            "<div style='width:40px;font-size:10px;line-height:20px'><span style='background:linear-gradient(to right,lime 50%,blue 50%);font-size:10px'>"
+            + "<i style='display:inline-block;width:40px;height:10px;vertical-align:top'></i><br><i style='display:inline-block;width:40px;height:10px;vertical-align:top'></i></span></div>");
+        Near(Lime, img, 5, 12);
+        Near(Blue, img, 5, 32);
+        Near(Blue, img, 35, 32);
+    }
+
     [Fact]
     public void ASlicedBoxShadowRunsToTheBreakOnBothSidesOfIt()
     {
@@ -137,7 +188,7 @@ public class PaintPixelTests
         RgbaImage img = Render("<div style='width:40px;height:40px;background:" + SolidGradient("#f00") + " 0 0/10px 10px no-repeat," + SolidGradient("#00f") + "'></div>");
         Near(Red, img, 5, 5);
         Near(Blue, img, 15, 5);
-        Near(Blue, img, 5, 15);
+        Near(Blue, img, 5, 32);
         Near(White, img, 45, 5);
     }
 

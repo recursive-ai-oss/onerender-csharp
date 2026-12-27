@@ -382,6 +382,11 @@ internal sealed partial class Rasterizer
             return;
         }
 
+        if (_options.Images is ImageStore store)
+        {
+            markup = store.EmbedSvgImages(markup);
+        }
+
         float s = ScaleOf(_ctm);
         long pw = (long)Math.Ceiling(dst.Width * s), ph = (long)Math.Ceiling(dst.Height * s);
         if (pw < 1 || ph < 1 || pw > 8192 || ph > 8192 || pw * ph > (1L << 24))
