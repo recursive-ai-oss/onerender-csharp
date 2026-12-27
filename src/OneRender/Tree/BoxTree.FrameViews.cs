@@ -79,11 +79,13 @@ public sealed partial class BoxTree
                         for (int h = _first[g]; h >= 0; h = _next[h])
                         {
                             FollowBodyMode(styles, h, inherited, body.WritingMode);
+                            SetRootTextMode(styles, h, inherited, body.WritingMode);
                         }
                     }
                     else
                     {
                         FollowBodyMode(styles, g, inherited, body.WritingMode);
+                        SetRootTextMode(styles, g, inherited, body.WritingMode);
                     }
                 }
             }
@@ -123,6 +125,17 @@ public sealed partial class BoxTree
 
         _viewsOn = true;
         return true;
+    }
+
+    // Text that is a child of the root itself sets its glyphs in the root's used writing mode (CSS Writing Modes 4 §8).
+    private void SetRootTextMode(StyleTable styles, int t, WritingModeKind inherited, WritingModeKind used)
+    {
+        if ((BoxKind)_kind[t] == BoxKind.Text && styles[new StyleId(_style[t])].WritingMode == inherited)
+        {
+            ComputedValues tv = styles[new StyleId(_style[t])];
+            tv.WritingMode = used;
+            _phys[t] = styles.Derive(new StyleId(_style[t]), in tv).Index;
+        }
     }
 
     // An inline box takes its writing mode from the block that holds it, so the root's generated inline boxes follow the body's mode.

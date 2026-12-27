@@ -138,6 +138,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- Vertical writing: `scrollIntoView` aligns block and inline along the axes of the scrolling box; top-layer boxes with `auto` insets sit at the start of their containing block; an orthogonal flow is no longer sized by an ancestor that has a definite height and does not scroll; text that is a child of the root follows the writing mode the body gives it; combined text wider than its cell uses the font's half, third or quarter width forms before being squeezed.
 - Editing hosts: two spaces a deletion brings together from different text nodes both stay visible.
 - Ctrl+C copies a selection of text that is not editable.
 - `execCommand` run by a listener of another command does nothing; `insertText` edits a focused text control; what a listener writes to the clipboard during a paste is not pasted.

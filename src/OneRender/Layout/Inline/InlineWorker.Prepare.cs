@@ -1449,9 +1449,36 @@ internal sealed partial class InlineWorker
             bool rtl = (lvl & 1) != 0;
             e.Flags = baseFlags | (rtl ? EF.Rtl : EF.None);
             ShapedText st = ShapeIn(_t.AsSpan(pos, runEnd - pos), in v, rtl, e.Box);
+            if ((_container.Flags & BoxTraits.CombinedText) != 0 && st.Width > v.FontSize && pos == raw.Start && runEnd == end)
+            {
+                st = ShapeNarrow(_t.AsSpan(pos, runEnd - pos), in v, rtl, e.Box) ?? st;
+            }
+
             AddElem(in e, st);
             pos = runEnd;
         }
+    }
+
+    // CSS Writing Modes 4 §9.1.3: combined text wider than its one-em cell is first set with the font's half, third or quarter width forms,
+    // by the number of characters; what is still too wide is squeezed when painted.
+    private ShapedText? ShapeNarrow(ReadOnlySpan<char> text, in ComputedValues v, bool rtl, int box)
+    {
+        int characters = 0;
+        for (int at = 0; at < text.Length && characters < 4; characters++)
+        {
+            at += StringInfo.GetNextTextElementLength(text[at..]);
+        }
+
+        string? feature = characters switch { 2 => "\"hwid\"", 3 => "\"twid\"", 4 => "\"qwid\"", _ => null };
+        if (feature is null)
+        {
+            return null;
+        }
+
+        ComputedValues narrow = v;
+        FontFeatureSet set = narrow.Ext.Features ?? FontFeatureSet.Empty;
+        narrow.Ext.Features = set.With(FontFeatureSet.Settings, set.Get(FontFeatureSet.Settings) is { } own ? own + ", " + feature : feature);
+        return ShapeIn(text, in narrow, rtl, box);
     }
 
     // The first break opportunity (or, where white space is preserved and nothing breaks, the first place after a space) in the second half of

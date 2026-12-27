@@ -712,6 +712,17 @@ public sealed partial class BlockLayoutEngine
             }
         }
 
+        // CSS Position 4, top layer: the static-position rectangle of an element in it is its containing block, wherever it sits in the tree.
+        if (v.TopLayerOrder > 0 && a.Cb < 0)
+        {
+            a.StaticStart = cbx - px;
+            a.StaticEnd = cbx + cbw - px;
+            a.StaticTop = cby - py;
+            a.StaticAlign = 0;
+            a.StaticBottom = false;
+            a.ParentRtl = cbRtl;
+        }
+
         // CSS Anchor Positioning 1: the anchor functions, the position area and the alignment that goes with it are settled against the
         // containing block before any size is read.
         // The box a shifted alignment stays inside (Anchor Positioning 1 §4.1) is the containing block of the box, which for a grid child is the

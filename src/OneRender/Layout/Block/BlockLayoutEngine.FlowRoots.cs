@@ -14,9 +14,10 @@ public sealed partial class BlockLayoutEngine
     // The inline size of a flow root's containing block, for the percentages on its own margins and padding; NaN when not set.
     private double _pctBasis = double.NaN;
 
-    // The block size of the nearest ancestor whose height is definite: what an orthogonal flow under auto-height boxes may fill
-    // (CSS Writing Modes 4 §7.3.1); NaN when none.
-    private double AncestorDefiniteHeight(int frame)
+    // The block size of the nearest ancestor scroll container, when it is fixed or bounded: what an orthogonal flow under auto-height boxes
+    // may fill (CSS Writing Modes 4 §7.3.1); NaN when none. Other ancestors with a definite height do not count; the containing block's own
+    // height is handled by the caller.
+    private double AncestorScrollportHeight(int frame)
     {
         for (int k = frame; k >= 0; k--)
         {
@@ -26,12 +27,16 @@ public sealed partial class BlockLayoutEngine
                 continue;
             }
 
-            bool scroller = _boxes.Make(_frames[k].Box).Values.IsScrollContainer;
-            if (k < frame && !scroller && _boxes.IsFlowRootBox(_frames[k].Box))
+            if (!_boxes.Make(_frames[k].Box).Values.IsScrollContainer)
             {
-                // The search does not leave the nested run of an orthogonal root: the height it was given is the length of its own
-                // lines in the page, not room for what is inside it (CSS Writing Modes 4 §7.3.1, only the containing block counts).
-                return double.NaN;
+                if (k < frame && _boxes.IsFlowRootBox(_frames[k].Box))
+                {
+                    // The search does not leave the nested run of an orthogonal root: the height it was given is the length of its own
+                    // lines in the page, not room for what is inside it.
+                    return double.NaN;
+                }
+
+                continue;
             }
 
             // The block size an orthogonal root was settled on (forced when it is placed) is not a size its style gave it: an auto height
@@ -47,13 +52,10 @@ public sealed partial class BlockLayoutEngine
                 return spec;
             }
 
-            if (scroller)
-            {
-                // The search ends at the nearest scroll container, definite or not; an auto-height one still bounds what is inside by its
-                // maximum height, floored by its minimum.
-                double mx = _frames[k].MaxH;
-                return double.IsPositiveInfinity(mx) ? double.NaN : Math.Max(mx, _frames[k].MinH);
-            }
+            // The search ends at the nearest scroll container, definite or not; an auto-height one still bounds what is inside by its
+            // maximum height, floored by its minimum.
+            double mx = _frames[k].MaxH;
+            return double.IsPositiveInfinity(mx) ? double.NaN : Math.Max(mx, _frames[k].MinH);
         }
 
         return double.NaN;
