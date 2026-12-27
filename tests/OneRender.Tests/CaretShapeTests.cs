@@ -70,6 +70,20 @@ public class CaretShapeTests
         Assert.Single(Red(p));
     }
 
+    [Theory]
+    [InlineData("vertical-rl")]
+    [InlineData("vertical-lr")]
+    [InlineData("sideways-lr")]
+    public void InAVerticalLineTheBlockLiesAcrossTheColumn(string mode)
+    {
+        (InteractivePage p, MutableNode ed) = Make("caret-shape:block;height:100px;writing-mode:" + mode);
+        p.CollapseSelection(ed.FirstChild, 1);
+        var caret = Assert.Single(Red(p));
+        Assert.Equal(22.7, caret.Box.Width, 1.0);
+        Assert.Equal(12, caret.Box.Height, 1.0);
+        Assert.Equal(mode == "sideways-lr" ? 100 - 24 : 12, caret.Box.Y, 1.0);
+    }
+
     [Fact]
     public void ASelectionPutInWithoutFocusShowsItsCaretUntilTheFocusMoves()
     {

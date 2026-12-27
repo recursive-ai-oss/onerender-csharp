@@ -1,3 +1,4 @@
+using System.Numerics;
 using OneRender.Forms;
 using OneRender.Layout;
 using OneRender.Style;
@@ -136,19 +137,22 @@ public sealed partial class Painter
 
         Box b = _boxes.Make(box);
         ref readonly ComputedValues v = ref b.Values;
-        double caretX = 0, next = 0;
+        double caretX = 0, next = 0, origin = bb.X;
+        FlowFrame frame = v.OwnFrame;
         if (caret)
         {
-            caretX = bb.X + g.LocalX(f, e.CaretOffset);
+            // A vertical line's caret is placed in the frame its text is drawn in, and turned onto the page with it.
+            origin = frame == FlowFrame.HorizontalTb ? bb.X : 0;
+            caretX = origin + g.LocalX(f, e.CaretOffset);
             if (e.Caret.Shape != CaretShape.Bar && e.CaretOffset < end)
             {
-                next = NextAdvance(in g, f, e.CaretOffset, ref caretX, bb.X);
+                next = NextAdvance(in g, f, e.CaretOffset, ref caretX, origin);
             }
 
             if (e.Caret.Shape == CaretShape.Block)
             {
                 // The block lies behind the character it covers.
-                FillHostCaret(f, caretX, bb.Y, bb.Height, in v, next);
+                FillLineCaret(f, frame, caretX, bb, next, in v);
             }
         }
 
@@ -166,7 +170,7 @@ public sealed partial class Painter
 
         if (caret && e.Caret.Shape != CaretShape.Block)
         {
-            FillHostCaret(f, caretX, bb.Y, bb.Height, in v, next);
+            FillLineCaret(f, frame, caretX, bb, next, in v);
         }
 
         return true;
@@ -226,7 +230,30 @@ public sealed partial class Painter
         return false;
     }
 
-    private void FillHostCaret(int f, double x, double y, double h, in ComputedValues v, double next = 0)
+    // The caret beside the text of fragment f, whose box is bb; x runs along the line.
+    private void FillLineCaret(int f, FlowFrame frame, double x, Rect bb, double next, in ComputedValues v)
+    {
+        if (frame == FlowFrame.HorizontalTb)
+        {
+            FillHostCaret(f, x, bb.Y, bb.Height, in v, next);
+            return;
+        }
+
+        if (_scopes + 1 >= MaxScopes)
+        {
+            return;
+        }
+
+        Matrix3x2 m = TurnMatrix(frame, _baseY[f], _absY[f], bb.Height);
+        double top = frame == FlowFrame.SidewaysLr ? _absX[f] - m.M31 : m.M31 - _absX[f] - bb.Width;
+        _list.PushTransform(ControlId(f, HostPart + 3), m);
+        _scopes++;
+        FillHostCaret(f, x, top, bb.Width, in v, next, clip: false);
+        _list.PopTransform();
+        _scopes--;
+    }
+
+    private void FillHostCaret(int f, double x, double y, double h, in ComputedValues v, double next = 0, bool clip = true)
     {
         CaretLook look = _hostEdit!.Caret;
         if (look.Hidden)
@@ -235,7 +262,7 @@ public sealed partial class Painter
         }
 
         PaintColor c = _hostEdit.CaretVisible ? look.Color(_hostEdit.CaretColor, in v) : default;
-        _list.FillRect(ControlId(f, HostPart + 2), CaretRectOf(InsideClip(f, x), y, h, look, next), c);
+        _list.FillRect(ControlId(f, HostPart + 2), CaretRectOf(clip ? InsideClip(f, x) : x, y, h, look, next), c);
     }
 
     // A caret at the end of a line that exactly fills a clipping box would lie wholly outside it: it is drawn 1 px inside (Chrome 156).

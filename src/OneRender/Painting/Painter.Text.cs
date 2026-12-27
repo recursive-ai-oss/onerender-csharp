@@ -45,9 +45,7 @@ public sealed partial class Painter
         Rect bb = _tree.BorderBoxOf(f);
         double baseX = _baseY[f], top = _absY[f];
         double savedX = _absX[f], savedBase = _baseY[f];
-        System.Numerics.Matrix3x2 m = frame == FlowFrame.SidewaysLr
-            ? new System.Numerics.Matrix3x2(0, -1, 1, 0, C(Math.Round(baseX * _dpr, MidpointRounding.AwayFromZero) / _dpr), C(top + bb.Height))
-            : new System.Numerics.Matrix3x2(0, 1, -1, 0, C(Math.Round(baseX * _dpr, MidpointRounding.AwayFromZero) / _dpr), C(top));
+        System.Numerics.Matrix3x2 m = TurnMatrix(frame, baseX, top, bb.Height);
         _absX[f] = 0;
         double central = _tree.BaselineOf(f);
         _baseY[f] = double.IsNaN(central) ? 0 : central;
@@ -64,6 +62,16 @@ public sealed partial class Painter
         _scopes--;
         _absX[f] = savedX;
         _baseY[f] = savedBase;
+    }
+
+    // The transform that turns what is drawn in a vertical line's own frame (x along the line) onto the page, for a text fragment whose
+    // baseline is at physical x baseX and which starts at top and is length long.
+    private System.Numerics.Matrix3x2 TurnMatrix(FlowFrame frame, double baseX, double top, double length)
+    {
+        float x = C(Math.Round(baseX * _dpr, MidpointRounding.AwayFromZero) / _dpr);
+        return frame == FlowFrame.SidewaysLr
+            ? new System.Numerics.Matrix3x2(0, -1, 1, 0, x, C(top + length))
+            : new System.Numerics.Matrix3x2(0, 1, -1, 0, x, C(top));
     }
 
     private static bool IsMarkerText(Box box) =>
