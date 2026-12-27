@@ -153,19 +153,22 @@ public sealed partial class BlockLayoutEngine
     private double GridFirstBaseline(GridLevel L, int k, int depth)
     {
         ref GCtx cx = ref L.Ctx[k];
-        int best = -1;
+        int best = -1, bestRank = 0;
         for (int i = 0; i < cx.ItemCount; i++)
         {
             ref GItem it = ref L.Item[cx.FirstItem + i];
-            if (it.O1 != cx.Off1 || it.Frag < 0 || (it.Child >= 0 && depth > 32))
+            if (it.Frag < 0 || (it.Child >= 0 && depth > 32))
             {
                 continue;
             }
 
-            // Grid 2 section 11.6: items aligned on a baseline give the grid its own, those on their first before those on their last.
-            if (best < 0 || BaselineRank(in it, cx.Off1) > BaselineRank(in L.Item[best], cx.Off1))
+            // Grid 2 section 11.6: the first row with items gives the baseline; of its items those aligned on a baseline, first before last,
+            // and else the first in row-major grid order, which is by column and not by document order.
+            int rank = BaselineRank(in it, it.O1);
+            if (best < 0 || it.O1 < L.Item[best].O1
+                || (it.O1 == L.Item[best].O1 && (rank > bestRank || (rank == bestRank && it.O0 < L.Item[best].O0))))
             {
-                best = cx.FirstItem + i;
+                (best, bestRank) = (cx.FirstItem + i, rank);
             }
         }
 
@@ -189,7 +192,7 @@ public sealed partial class BlockLayoutEngine
         }
 
         Rect bb = _out.BorderBoxOf(bi.Frag);
-        double baseline = BaselineRank(in bi, cx.Off1) == 1 && !double.IsNaN(bi.MeasLastBase) ? bi.MeasLastBase
+        double baseline = bestRank == 1 && !double.IsNaN(bi.MeasLastBase) ? bi.MeasLastBase
             : WithinScroller(_boxes.Make(bi.Box), _out.BaselineOf(bi.Frag), bb.Height);
         if (double.IsNaN(baseline))
         {

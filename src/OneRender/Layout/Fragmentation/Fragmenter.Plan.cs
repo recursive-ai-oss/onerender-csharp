@@ -391,6 +391,12 @@ internal sealed partial class Fragmenter
                             LoadHints(inp.Box, rs, last ? double.PositiveInfinity : ce + Eps);
                         }
 
+                        // Room kept for a trailing margin is given up when the content does not fit the columns without it.
+                        if (last && !double.IsInfinity(avail) && inp.StripH > ce && !Fits(c0, c1, rs, ce, avail, inp.Columns, false))
+                        {
+                            avail = Math.Max(avail, inp.Height - cursor);
+                        }
+
                         h = Balance(c0, c1, rs, ce, inp.Columns, avail);
                         _balIvN = 0;
                         // A trailing margin longer than the content itself (a monolithic float with 40px margins around 20px of box) is not
