@@ -36,3 +36,20 @@ public class SplitInlineContainingBlockTests
         return width;
     }
 }
+
+/// <summary>CSS Position 3 §4.3: the used value of an auto margin between two insets is what getComputedStyle reports.</summary>
+public class PositionedAutoMarginTests
+{
+    [Theory]
+    [InlineData("horizontal-tb")]
+    [InlineData("vertical-lr")]
+    public void AutoMarginsReportTheirUsedValue(string mode)
+    {
+        var document = MutableDocument.Parse("<!DOCTYPE html><div style=position:relative;width:400px;height:400px><div id=t style='position:absolute;inset:100px;margin:auto;width:100px;height:100px;writing-mode:" + mode + "'></div></div>");
+        var page = InteractivePage.Create(document, new HtmlPageOptions(FontProviders.CreateDefault()) { ViewportWidth = 800, ViewportHeight = 600 }, new InteractionOptions());
+        foreach (string side in new[] { "top", "right", "bottom", "left" })
+        {
+            Assert.Equal("50px", page.GetResolvedValue(document.GetElementById("t"), "margin-" + side));
+        }
+    }
+}
