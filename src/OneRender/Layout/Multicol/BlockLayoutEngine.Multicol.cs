@@ -96,6 +96,7 @@ public sealed partial class BlockLayoutEngine
         ref Frame t = ref _frames[ti];
         double strip = t.Cursor + _pos + _neg;
         _pos = _neg = 0;
+        _clearedRun = false;
         if (_bsp > 0)
         {
             strip = Math.Max(strip, _bfcs[_bsp - 1].MaxBottom);

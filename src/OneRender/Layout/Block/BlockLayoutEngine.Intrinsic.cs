@@ -249,6 +249,7 @@ public sealed partial class BlockLayoutEngine
             _gridRowLength = new double[Math.Max(boxCount, _minContent.Length)];
         }
 
+        ForgetPercentBases();
         Array.Fill(_gridRowLength, double.NaN);
         Array.Clear(_alt);
         Array.Clear(_lost);
@@ -969,62 +970,10 @@ public sealed partial class BlockLayoutEngine
         {
             ref readonly ComputedValues v = ref b.Values;
             double ph = PlainPadding(in v);
-            // CSS Sizing 3 §5.2.1: a percentage height resolves against a containing block whose height is definite (a specified length).
-            double basisH = double.NaN;
-            Box cb = b.Parent;
-            while (!cb.IsNull && (cb.IsAnonymous || cb.Kind == BoxKind.Inline))
+            double basisH = ReplacedBasisHeight(b);
+            if (v.Height.Kind == LengthKind.Percent || v.MaxHeight.Kind == LengthKind.Percent)
             {
-                cb = cb.Parent;
-            }
-
-            if (QuirkAppliesTo(in v))
-            {
-                cb = QuirkPercentContainingBlock(b.Parent, out bool quirkIndefinite);
-                if (quirkIndefinite)
-                {
-                    cb = default;
-                }
-            }
-
-            if (b.Index < _gridRowLength.Length && double.IsFinite(_gridRowLength[b.Index]) && v.Height.Kind == LengthKind.Percent)
-            {
-                basisH = _gridRowLength[b.Index];
-            }
-            else if (!cb.IsNull && !cb.Values.HasSizeContainment && cb.Context != FormattingContext.TableCell && DefiniteContentHeight(cb, 0, out double dh))
-            {
-                basisH = dh;
-            }
-
-            if (double.IsNaN(basisH) && v.Height.Kind == LengthKind.Auto && v.MaxHeight.Kind == LengthKind.Percent && !cb.IsNull && !cb.Values.HasSizeContainment
-                && cb.Values.Height.Kind == LengthKind.Auto && cb.Values.PaddingTop.IsPx && cb.Values.PaddingBottom.IsPx
-                && (cb.Values.MaxHeight.Kind == LengthKind.Px || cb.Values.MaxHeight.Kind == LengthKind.Percent) && cb.Values.BoxSizing == BoxSizingKind.ContentBox)
-            {
-                // CSS Sizing 3 §5.2.1: a percentage max-height of a replaced element has the container's used height as its basis, and
-                // the used height of a container with an auto height and a definite max-height never exceeds that maximum, so the maximum
-                // is the cap the ratio carries into the width.
-                double cap = double.NaN;
-                if (cb.Values.MaxHeight.Kind == LengthKind.Px)
-                {
-                    cap = cb.Values.MaxHeight.Value;
-                }
-                else
-                {
-                    Box up = cb.Parent;
-                    while (!up.IsNull && (up.IsAnonymous || up.Kind == BoxKind.Inline))
-                    {
-                        up = up.Parent;
-                    }
-
-                    if (!up.IsNull && !up.Values.HasSizeContainment && DefiniteContentHeight(up, 0, out double upH))
-                    {
-                        cap = cb.Values.MaxHeight.Resolve(upH);
-                    }
-                }
-
-                if (double.IsFinite(cap))
-                {
-                    basisH = cap;
-                }
+                NotePercentBasis(b.Index, basisH);
             }
 
             double pvPlain = v.BorderTopWidth + v.BorderBottomWidth + (v.PaddingTop.IsPx ? Math.Max(0, v.PaddingTop.Value) : 0) + (v.PaddingBottom.IsPx ? Math.Max(0, v.PaddingBottom.Value) : 0);
@@ -1121,11 +1070,14 @@ public sealed partial class BlockLayoutEngine
     private static double PlainPaddingH(in ComputedValues v) =>
         (v.PaddingLeft.IsPx ? Math.Max(0, v.PaddingLeft.Value) : 0) + (v.PaddingRight.IsPx ? Math.Max(0, v.PaddingRight.Value) : 0);
 
-    private static double PlainPaddingV(in ComputedValues v) =>
+    private static double PlainPaddingV(in ComputedValues v) => IgnoresPadding(in v) ? v.BorderTopWidth + v.BorderBottomWidth :
         (v.PaddingTop.IsPx ? Math.Max(0, v.PaddingTop.Value) : 0) + (v.PaddingBottom.IsPx ? Math.Max(0, v.PaddingBottom.Value) : 0)
         + v.BorderTopWidth + v.BorderBottomWidth;
 
-    private static double PlainPadding(in ComputedValues v) =>
+    // CSS2 section 17.6.2: a collapsing table has no padding.
+    private static bool IgnoresPadding(in ComputedValues v) => v.BorderCollapse == BorderCollapseKind.Collapse && v.Display.Inside == InnerDisplay.Table;
+
+    private static double PlainPadding(in ComputedValues v) => IgnoresPadding(in v) ? v.BorderLeftWidth + v.BorderRightWidth :
         (v.PaddingLeft.IsPx ? Math.Max(0, v.PaddingLeft.Value) : 0)
         + (v.PaddingRight.IsPx ? Math.Max(0, v.PaddingRight.Value) : 0)
         + v.BorderLeftWidth + v.BorderRightWidth;
@@ -1188,6 +1140,129 @@ public sealed partial class BlockLayoutEngine
             double mn = ToW(Content(v.MinHeight.Value));
             a = Math.Max(a, mn);
             b = Math.Max(b, mn);
+        }
+    }
+
+    // The height the percentage heights of a replaced box resolve against while its content sizes are measured, NaN when indefinite.
+    private double ReplacedBasisHeight(Box b)
+    {
+        ref readonly ComputedValues v = ref b.Values;
+        // CSS Sizing 3 §5.2.1: a percentage height resolves against a containing block whose height is definite (a specified length).
+        double basisH = double.NaN;
+        Box cb = b.Parent;
+        while (!cb.IsNull && (cb.IsAnonymous || cb.Kind == BoxKind.Inline))
+        {
+            cb = cb.Parent;
+        }
+
+        if (QuirkAppliesTo(in v))
+        {
+            cb = QuirkPercentContainingBlock(b.Parent, out bool quirkIndefinite);
+            if (quirkIndefinite)
+            {
+                cb = default;
+            }
+        }
+
+        if (b.Index < _gridRowLength.Length && double.IsFinite(_gridRowLength[b.Index]) && v.Height.Kind == LengthKind.Percent)
+        {
+            basisH = _gridRowLength[b.Index];
+        }
+        else if (!cb.IsNull && !cb.Values.HasSizeContainment && cb.Context != FormattingContext.TableCell && DefiniteContentHeight(cb, 0, out double dh))
+        {
+            basisH = dh;
+        }
+
+        if (double.IsNaN(basisH) && v.Height.Kind == LengthKind.Auto && v.MaxHeight.Kind == LengthKind.Percent && !cb.IsNull && !cb.Values.HasSizeContainment
+            && cb.Values.Height.Kind == LengthKind.Auto && cb.Values.PaddingTop.IsPx && cb.Values.PaddingBottom.IsPx
+            && (cb.Values.MaxHeight.Kind == LengthKind.Px || cb.Values.MaxHeight.Kind == LengthKind.Percent) && cb.Values.BoxSizing == BoxSizingKind.ContentBox)
+        {
+            // CSS Sizing 3 §5.2.1: a percentage max-height of a replaced element has the container's used height as its basis, and
+            // the used height of a container with an auto height and a definite max-height never exceeds that maximum, so the maximum
+            // is the cap the ratio carries into the width.
+            double cap = double.NaN;
+            if (cb.Values.MaxHeight.Kind == LengthKind.Px)
+            {
+                cap = cb.Values.MaxHeight.Value;
+            }
+            else
+            {
+                Box up = cb.Parent;
+                while (!up.IsNull && (up.IsAnonymous || up.Kind == BoxKind.Inline))
+                {
+                    up = up.Parent;
+                }
+
+                if (!up.IsNull && !up.Values.HasSizeContainment && DefiniteContentHeight(up, 0, out double upH))
+                {
+                    cap = cb.Values.MaxHeight.Resolve(upH);
+                }
+            }
+
+            if (double.IsFinite(cap))
+            {
+                basisH = cap;
+            }
+        }
+
+        return basisH;
+    }
+
+    // The replaced boxes measured with a percentage height, and the basis each was last measured with. A change around such a box (a
+    // height given to an ancestor) can change its width contribution without touching the box, so the basis is compared again before
+    // cached content sizes are used in a later layout.
+    private double[] _percentBasis = [];
+    private int[] _percentBoxes = [];
+    private int _percentCount;
+
+    private void NotePercentBasis(int box, double basis)
+    {
+        if (box >= _percentBasis.Length)
+        {
+            int had = _percentBasis.Length;
+            Array.Resize(ref _percentBasis, Math.Max(box + 1, _minContent.Length));
+            Array.Fill(_percentBasis, double.NegativeInfinity, had, _percentBasis.Length - had);
+        }
+
+        if (double.IsNegativeInfinity(_percentBasis[box]))
+        {
+            if (_percentCount == _percentBoxes.Length)
+            {
+                Array.Resize(ref _percentBoxes, Math.Max(8, _percentCount * 2));
+            }
+
+            _percentBoxes[_percentCount++] = box;
+        }
+
+        _percentBasis[box] = basis;
+    }
+
+    private void ForgetPercentBases()
+    {
+        for (int i = 0; i < _percentCount; i++)
+        {
+            _percentBasis[_percentBoxes[i]] = double.NegativeInfinity;
+        }
+
+        _percentCount = 0;
+    }
+
+    private void ForgetStalePercentSizes(int boxCount)
+    {
+        for (int i = 0; i < _percentCount; i++)
+        {
+            int box = _percentBoxes[i];
+            if (box >= boxCount || _boxes.KindOf(box) != (byte)BoxKind.Replaced
+                || BitConverter.DoubleToInt64Bits(ReplacedBasisHeight(_boxes.Make(box))) == BitConverter.DoubleToInt64Bits(_percentBasis[box]))
+            {
+                continue;
+            }
+
+            for (int x = box; x >= 0; x = _boxes.ParentOf(x))
+            {
+                ForgetIntrinsic(x);
+                ForgetRecord(x);
+            }
         }
     }
 
@@ -1254,6 +1329,13 @@ public sealed partial class BlockLayoutEngine
             double mn = Math.Max(-bar, borderBox ? v.MinWidth.Value - ph : v.MinWidth.Value - gutters);
             a = Math.Max(a, mn);
             b = Math.Max(b, mn);
+        }
+
+        if (v.Display.Inside == InnerDisplay.Table && c.Kind == BoxKind.Container)
+        {
+            // CSS Tables 3 section 3: a table is never narrower than what its columns need, whatever its width says.
+            a = Math.Max(a, _minContent[c.Index]);
+            b = Math.Max(a, b);
         }
 
         if (v.MaxWidth.IsIntrinsicKeyword || v.MinWidth.IsIntrinsicKeyword)

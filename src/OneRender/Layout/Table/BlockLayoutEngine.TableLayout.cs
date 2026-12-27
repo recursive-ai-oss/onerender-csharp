@@ -240,7 +240,8 @@ public sealed partial class BlockLayoutEngine
                 if (cell.RowSpan == 1)
                 {
                     row.SpecifiedHeight |= _boxes.Make(cell.Box).Values.Height.Kind == LengthKind.Px;
-                    if (IsBaselineAligned(_boxes.Make(cell.Box).Values.VerticalAlign))
+                    // A cell with nothing in it has no baseline for the row to line up with.
+                    if (IsBaselineAligned(_boxes.Make(cell.Box).Values.VerticalAlign) && !(cell.Synth && _boxes.Make(cell.Box).FirstChild.IsNull))
                     {
                         asc = Math.Max(asc, cell.Baseline);
                         below = Math.Max(below, cell.Height - cell.Baseline);
