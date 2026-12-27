@@ -4037,6 +4037,40 @@ public sealed class HitTester
         return false;
     }
 
+    /// <summary>
+    /// Whether scrolling the viewport can bring a fragment into sight. A box fixed to the viewport stays where it is, unless it follows a
+    /// default anchor that scrolls with the document (CSS Anchor Positioning 1 §3.5).
+    /// </summary>
+    internal bool ViewportScrollMoves(int fragment)
+    {
+        EnsureAt(fragment);
+        for (int f = fragment; f >= 0; f = _containing[f])
+        {
+            if ((_flags[f] & FlagFixed) != 0 && _containing[f] < 0)
+            {
+                int box = _tree.AnyScrollShift ? _tree.ScrollShiftBoxOf(f) : -1;
+                int anchor = box < 0 ? -1 : _tree.FirstFragmentOfBox(box);
+                if (anchor < 0)
+                {
+                    return false;
+                }
+
+                // An anchor that is itself held by a fixed box does not move either.
+                for (int a = anchor; a >= 0; a = _tree.ParentOf(a))
+                {
+                    if ((FragmentKind)_tree.KindOf(a) == FragmentKind.Box && _tree.BoxOf(a) >= 0 && _tree.Boxes.Make(_tree.BoxOf(a)).Values.Position == PositionKind.Fixed)
+                    {
+                        return false;
+                    }
+                }
+
+                return true;
+            }
+        }
+
+        return true;
+    }
+
     /// <summary>A viewport point in a fragment's own layout space (undoing the scrolls and transforms above it); false when a clip above excludes it.</summary>
     internal bool MapPoint(int fragment, double x, double y, out double qx, out double qy)
     {
