@@ -318,6 +318,19 @@ public class EditingWordAndJoinTests
         Assert.Equal("<div>abc<span class=\"k\" style=\"white-space: nowrap;\">def</span></div>", ed.GetHtml());
     }
 
+    // A script may give the same caret between elements.
+    [Theory]
+    [InlineData("<a href=x>abc</a><span>def</span>", false)]
+    [InlineData("<a href=x>abc</a><span>def</span>", true)]
+    public void TypingAtACaretBetweenElementsBesideALinkLeavesIt(string html, bool inSpan)
+    {
+        (_, InteractivePage p, MutableNode ed) = Make(html);
+        MutableNode n = inSpan ? ed.LastChild : ed.FirstChild;
+        p.SetBaseAndExtent(p.NodeOf(n), inSpan ? 0 : 1, p.NodeOf(n), inSpan ? 0 : 1);
+        p.HandleKey(Ix.Key("X"));
+        Assert.Equal("<a href=\"x\">abc</a>X<span>def</span>", ed.GetHtml());
+    }
+
     // Typing at a link's start or end goes outside it, typing over its text stays inside, and typing goes on where it just was.
     [Theory]
     [InlineData("<a href=x>abc</a>", 0, 3, 3, "<a href=\"x\">abc</a>XY")]

@@ -1253,9 +1253,12 @@ internal sealed class HostDom
     // Where typing at a caret goes: before or after a link whose start or end the caret is at, not into it, as browsers do.
     public DomPoint OutOfLink(DomPoint p)
     {
+        // The same caret may be given between elements, which the text beside it settles.
+        DomPoint given = p;
+        p = Canonical(p);
         if (!IsText(p.Node))
         {
-            return p;
+            return given;
         }
 
         MutableNode link = LinkAround(p.Node);
@@ -1267,11 +1270,11 @@ internal sealed class HostDom
                 MutableNode before = n.PreviousSibling;
                 if (!before.IsNull)
                 {
-                    return IsElement(before) && !LinkAround(before).IsNull ? new DomPoint(n.Parent, IndexOf(n)) : p;
+                    return IsElement(before) && !LinkAround(before).IsNull ? new DomPoint(n.Parent, IndexOf(n)) : given;
                 }
             }
 
-            return p;
+            return given;
         }
 
         bool start = p.Offset == 0, end = p.Offset >= p.Node.Data.Length;
@@ -1288,7 +1291,7 @@ internal sealed class HostDom
             }
         }
 
-        return start ? new DomPoint(link.Parent, IndexOf(link)) : end ? new DomPoint(link.Parent, IndexOf(link) + 1) : p;
+        return start ? new DomPoint(link.Parent, IndexOf(link)) : end ? new DomPoint(link.Parent, IndexOf(link) + 1) : given;
     }
 
     // Types over characters of one text node inside a link: the new text goes in before the old comes out, so the link is never
