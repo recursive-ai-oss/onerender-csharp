@@ -280,6 +280,7 @@ internal static partial class ComputedValueText
             case PropertyId.ScrollInitialTarget: return v.ScrollInitialTarget ? "nearest" : "none";
             case PropertyId.OverscrollBehaviorX: return OverscrollText(v.OverscrollX);
             case PropertyId.OverscrollBehaviorY: return OverscrollText(v.OverscrollY);
+            case PropertyId.Overlay: return v.TopLayerOrder > 0 ? "auto" : "none";
             case PropertyId.ScrollSnapStop: return v.ScrollSnapStop == ScrollSnapStopKind.Always ? "always" : "normal";
             case PropertyId.ScrollMarginTop: return CssText.Px(v.ScrollMarginTop);
             case PropertyId.ScrollMarginRight: return CssText.Px(v.ScrollMarginRight);

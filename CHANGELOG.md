@@ -6,6 +6,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- `overlay` is supported: it reads `auto` while an element is in the top layer, and a transition of it delays entering or leaving the top layer.
 - Animations: `clip-path` `shape()` interpolates command by command, also with `path()`, and basic shapes add under `animation-composition`.
 - `overscroll-behavior` is supported: `contain` and `none` keep a wheel or key scroll from going on to the boxes around, or out of a framed document.
 - A sticky row or cell inside a sticky table header stays inside its table, and focusing a stuck sticky box scrolls back to where layout put it.
