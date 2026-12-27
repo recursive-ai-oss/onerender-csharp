@@ -368,6 +368,12 @@ internal sealed partial class Fragmenter
 
             RowRecord row = _rows[plan.RowStart + r];
             double h = row.H;
+            if (inp.Balance && !inp.Wrap && !inp.Nested && plan.RowCount == 1 && UnfoldHeight(inp.Box) is double known && !double.IsNaN(known))
+            {
+                h = known;
+            }
+
+            _ufH = h;
             if (!(h >= 1) || h >= 1e29 || row.FkCount == 0)
             {
                 continue;
@@ -410,7 +416,18 @@ internal sealed partial class Fragmenter
             int bStart = _ufBN;
             // Fragmentainers the container may still use: monolithic content too tall for the last one overflows it instead of being cut.
             _uColsLeft = _maxCols == int.MaxValue ? int.MaxValue : Math.Max(1, _maxCols - (j - row.FkStart));
+            _ufTooTall = false;
             int outcome = UnfoldFlex(tree, inp.Frag, in f, l0, h, RowLast(r), out double rootDelta, out int bCount, out double reach);
+            if (outcome == 0 && _ufTooTall && inp.Balance && !inp.Wrap && !inp.Nested && plan.RowCount == 1 && !double.IsInfinity(inp.Height) && inp.Height > h + Eps)
+            {
+                // Balancing chose columns lower than a line in an item, which only the unfolded container makes it see: the columns
+                // may be as tall as the container lets them.
+                _ufBN = bStart;
+                h = _ufH = inp.Height;
+                l0 = _pYs[j] + h - _pT[j];
+                outcome = UnfoldFlex(tree, inp.Frag, in f, l0, h, RowLast(r), out rootDelta, out bCount, out reach);
+            }
+
             if (outcome == 0)
             {
                 _ufBN = bStart;
@@ -989,6 +1006,7 @@ internal sealed partial class Fragmenter
             ItemCuts(ref _ui[k], fs + _ui[k].Top);
             if (_ui[k].Over)
             {
+                _ufTooTall = true;
                 grows = false;
                 break;
             }

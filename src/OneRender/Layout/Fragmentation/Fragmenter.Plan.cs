@@ -155,6 +155,7 @@ internal sealed partial class Fragmenter
         _parallelDone = 0;
         _ufN = 0;
         _ufBN = 0;
+        double unfoldedAt = double.NaN;
         while (true)
         {
             _flexCollect = true;
@@ -172,7 +173,17 @@ internal sealed partial class Fragmenter
                     continue;
                 }
 
+                if (inp.Balance && !inp.Wrap && !inp.Nested && !double.IsNaN(unfoldedAt) && _plans[_planN - 1].RowCount == 1)
+                {
+                    NoteUnfoldHeight(inp.Box, unfoldedAt, _rows[rowMark].H);
+                }
+
                 return outH;
+            }
+
+            if (double.IsNaN(unfoldedAt))
+            {
+                unfoldedAt = _ufH;
             }
 
             // A flex container the plan cuts through was unfolded, so the strip changed: plan it again.

@@ -72,6 +72,17 @@ public sealed class MulticolInlineTests
         Assert.DoesNotContain("x 200]", d[d.IndexOf("column 0", StringComparison.Ordinal)..], StringComparison.Ordinal);
     }
 
+    // The 100px line is taller than what balancing the grid alone gives, so the grid is unfolded for the container's height.
+    [Fact]
+    public void AGridInBalancedColumnsGrowsItsRowForTheFinalColumnHeight()
+    {
+        string d = Dump("<div style='columns:2;column-gap:0;width:100px;height:100px'><div style='display:grid'><div style='line-height:0'>"
+            + "<div style='display:inline-block;width:50px;height:80px'></div><div style='display:inline-block;width:50px;height:100px'></div></div></div></div>");
+        Assert.Equal(2, Count(d, "column "));
+        int c1 = d.IndexOf("column 1", StringComparison.Ordinal);
+        Assert.Contains("box div [0, 0, 50 x 100]", d[c1..], StringComparison.Ordinal);
+    }
+
     // Positioned content of a nested container continues in the outer columns (CSS Break 3 section 5.1), and the uncut strip
     // does not count as overflow of the page.
     [Fact]

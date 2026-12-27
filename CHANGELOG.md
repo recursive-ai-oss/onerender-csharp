@@ -125,6 +125,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 - Multi-column layout: grid containers grow rows that a column break pushes content down in, and positioned content of nested columns continues in the outer columns.
 - Multi-column layout: columns nested inside balanced columns are cut into rows as tall as the balanced outer columns.
+- Multi-column layout: a grid or flex container broken across balanced columns is laid out for the height the columns end up with.
 - Layout faults against the CSS specifications: margins of a cleared box and of a box with a taller minimum height, tables and formatting contexts beside floats, floats with negative margin widths, absolute and empty collapsing tables, percentage-sized images after an ancestor gets a height, lines holding only box edges, collapsed spaces after text that cannot wrap, and flex lines that end at the container edge.
 - An `input` of type `submit` or `reset` with an empty `value` attribute has no label; the words "Submit" and "Reset" show only where the attribute is missing.
 - An SVG used as an image now takes the fragment of its address: the named element matches `:target` in it, and a `view` element or `svgView()` chooses its view box, in `img`, backgrounds, masks, border images, list markers and `content` (icon sprites showed nothing). The host is asked for a file once, however many of its parts a page shows.
