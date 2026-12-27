@@ -769,6 +769,8 @@ public sealed partial class InteractivePage
         double pl = PaddingOf(cv.ScrollPaddingLeft, portW), pr = PaddingOf(cv.ScrollPaddingRight, portW);
         double pt = PaddingOf(cv.ScrollPaddingTop, portH), pb = PaddingOf(cv.ScrollPaddingBottom, portH);
         SnapAreaBounds(area, viewport ? -1 : fragment, out Rect a);
+        ref readonly ComputedValues av = ref _page.Boxes.Make(_page.Fragments.BoxOf(area)).Values;
+        a = new Rect(a.X - av.ScrollMarginLeft, a.Y - av.ScrollMarginTop, a.Width + av.ScrollMarginLeft + av.ScrollMarginRight, a.Height + av.ScrollMarginTop + av.ScrollMarginBottom);
         return SnapAreaVisible(in a, offX, offY, portX, portY, portW, portH, pl, pr, pt, pb, in range);
     }
 }
