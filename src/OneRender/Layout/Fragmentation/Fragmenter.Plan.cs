@@ -146,6 +146,7 @@ internal sealed partial class Fragmenter
     {
         PlanInput inp = input;
         UnshiftRelative(tree, inp.Frag, inp.ColW);
+        _overflownSpanners.Clear();
         if (!inp.Nested)
         {
             inp.StripH += LiftSpanners(tree, inp.Frag);
@@ -295,6 +296,13 @@ internal sealed partial class Fragmenter
             if (RowHasChildren(r))
             {
                 double cs = RowFirst(r), ce = Math.Max(cs, RowLast(r));
+                double overflowEnd = double.NaN;
+                if (!last && RowOverflowsInto(SpannerAt(r).Frag, out double above))
+                {
+                    ce = Math.Max(cs, SpannerAt(r).Top - above);
+                    overflowEnd = ce;
+                }
+
                 // The first row's columns start at the container's content edge, so the first child's leading margin is inside the first
                 // column (it is a block formatting context root: Multicol 1 section 2; the margin is not truncated at the container's
                 // top) and a later column starts at the break (Fragmentation 3 section 5.2: margins at an unforced break are truncated).
@@ -305,7 +313,7 @@ internal sealed partial class Fragmenter
                 }
 
                 int c0 = r == 0 ? 0 : LowerBound(SpannerAt(r - 1).Bottom - Eps);
-                int c1 = last ? CandidateCount : LowerBound(SpannerAt(r).Top - Eps);
+                int c1 = last ? CandidateCount : LowerBound((double.IsNaN(overflowEnd) ? SpannerAt(r).Top : Math.Max(SpannerAt(r).Top, overflowEnd + (2 * Eps))) - Eps);
                 if (c1 < c0)
                 {
                     c1 = c0;
@@ -370,7 +378,7 @@ internal sealed partial class Fragmenter
                     if (balance)
                     {
                         _balIvN = 0;
-                        if (last && double.IsInfinity(avail) && !inp.Nested)
+                        if (last && spans == 0 && double.IsInfinity(avail) && !inp.Nested)
                         {
                             LoadHints(inp.Box);
                         }
@@ -378,7 +386,7 @@ internal sealed partial class Fragmenter
                         {
                             // Multicol 1 section 7.1: a positioned box in a row of a container with spanners makes that row's columns tall
                             // enough for it, no taller than what the container's height leaves.
-                            LoadHints(inp.Box, rs, ce + Eps);
+                            LoadHints(inp.Box, rs, last ? double.PositiveInfinity : ce + Eps);
                         }
 
                         h = Balance(c0, c1, rs, ce, inp.Columns, avail);
