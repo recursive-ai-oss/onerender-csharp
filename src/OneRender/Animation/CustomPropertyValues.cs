@@ -1384,7 +1384,7 @@ internal static class CustomPropertyValues
             case Family.Rotate:
                 return new TransformFunction { Kind = TransformKind.Rotate, A = g.Px[0], B = g.Px[1], C = g.Px[2], Angle = g.Px[3] * ToRad };
             case Family.Skew:
-                return new TransformFunction { Kind = TransformKind.Skew, A = g.Px[0] * ToRad, B = g.Px[1] * ToRad };
+                return new TransformFunction { Kind = TransformKind.Skew, C = 0, A = g.Px[0] * ToRad, B = g.Px[1] * ToRad };
             case Family.Perspective:
                 return new TransformFunction { Kind = TransformKind.Perspective, Z = g.Px[0] };
             default:

@@ -1278,8 +1278,9 @@ public sealed partial class HitTester
                 _containing[i] = -1;
             }
 
-            // The top layer is outside the scrolling, clipping and transforms of the page below it, but follows the viewport.
-            _effectParent[i] = IsEffect(0) ? 0 : -1;
+            // The top layer is outside the clipping and transforms of the page below it. A fixed box in it stays with the viewport; an
+            // absolute one scrolls with the document.
+            _effectParent[i] = v.Position != PositionKind.Fixed && IsEffect(0) ? 0 : -1;
         }
 
         if (parent < 0)

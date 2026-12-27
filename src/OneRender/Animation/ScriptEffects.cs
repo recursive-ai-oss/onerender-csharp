@@ -121,7 +121,7 @@ internal static class ScriptEffects
                 }
                 else
                 {
-                    f.Declaration.TrySet(v.Key, v.Value);
+                    f.Declaration.TrySet(v.Key, Declared(v.Key, v.Value));
                 }
             }
 
@@ -133,6 +133,15 @@ internal static class ScriptEffects
 
         return frames;
     }
+
+    /// <summary>
+    /// A keyframe that names a property sets it, <c>unset</c> too (Web Animations 1 section 5.3.3): spelled as what it stands for, so that
+    /// it is not taken for a property the keyframe leaves out.
+    /// </summary>
+    public static string Declared(string property, string value) =>
+        value.AsSpan().Trim().Equals("unset", StringComparison.OrdinalIgnoreCase) && Properties.TryGet(property, out PropertyId id)
+            ? Properties.IsInherited(id) ? "inherit" : "initial"
+            : value;
 
     private static List<KeyValuePair<string, string>> NotCustom(AnimationKeyframe k)
     {

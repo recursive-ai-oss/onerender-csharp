@@ -633,8 +633,15 @@ public sealed partial class BlockLayoutEngine
 
         RelativeOffset(in v, w, PercentBasisH(in f), rtl, out double relDx, out double relDy, borderW);
         // CSS2 §9.4.3: a relatively positioned inline box that a block split moves the block with the rest of its content.
+        int cbInline = f.CbInlinePlus1;
         for (int io = _boxes.SplitOriginOf(c.Index); io >= 0 && (BoxKind)_boxes.Make(io).Kind == BoxKind.Inline; io = _boxes.ParentOf(io))
         {
+            // CSS Position 3 section 2.1: the nearest positioned ancestor contains, and that can be an inline box a block split.
+            if (cbInline == f.CbInlinePlus1 && _boxes.Make(io).Values.Position != PositionKind.Static)
+            {
+                cbInline = io + 1;
+            }
+
             RelativeOffset(in _boxes.Make(io).Values, w, PercentBasisH(in f), rtl, out double idx, out double idy);
             relDx += idx;
             relDy += idy;
@@ -886,6 +893,7 @@ public sealed partial class BlockLayoutEngine
             OvR = scrollC || v.HasLayoutOrPaintContainment ? double.NegativeInfinity : borderW,
             OvB = scrollC ? double.NegativeInfinity : 0,
             CbFrag = v.Position != PositionKind.Static || v.WillChangePosition || v.CreatesTransformContext || (v.CreatesFilterContainingBlock && (frag.Index != 0 || _aloneRun)) ? frag.Index : f.CbFrag,
+            CbInlinePlus1 = v.Position != PositionKind.Static || v.WillChangePosition || v.CreatesTransformContext || v.CreatesFilterContainingBlock ? 0 : cbInline,
             TfFrag = v.CreatesTransformContext || (v.CreatesFilterContainingBlock && (frag.Index != 0 || _aloneRun)) ? frag.Index : f.TfFrag,
             RelDx = relDx,
             RelDy = relDy,

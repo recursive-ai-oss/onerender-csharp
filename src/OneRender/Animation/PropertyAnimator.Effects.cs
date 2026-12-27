@@ -210,8 +210,9 @@ internal static partial class PropertyAnimator
                 }
 
                 return SameAxis(a, b);
-            case TransformKind.Perspective:
-                return true;
+            case TransformKind.Skew:
+                // Transforms 2 §10: skew(), skewX() and skewY() share no primitive, so only the same function pairs up.
+                return a.C == b.C;
             default:
                 return true;
         }
@@ -251,9 +252,12 @@ internal static partial class PropertyAnimator
             {
                 // The axis comes from whichever side has a non-zero angle (an identity rotation takes the other's axis).
                 TransformFunction axis = a is not null && a.Angle != 0 ? a : b ?? a!;
-                r.A = axis.A;
-                r.B = axis.B;
-                r.C = axis.C;
+                // The axis of an interpolated rotation is a unit vector, as the slerp of two axes gives it.
+                double length = Math.Sqrt((axis.A * axis.A) + (axis.B * axis.B) + (axis.C * axis.C));
+                double unit = length > 0 ? 1 / length : 0;
+                r.A = axis.A * unit;
+                r.B = axis.B * unit;
+                r.C = axis.C * unit;
                 r.Angle = Lerp(a?.Angle ?? 0, b?.Angle ?? 0, t);
                 break;
             }
@@ -261,6 +265,7 @@ internal static partial class PropertyAnimator
             case TransformKind.Skew:
                 r.A = Lerp(a?.A ?? 0, b?.A ?? 0, t);
                 r.B = Lerp(a?.B ?? 0, b?.B ?? 0, t);
+                r.C = (a ?? b)!.C;
                 break;
             case TransformKind.Perspective:
             {
@@ -268,7 +273,8 @@ internal static partial class PropertyAnimator
                 double ia = a is { Z: > 0 } ? 1 / a.Z : 0;
                 double ib = b is { Z: > 0 } ? 1 / b.Z : 0;
                 double inv = Lerp(ia, ib, t);
-                r.Z = inv > 0 ? 1 / inv : 0;
+                // §12.2: a length under 1px is taken as 1px, an extrapolated one too.
+                r.Z = inv > 0 ? Math.Max(1, 1 / inv) : 0;
                 break;
             }
 

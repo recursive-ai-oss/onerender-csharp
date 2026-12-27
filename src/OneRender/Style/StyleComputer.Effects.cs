@@ -728,6 +728,7 @@ internal sealed partial class StyleComputer
                 return c == 4 && MathNumberOf(a[0], out f.A) && MathNumberOf(a[1], out f.B) && MathNumberOf(a[2], out f.C) && AngleOf(a[3], out f.Angle);
             case "skew":
                 f.Kind = TransformKind.Skew;
+                f.C = 0;
                 f.B = 0;
                 if (c is < 1 or > 2 || !AngleOf(a[0], out f.A))
                 {
@@ -737,10 +738,12 @@ internal sealed partial class StyleComputer
                 return c == 1 || AngleOf(a[1], out f.B);
             case "skewx":
                 f.Kind = TransformKind.Skew;
+                f.C = 1;
                 f.B = 0;
                 return c == 1 && AngleOf(a[0], out f.A);
             case "skewy":
                 f.Kind = TransformKind.Skew;
+                f.C = 2;
                 f.A = 0;
                 return c == 1 && AngleOf(a[0], out f.B);
             case "perspective":
@@ -936,13 +939,10 @@ internal sealed partial class StyleComputer
                 Span<double> x = [0, 0, 0];
                 for (int i = 0; i < 3; i++)
                 {
-                    ComponentValue p = _parts[start + i];
-                    if (p.Kind != ComponentValueKind.Token || p.Token.Kind != CssTokenKind.Number)
+                    if (!MathNumberOf([_parts[start + i]], out x[i]))
                     {
                         return false;
                     }
-
-                    x[i] = p.Token.NumberValue;
                 }
 
                 (f.A, f.B, f.C) = (x[0], x[1], x[2]);

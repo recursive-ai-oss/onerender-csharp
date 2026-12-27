@@ -1364,8 +1364,10 @@ public sealed partial class Painter : IBoxMatrixSource
             {
                 if (end - start > 1 && _planeRoot[_sortFrags[start]] > 0)
                 {
+                    // A span sorted with a delegate made once: Array.Sort with a comparer makes one for every call.
                     _planeOrder.Depth = _planeDepth;
-                    Array.Sort(_sortFrags, start, end - start, _planeOrder);
+                    _comparePlanes ??= _planeOrder.Compare;
+                    _sortFrags.AsSpan(start, end - start).Sort(_comparePlanes);
                 }
 
                 start = end;
@@ -1374,6 +1376,7 @@ public sealed partial class Painter : IBoxMatrixSource
     }
 
     private readonly PlaneOrder _planeOrder = new();
+    private Comparison<int>? _comparePlanes;
 
     // CSS Position 4 top layer (a modal dialog, a showing popover, the open drop-down list): painted last in the root stacking context, outside
     // the clips of its ancestors. The ranking orders them among themselves (TopLayerRank).
