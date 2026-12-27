@@ -213,6 +213,8 @@ public sealed partial class HitTester
     private int[] _chain = new int[8]; // these five are grown together by GrowChain
     private double[] _chainDx = new double[8];
     private double[] _chainDy = new double[8];
+    private double[] _chainStuckX = new double[8]; // what the sticky boxes from each link outward have moved it
+    private double[] _chainStuckY = new double[8];
     private readonly HitResult[] _one = new HitResult[1];
 
     // The transforms of the chain being mapped through, so that each is worked out once for a rectangle's four corners.
@@ -2629,6 +2631,8 @@ public sealed partial class HitTester
             Array.Resize(ref _chain, size);
             _chainDx = new double[size];
             _chainDy = new double[size];
+            _chainStuckX = new double[size];
+            _chainStuckY = new double[size];
             _chainMoves = new bool[size];
             _chainMatrix = new System.Numerics.Matrix4x4[size];
         }
@@ -2675,7 +2679,7 @@ public sealed partial class HitTester
             double dx = 0, dy = 0;
             if ((_flags[a] & FlagSticky) != 0)
             {
-                StickyShift(a, bx, by, out dx, out dy);
+                StickyShift(a, k, count, bx, by, out dx, out dy);
                 bx += dx;
                 by += dy;
             }
@@ -2694,6 +2698,9 @@ public sealed partial class HitTester
             {
                 bx = by = 0;
             }
+
+            _chainStuckX[k] = bx;
+            _chainStuckY[k] = by;
         }
 
         _stickyTotalX = bx;
@@ -2735,7 +2742,7 @@ public sealed partial class HitTester
         dy = _stickyTotalY;
     }
 
-    private void StickyShift(int a, double bx, double by, out double dx, out double dy)
+    private void StickyShift(int a, int k, int count, double bx, double by, out double dx, out double dy)
     {
         dx = dy = 0;
         int p = StickyPositioning.ContainingBlockOf(_tree, a);
@@ -2786,10 +2793,21 @@ public sealed partial class HitTester
         var cb = new Rect(_absX[p] + pBorder.Left + pPad.Left + fromX, _absY[p] + pBorder.Top + pPad.Top + fromY, cbRectW, cbH);
         Rect bb = _tree.BorderBoxOf(a);
         var box = new Rect(_absX[a], _absY[a], bb.Width, bb.Height);
+        // The containing block has moved only by what the sticky boxes from it outward moved: one between it and the box moves the box alone.
+        double cbx = 0, cby = 0;
+        for (int i = k + 1; i < count; i++)
+        {
+            if (_chain[i] == p)
+            {
+                (cbx, cby) = (_chainStuckX[i], _chainStuckY[i]);
+                break;
+            }
+        }
+
         StickyPositioning.ReversedAxes(in _boxes.Make(_tree.BoxOf(p)).Values, out bool endX, out bool endY);
         StickyPositioning.Offset(
             box.Translate(bx, by), MarginOf(v.MarginTop, cbW), MarginOf(v.MarginRight, cbW), MarginOf(v.MarginBottom, cbW), MarginOf(v.MarginLeft, cbW),
-            cb.Translate(bx, by), port, sx, sy, top, right, bottom, left, out dx, out dy, endX, endY);
+            cb.Translate(cbx, cby), port, sx, sy, top, right, bottom, left, out dx, out dy, endX, endY);
     }
 
     private int StickyScrollerOf(int a, bool vertical)

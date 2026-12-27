@@ -636,7 +636,8 @@ public sealed partial class BlockLayoutEngine
         int frag = _abs[e].Frag;
         FragmentMark mark = _out.Mark(new Fragment(_out, frag));
         int absMark = _absCount;
-        _trialNesting++;
+        // A trial only measures: a flex box inside it lays out no content. So the option that is kept is laid out once more, outside a trial.
+        _trialNesting += always ? 0 : 1;
         if (os is null)
         {
             ResolveCore(e, in c.Values, an, NoTactics);
@@ -648,9 +649,9 @@ public sealed partial class BlockLayoutEngine
             RestoreOverrides(overrides);
         }
 
-        _trialNesting--;
+        _trialNesting -= always ? 0 : 1;
         bool fit = Fits();
-        if (always || (fit && keepIfFit))
+        if (always)
         {
             return true;
         }
@@ -659,7 +660,7 @@ public sealed partial class BlockLayoutEngine
         MemoTruncate(mark.Count);
         _frag.DropPlansFrom(mark.Count);
         _absCount = absMark;
-        return fit;
+        return fit && (!keepIfFit || RunOption(e, c, an, option, keepIfFit: true, always: true));
     }
 
     private int[] _scbStack = new int[64];

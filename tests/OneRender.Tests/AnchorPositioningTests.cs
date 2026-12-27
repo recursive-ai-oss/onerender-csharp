@@ -51,6 +51,16 @@ public class AnchorPositioningTests
         Assert.Equal(160, l["t"].X);
     }
 
+    [Theory]
+    [InlineData(150)]
+    [InlineData(20)]
+    public void AFlexBoxInsideABoxWithFallbacksKeepsItsContent(int width)
+    {
+        PositioningTests.Lay l = PositioningTests.Run(Anchor + "<div style='position:absolute;position-anchor:--a;position-area:left;position-try-fallbacks:flip-inline;width:" + width +
+            "px;height:10px'><div style='display:flex'><div id=c style='width:15px;height:5px'></div></div></div>");
+        Assert.Equal(15, l["c"].Width);
+    }
+
     [Fact]
     public void PositionVisibilityHidesAnOverflowingBox()
     {
@@ -348,6 +358,27 @@ public class AnchorPositioningTests
         Assert.True(page.Fragments.TryGetBorderBox(page.Document.GetElementById("h"), out Rect host));
         Assert.Equal(150, host.Right);
         RenderedLeft(page, 150);
+    }
+
+    [Fact]
+    public void TwoShadowTreesWithTheSameStyleSheetKeepTheirAnchorNamesApart()
+    {
+        const string Tree = "<template shadowrootmode=open><style>div{width:100px;height:100px}#a{anchor-name:--a}" +
+            "#t{position:fixed;left:anchor(--a left);top:anchor(--a bottom)}</style><div id=a></div><div id=t></div></template>";
+        HtmlPage page = HtmlPage.Create(
+            "<!DOCTYPE html><style>body{margin:0}.h{width:100px;height:100px}#two{margin-left:200px}</style><div class=h id=one>" + Tree + "</div><div class=h id=two>" + Tree + "</div>",
+            new HtmlPageOptions(OneRender.Image.FontProviders.CreateDefault()) { ViewportWidth = 800, ViewportHeight = 600 });
+        foreach ((string host, double x, double y) in new[] { ("one", 0.0, 100.0), ("two", 200.0, 200.0) })
+        {
+            var t = page.Document.GetElementById(host).ShadowRoot.FirstChild;
+            while (!t.IsElement || t.GetAttribute("id") != "t")
+            {
+                t = t.NextSibling;
+            }
+
+            Assert.True(page.Fragments.TryGetBorderBox(t, out Rect r));
+            Assert.Equal((x, y), (r.X, r.Y));
+        }
     }
 
     private static void RenderedLeft(HtmlPage page, double left)

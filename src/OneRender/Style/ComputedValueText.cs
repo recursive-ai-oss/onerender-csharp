@@ -278,6 +278,8 @@ internal static partial class ComputedValueText
             case PropertyId.ScrollSnapType: return ScrollSnapTypeText(in v);
             case PropertyId.ScrollSnapAlign: return v.ScrollSnapAlignBlock == v.ScrollSnapAlignInline ? ScrollAlignWord(v.ScrollSnapAlignBlock) : ScrollAlignWord(v.ScrollSnapAlignBlock) + " " + ScrollAlignWord(v.ScrollSnapAlignInline);
             case PropertyId.ScrollInitialTarget: return v.ScrollInitialTarget ? "nearest" : "none";
+            case PropertyId.OverscrollBehaviorX: return OverscrollText(v.OverscrollX);
+            case PropertyId.OverscrollBehaviorY: return OverscrollText(v.OverscrollY);
             case PropertyId.ScrollSnapStop: return v.ScrollSnapStop == ScrollSnapStopKind.Always ? "always" : "normal";
             case PropertyId.ScrollMarginTop: return CssText.Px(v.ScrollMarginTop);
             case PropertyId.ScrollMarginRight: return CssText.Px(v.ScrollMarginRight);
@@ -442,6 +444,8 @@ internal static partial class ComputedValueText
     private static string ScrollAlignWord(ScrollSnapAlignKind k) => k switch { ScrollSnapAlignKind.Start => "start", ScrollSnapAlignKind.End => "end", ScrollSnapAlignKind.Center => "center", _ => "none" };
 
     // The shortest serialization that parses back to the same value (CSS Values 4 §9.1): proximity is the default and is left out.
+    private static string OverscrollText(OverscrollKind k) => k switch { OverscrollKind.Chain => "chain", OverscrollKind.Contain => "contain", OverscrollKind.None => "none", _ => "auto" };
+
     private static string ScrollSnapTypeText(in ComputedValues v)
     {
         string axis = v.ScrollSnapType switch { ScrollSnapAxis.X => "x", ScrollSnapAxis.Y => "y", ScrollSnapAxis.Block => "block", ScrollSnapAxis.Inline => "inline", ScrollSnapAxis.Both => "both", ScrollSnapAxis.Pair => "pair", _ => "none" };

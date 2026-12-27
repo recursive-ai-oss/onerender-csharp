@@ -7,6 +7,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 ### Changed
 
 - 3D transforms: `preserve-3d` contexts accumulate matrices and paint planes by depth, `backface-visibility` follows the accumulated matrix, `perspective` reaches child elements only, transforms no longer apply to inline boxes, and transformed table rows and row groups contain their positioned content.
+- `overscroll-behavior` is supported: `contain` and `none` keep a wheel or key scroll from going on to the boxes around, or out of a framed document.
+- A sticky row or cell inside a sticky table header stays inside its table, and focusing a stuck sticky box scrolls back to where layout put it.
 - Container queries: CSS and script keyframes follow the container in their container units, `cqi` and `cqb` follow the element's own writing mode, a scrollbar a query would make come and go stays, up to 64 nested containers settle, and a size container scopes its counters.
 - Columns: positioned boxes in flex and grid containers continue into the next column, the room alignment leaves above grid and flex items can be cut, positioned content with an empty flow is balanced, and columns filled under `max-height` end with their content.
 - Animations: CSS keyframes take `sibling-index()` and `sibling-count()`, recomputed when siblings come or go, and `attr()` in a custom property reads the element's attribute.
@@ -191,6 +193,12 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- Anchored boxes with `position-try-fallbacks` no longer lose the content of flex boxes inside them.
+- An inherited `color` written with `currentcolor` inside a function (such as `color-mix`) is no longer applied again by each descendant.
+- A change of `image-orientation` gives a picture its other size at once.
+- A flex item with an auto margin in the cross axis no longer gives its container a baseline through `align-self: baseline`.
+- A document that is an `svg` element draws inside its own viewport, as in browsers, and not in an area around it.
+- Anchor names stay in their own tree when shadow trees share a style sheet.
 - Vertical writing: the content of a `vertical-rl`, `sideways-rl` or `sideways-lr` scroll container starts beside its scrollbar instead of under it.
 - Scroll anchoring now holds on to a line of text; a text node chosen as the anchor was dropped before.
 - Vertical writing: scrollable overflow leaves out positioned boxes that lie wholly before a start edge; scroll anchoring adjusts along the block axis of vertical scrollers; a stable `scrollbar-gutter` of a vertical scroller or root is at its top and bottom edges.

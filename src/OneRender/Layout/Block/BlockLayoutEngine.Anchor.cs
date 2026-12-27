@@ -195,7 +195,7 @@ public sealed partial class BlockLayoutEngine
         for (; !n.IsNull; n = n.Parent)
         {
             AnchorStyle? a = n.Values.AnchorData;
-            if (a is not null && a.ScopeKind != 0 && SameTree(a.ScopeTree, tree) && (a.ScopeKind == 1 || HasScopeName(a, name)))
+            if (a is not null && a.ScopeKind != 0 && SameTree(DeclaredTree(a.ScopeTree, n), tree) && (a.ScopeKind == 1 || HasScopeName(a, name)))
             {
                 return n;
             }
@@ -246,7 +246,8 @@ public sealed partial class BlockLayoutEngine
             return true;
         }
 
-        int named = _boxes.Make(anchor).Values.AnchorData?.NameTree ?? 0;
+        int named = NameTreeOf(anchor);
+        reference = DeclaredTree(reference, _boxes.NodeOf(query));
         int ta = named == 0 ? TreeOfBox(doc, anchor) : RootOfTree(doc, named), tq = reference == 0 ? TreeOfBox(doc, query) : RootOfTree(doc, reference);
         for (int guard = 0; ta != tq && guard < 256; guard++)
         {
@@ -259,6 +260,46 @@ public sealed partial class BlockLayoutEngine
         }
 
         return ta == tq;
+    }
+
+    private int NameTreeOf(int anchor) => DeclaredTree(_boxes.Make(anchor).Values.AnchorData?.NameTree ?? 0, _boxes.NodeOf(anchor));
+
+    // Elements with equal styles may share one computed style, which then names the sheet of only one of their trees. A tree that cannot
+    // style the element (not one containing it, its own shadow tree or its slot's) is another tree with the same rule: the element's own.
+    private int DeclaredTree(int tree, StyledNode node)
+    {
+        while (!node.IsNull && node.SourceIndex < 0)
+        {
+            node = node.Parent;
+        }
+
+        if (tree < 2 || node.IsNull || _boxes.Styled.SourceDocument is not { } doc)
+        {
+            return tree;
+        }
+
+        int root = RootOfTree(doc, tree);
+        RecursiveAI.OneHtml.Node element = doc.GetNode(node.SourceIndex);
+        if (element.IsShadowHost && element.ShadowRoot.Index == root)
+        {
+            return tree;
+        }
+
+        if (element.AssignedSlot is { IsNull: false } slot && TreeOf(doc, slot.Index) == root)
+        {
+            return tree;
+        }
+
+        int own = TreeOf(doc, node.SourceIndex);
+        for (int t = own, guard = 0; t >= 0 && guard < 256; t = TreeOf(doc, doc.GetNode(t).Host.Index), guard++)
+        {
+            if (t == root)
+            {
+                return tree;
+            }
+        }
+
+        return own >= 0 ? doc.GetNode(own).Host.Index + 2 : element.IsShadowHost ? node.SourceIndex + 2 : tree;
     }
 
     // DeclarationSource.TreeOf's number as the source index of the shadow root, or -1 for the document tree.
@@ -319,13 +360,13 @@ public sealed partial class BlockLayoutEngine
         if (name is not null)
         {
             // anchor-scope: a name an element scopes is visible only inside its subtree, and an element that scopes it sees only anchors inside.
-            StyledNode sa = NearestScope(anchor, name, includeSelf: true, _boxes.Make(anchor).Values.AnchorData?.NameTree ?? 0);
+            StyledNode sa = NearestScope(anchor, name, includeSelf: true, NameTreeOf(anchor));
             if (!sa.IsNull && (sa == _boxes.NodeOf(query) || !IsInside(query, sa)))
             {
                 return false;
             }
 
-            StyledNode sq = NearestScope(query, name, includeSelf: false, _boxes.Make(anchor).Values.AnchorData?.NameTree ?? 0);
+            StyledNode sq = NearestScope(query, name, includeSelf: false, NameTreeOf(anchor));
             if (!sq.IsNull && !IsInside(anchor, sq))
             {
                 return false;

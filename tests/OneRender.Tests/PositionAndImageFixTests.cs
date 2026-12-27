@@ -92,7 +92,7 @@ public class PositionAndImageFixTests
         Assert.Equal((255, 255, 255), Px(img, 36, 20));
     }
 
-    private static byte[] Jpeg(int height = 16, byte orientation = 2)
+    internal static byte[] Jpeg(int height = 16, byte orientation = 2)
     {
         var px = new Rgba32[16 * height];
         for (int y = 0; y < height; y++)
