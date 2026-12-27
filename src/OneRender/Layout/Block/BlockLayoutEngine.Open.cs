@@ -232,7 +232,7 @@ public sealed partial class BlockLayoutEngine
             bfc = true;
             if (island)
             {
-                MeasureFlowRoot(c, FragmentAt(in f), in v, w, !c.Parent.IsNull && c.Parent.Context == FormattingContext.Grid && v.Height.Kind == LengthKind.Auto ? GridAreaBasis(c) : f.Box >= 0 && SizeContainedAuto(f.Box) ? double.NaN : PercentBasisFor(in f, in v), ph, pv, availContent, forced && !isFloat ? _absW - ph : double.NaN, out replacedW, out replacedH, FlowCap(pi, in f), blockLevel: !shrink && !isFloat && !forced && !parentIsFlex && c.Values.Display.Outside == OuterDisplay.Block);
+                MeasureFlowRoot(c, preFragment >= 0 ? new Fragment(_out, preFragment) : FragmentAt(in f), in v, w, !c.Parent.IsNull && c.Parent.Context == FormattingContext.Grid && v.Height.Kind == LengthKind.Auto ? GridAreaBasis(c) : f.Box >= 0 && SizeContainedAuto(f.Box) ? double.NaN : PercentBasisFor(in f, in v), ph, pv, availContent, forced && !isFloat ? _absW - ph : double.NaN, out replacedW, out replacedH, FlowCap(pi, in f), blockLevel: !shrink && !isFloat && !forced && !parentIsFlex && c.Values.Display.Outside == OuterDisplay.Block);
                 if (forced && !isFloat && !double.IsNaN(_absH))
                 {
                     // The size a grid or positioned box settled on is the root's physical height; its own size rules gave only a first guess.
@@ -337,7 +337,7 @@ public sealed partial class BlockLayoutEngine
                 }
                 else
                 {
-                    double frac = SelfFraction(v.JustifySelf, in v, rtl, inlineAxis: true);
+                    double frac = SelfFraction(v.JustifySelf, in v, v.Frame, rtl, inlineAxis: true);
                     if (freeW < 0 && v.JustifySelfOverflow == AlignOverflowKind.Safe)
                     {
                         frac = rtl ? 1 : 0;

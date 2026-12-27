@@ -941,11 +941,17 @@ public sealed partial class Painter
 
         Box box = _boxes.Make(boxIndex);
         ref readonly ComputedValues v = ref box.Values;
-        if (box.Kind == BoxKind.Inline && v.Position == PositionKind.Relative && v.OwnFrame == FlowFrame.HorizontalTb && !double.IsNaN(_tree.BaselineOf(i)))
+        if (box.Kind == BoxKind.Inline && v.Position == PositionKind.Relative && !double.IsNaN(_tree.BaselineOf(i)))
         {
             // CSS2 §9.4.3: a relatively positioned inline box is drawn shifted with its content, and the glyphs stand on that box's own
-            // baseline (the fragment's top plus its baseline offset), not on the line's, which stays where it was.
-            _baseY[i] = _absY[i] + _tree.BaselineOf(i);
+            // baseline (the fragment's line-over side plus its baseline offset), not on the line's, which stays where it was. In a
+            // vertical line that is a physical x, as for the line itself.
+            _baseY[i] = v.OwnFrame switch
+            {
+                FlowFrame.HorizontalTb => _absY[i] + _tree.BaselineOf(i),
+                FlowFrame.SidewaysLr => _absX[i] + _tree.BaselineOf(i),
+                _ => _absX[i] + bb.Width - _tree.BaselineOf(i),
+            };
         }
 
         // CSS Overflow 3 §3.3: the box whose overflow went to the viewport neither clips nor scrolls.
@@ -2756,6 +2762,19 @@ public sealed partial class Painter
         return false;
     }
 
+    private bool IsTransformed(int f)
+    {
+        for (int a = f; a >= 0; a = _tree.ParentOf(a))
+        {
+            if ((FragmentKind)_tree.KindOf(a) == FragmentKind.Box && _boxes.Make(_tree.BoxOf(a)).Values.CreatesTransformContext)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     // A transform, perspective or filter makes its box the containing block of fixed (and absolute) descendants; the root is excepted for filters.
     private bool FormsFixedBlock(int a)
     {
@@ -3077,7 +3096,8 @@ public sealed partial class Painter
             blx = bly = brx = bry = 0;
         }
 
-        return new CornerRadii(tlx, tly, trx, tryy, brx, bry, blx, bly);
+        // Shortened to fit the box (Backgrounds 3 §5.5) before any inner curve is derived from them (§5.2).
+        return new CornerRadii(tlx, tly, trx, tryy, brx, bry, blx, bly).Constrained((float)width, (float)height);
     }
 
     private static float Radius(Length l, double basis)
@@ -3092,8 +3112,20 @@ public sealed partial class Painter
         return new PaintColor(r.R, r.G, r.B, r.A);
     }
 
-    private static PaintColor ToColor(ColorValue c, PaintColor current) =>
-        c.IsCurrentColor ? current : new PaintColor(c.R, c.G, c.B, c.A);
+    private static PaintColor ToColor(ColorValue c, PaintColor current)
+    {
+        if (c.IsCurrentColor)
+        {
+            return current;
+        }
+
+        if (c.IsFunctionOfCurrentColor)
+        {
+            c = c.Resolve(new ColorValue(current.R, current.G, current.B, current.A));
+        }
+
+        return new PaintColor(c.R, c.G, c.B, c.A);
+    }
 
     // ------------------------------------------------------------------ ids
 

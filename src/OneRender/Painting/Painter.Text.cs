@@ -266,14 +266,10 @@ public sealed partial class Painter
             decoX1 = _absX[f] + (first + kept < count ? xs[first + kept] : _tree.BorderBoxOf(f).Width);
         }
 
-        PaintColor color = new(v.Color.R, v.Color.G, v.Color.B, v.Color.A);
+        // The mask of `background-clip: text` is the shape of the text and of everything painted as part of it (decorations, emphasis
+        // marks, the ellipsis): all of it opaque, whatever its color, and without shadows (Backgrounds 4, background-clip).
+        PaintColor color = _maskText ? PaintColor.Black : new(v.Color.R, v.Color.G, v.Color.B, v.Color.A);
         float ox = C(gridOrigin), oy = C(_baseY[f]);
-        if (_maskText)
-        {
-            DrawRun(Id2(f, PartTextMask, _maskLayer), in run, ox, oy, new PaintColor(0, 0, 0, 1), kept, text, 0f, first);
-            return;
-        }
-
         if (_recolor)
         {
             // Editing: the selected glyphs again in the ::selection color, clipped to the highlight by the caller.
@@ -324,7 +320,7 @@ public sealed partial class Painter
         // Text Decoration 4 §4: shadows first (the first one on top), then underline and overline, the text, then line-through. A shadow is
         // cast by the text and its decorations together.
         ShadowList shadows = v.TextShadow;
-        for (int s = shadows.Count - 1; s >= 0; s--)
+        for (int s = _maskText ? -1 : shadows.Count - 1; s >= 0; s--)
         {
             ShadowSpec sh = shadows.Items[s];
             PaintColor sc = ToColor(sh.Color, color);
@@ -353,7 +349,7 @@ public sealed partial class Painter
             PaintDecorations(f, in run, decorators, color, true);
         }
 
-        if (_selFgFrom >= 0 && !trimmed && SelectedGlyphWindow(in run, first, kept, start, out int selLo, out int selHi))
+        if (_selFgFrom >= 0 && !_maskText && !trimmed && SelectedGlyphWindow(in run, first, kept, start, out int selLo, out int selHi))
         {
             // Selected text (::selection { color }): the glyphs inside the highlight are drawn in its color instead of the text's, and the rest as usual,
             // so no glyph is drawn twice and no edge of the text's own color shows around the selected one.
@@ -370,7 +366,7 @@ public sealed partial class Painter
         }
         else
         {
-            DrawRun(Id(f, 2), in run, ox, oy, ToColor(v.Ext.FillColor, color), kept, text, 0f, first);
+            DrawRun(_maskText ? Id2(f, PartTextMask, _maskLayer) : Id(f, 2), in run, ox, oy, _maskText ? color : ToColor(v.Ext.FillColor, color), kept, text, 0f, first);
         }
 
         PaintControlCharacters(f, v.FontSize, in run, text, kept, first, xs, ox, oy, color);
@@ -946,7 +942,7 @@ public sealed partial class Painter
             double scale = fs * adjust / upem;
             double baseline = DecoratorBaseline(f, in run, _decorators[d]);
             _waveOrigin = _absX[_decorators[d]];
-            PaintColor color = ToColor(dv.TextDecorationColor, new PaintColor(dv.Color.R, dv.Color.G, dv.Color.B, dv.Color.A));
+            PaintColor color = _maskText ? PaintColor.Black : ToColor(dv.TextDecorationColor, new PaintColor(dv.Color.R, dv.Color.G, dv.Color.B, dv.Color.A));
             if (color.IsTransparent)
             {
                 continue;
@@ -1985,7 +1981,7 @@ public sealed partial class Painter
                 return;
             }
 
-            info = new ImageInfo(bitmap, box.Node.ScaledNaturalWidth, box.Node.ScaledNaturalHeight);
+            info = new ImageInfo(bitmap, box.Node.WholeNaturalWidth, box.Node.WholeNaturalHeight);
         }
         else if (frame is { } frameHandle && frameWidth > 0 && frameHeight > 0 && !cr.IsEmpty)
         {
@@ -1994,7 +1990,7 @@ public sealed partial class Painter
         else if (box.Node.Replaced == ReplacedKind.Video && !cr.IsEmpty && box.Node.Tree is { } tree && tree.TryGetCanvasHandle(box.Node.Index, out ImageHandle picture))
         {
             // The image source's frame takes the poster's place (HTML §4.8.9); it is as large as the video's natural size.
-            info = new ImageInfo(picture, box.Node.ScaledNaturalWidth, box.Node.ScaledNaturalHeight);
+            info = new ImageInfo(picture, box.Node.WholeNaturalWidth, box.Node.WholeNaturalHeight);
             hostFrame = true;
         }
         else if (string.IsNullOrEmpty(src) || cr.IsEmpty || !(v.BrokenImage is 1 or 2
@@ -2018,6 +2014,16 @@ public sealed partial class Painter
         }
 
         double nw = info.Width > 0 ? info.Width : cr.Width, nh = info.Height > 0 ? info.Height : cr.Height;
+        // With a view box the box's part of the picture is fitted and placed, and the rest of the picture lies around it.
+        Rect view = default;
+        // Content without a natural size of its own has nothing a view box could be a part of.
+        bool viewed = box.Node.WholeNaturalWidth is > 0 and < double.PositiveInfinity && v.ObjectViewBox.TryResolve(nw, nh, out view);
+        (double wholeW, double wholeH) = (nw, nh);
+        if (viewed)
+        {
+            (nw, nh) = (view.Width, view.Height);
+        }
+
         double dw, dh;
         double sx = cr.Width / nw, sy = cr.Height / nh;
         bool imageDocument = box.Node.Replaced == ReplacedKind.Embedded && box.Node.TagName.Equals("iframe", StringComparison.Ordinal);
@@ -2051,7 +2057,15 @@ public sealed partial class Painter
         double dx = cr.X + (imageDocument ? (cr.Width - dw) / 2 : v.ObjectPosition.X.Resolve(cr.Width - dw));
         double dy = cr.Y + (imageDocument ? (cr.Height - dh) / 2 : v.ObjectPosition.Y.Resolve(cr.Height - dh));
         var dest = new RectF(C(dx), C(dy), C(dw), C(dh));
+        if (viewed)
+        {
+            // CSS Images 4, object-view-box: what lies outside the view box is still drawn where the content box has room for it.
+            double kx = dw / nw, ky = dh / nh;
+            dest = new RectF(C(dx - (view.X * kx)), C(dy - (view.Y * ky)), C(wholeW * kx), C(wholeH * ky));
+        }
+
         bool inside = dest.X >= cr.X - 0.001f && dest.Y >= cr.Y - 0.001f && dest.Right <= cr.Right + 0.001f && dest.Bottom <= cr.Bottom + 0.001f;
+
         // CSS Overflow 4 section 3: overflow applies to replaced elements, which clip their content unless overflow: visible is declared.
         bool clip = (!inside || !g.ContentRadii.IsZero || g.Shape != 0) && !v.OverflowVisibleDeclared && _scopes < MaxScopes;
         if (clip)

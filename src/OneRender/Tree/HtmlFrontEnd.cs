@@ -117,7 +117,9 @@ public sealed partial class HtmlFrontEnd
         _spriteFiles.Clear();
         _spriteMissing.Clear();
         _spriteWaiters.Clear();
+        _referenceFiles.Clear();
         _spriteChars = 0;
+        _tree.ReferencedSvg = ReferencedSvg;
         _styles = styles;
         _gcConfigured = false;
         _listCounts.Clear();
@@ -2331,7 +2333,7 @@ public sealed partial class HtmlFrontEnd
             _tree.SetNaturalRatio(idx, width / height);
         }
         else if (Images is not null && element.GetAttribute("poster") is { Length: > 0 } poster
-            && Images.TryGetImage(poster, true, out Painting.ImageInfo info) && info.Width > 0 && info.Height > 0)
+            && Images.TryGetImage(poster, false, out Painting.ImageInfo info) && info.Width > 0 && info.Height > 0)
         {
             // HTML §15.4.2: until a frame is known, the video is as large as its poster.
             _tree.SetNatural(idx, info.Width, info.Height);

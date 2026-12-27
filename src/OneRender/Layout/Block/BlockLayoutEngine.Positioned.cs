@@ -185,8 +185,8 @@ public sealed partial class BlockLayoutEngine
             AlignKind ja = kv.JustifySelf == AlignKind.Auto ? bv.JustifyItems : kv.JustifySelf;
             AlignKind aa = kv.AlignSelf == AlignKind.Auto ? AlignKind.Normal : kv.AlignSelf; // align-items does not apply to a block container
             bool brtl = bv.Direction == DirectionKind.Rtl;
-            be.FracX = SelfFraction(ja, in kv, brtl, inlineAxis: true);
-            be.FracY = SelfFraction(aa, in kv, false, inlineAxis: false);
+            be.FracX = SelfFraction(ja, in kv, kv.Frame, brtl, inlineAxis: true);
+            be.FracY = SelfFraction(aa, in kv, kv.Frame, false, inlineAxis: false);
             // The start edge is where the box sits anyway; only a different alignment needs the content box.
             be.BlockAreaX = be.FracX != (brtl ? 1 : 0);
             be.BlockAreaY = be.FracY != 0;
@@ -765,6 +765,14 @@ public sealed partial class BlockLayoutEngine
                 // Box Alignment 3 §9: centered in its static position rectangle, the box has room for twice the distance from the rectangle's
                 // center to the nearer edge of the containing block, and an orthogonal box's lines (its height) fit that room.
                 double islandBasis = cbh;
+                if (v.Height.Kind == LengthKind.Auto && v.OwnFrame != FlowFrame.HorizontalTb)
+                {
+                    // CSS Position 3 §5.3: a vertical box's lines fit the inset-modified containing block (the flow root takes its own
+                    // margins off the room it is given).
+                    double fromStatic = double.IsNaN(top) && double.IsNaN(bottom) && !a.StaticInArea && !a.HasArea ? Math.Max(0, a.StaticBottom ? cby + cbh - (py + a.StaticTop) : py + a.StaticTop - cby) : 0;
+                    islandBasis = Math.Max(0, cbh - fromStatic - (double.IsNaN(top) ? 0 : top) - (double.IsNaN(bottom) ? 0 : bottom));
+                }
+
                 if (a.HasArea && !a.StaticInArea && !a.HasGridArea && a.FracY == 0.5 && double.IsNaN(top) && double.IsNaN(bottom) && !double.IsNaN(a.AreaH))
                 {
                     double cy = py + a.AreaY + (a.AreaH / 2) - cby;
@@ -1036,14 +1044,14 @@ public sealed partial class BlockLayoutEngine
             bool scrolls = a.Cb >= 0 && !a.Fixed && _boxes.Make(_out.BoxOf(a.Cb)).Values.IsScrollContainer;
             if (!double.IsNaN(left) && !double.IsNaN(right) && !double.IsNaN(mlv) && !double.IsNaN(mrv) && v.JustifySelf is not (AlignKind.Normal or AlignKind.Auto or AlignKind.Stretch))
             {
-                double fx = SelfFraction(v.JustifySelf, in v, cbRtl, inlineAxis: true);
+                double fx = SelfFraction(v.JustifySelf, in v, v.Frame, cbRtl, inlineAxis: true);
                 double p = AlignInInsets(left, cbw - left - right, cbw, bb.Width + mlv + mrv, fx, cbRtl, v.JustifySelfOverflow, scrolls, anchored);
                 x = cbx + p + mlv - px;
             }
 
             if (!double.IsNaN(top) && !double.IsNaN(bottom) && !double.IsNaN(mtv) && !double.IsNaN(mbv) && v.AlignSelf is not (AlignKind.Normal or AlignKind.Auto or AlignKind.Stretch))
             {
-                double fy = SelfFraction(v.AlignSelf, in v, false, inlineAxis: false);
+                double fy = SelfFraction(v.AlignSelf, in v, v.Frame, false, inlineAxis: false);
                 double p = AlignInInsets(top, cbh - top - bottom, cbh, bb.Height + mtv + mbv, fy, false, v.AlignSelfOverflow, scrolls, anchored);
                 y = cby + p + mtv - py;
             }

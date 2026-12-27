@@ -50,6 +50,82 @@ public class PaintAndBuilderEditTests
         Assert.InRange(b, 95, 145);
     }
 
+    // CSS Backgrounds 3 section 6.5: the middle of a border image repeats at the scale of the edges, not stretched to the box.
+    [Fact]
+    public void TheMiddleOfABorderImageRepeatsAsItsEdgesDo()
+    {
+        const string picture = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='30' height='30'%3E%3Crect width='30' height='30' fill='red'/%3E%3Crect x='14' y='14' width='2' height='2' fill='blue'/%3E%3C/svg%3E";
+        RgbaImage img = HtmlRender.ToImage("<style>body{margin:0}div{width:20px;height:20px;border:10px solid;border-image:url(\"" + picture + "\") 10 fill repeat}</style><div></div>", new HtmlRenderOptions { Width = 40, Height = 40 });
+        // The 10px tile of the middle, centered in 20px, is whole in the middle; stretched it would cover the point beside the center as well.
+        Assert.Equal((0, 0, 255), Px(img, 20, 20));
+        Assert.Equal((255, 0, 0), Px(img, 17, 17));
+    }
+
+    // CSS Images 4 object-view-box: the box's part of the picture is the natural size and is what shows.
+    [Fact]
+    public void ObjectViewBoxShowsAndSizesThePartOfThePicture()
+    {
+        const string picture = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20'%3E%3Crect width='20' height='10' fill='red'/%3E%3Crect y='10' width='20' height='10' fill='blue'/%3E%3C/svg%3E";
+        RgbaImage img = HtmlRender.ToImage("<body style='margin:0'><img style='display:block;object-view-box:inset(50% 0 0 0)' src=\"" + picture + "\">", new HtmlRenderOptions { Width = 40, Height = 20 });
+        Assert.Equal((0, 0, 255), Px(img, 10, 5));
+        Assert.Equal((255, 255, 255), Px(img, 10, 15));
+    }
+
+    [Fact]
+    public void TheRestOfThePictureShowsAroundTheViewBoxWhereTheBoxHasRoom()
+    {
+        const string picture = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20'%3E%3Crect width='20' height='10' fill='red'/%3E%3Crect y='10' width='20' height='10' fill='blue'/%3E%3C/svg%3E";
+        RgbaImage img = HtmlRender.ToImage("<body style='margin:0'><img style='display:block;width:20px;height:20px;object-fit:none;object-view-box:inset(50% 0 0 0)' src=\"" + picture + "\">", new HtmlRenderOptions { Width = 40, Height = 40 });
+        Assert.Equal((255, 0, 0), Px(img, 10, 2));
+        Assert.Equal((0, 0, 255), Px(img, 10, 10));
+        Assert.Equal((255, 255, 255), Px(img, 10, 18));
+    }
+
+    // CSS Backgrounds 3 section 7.1.1: the spread gives a box without area a shadow with one.
+    [Fact]
+    public void ABoxWithoutAreaCastsItsSpreadShadow()
+    {
+        RgbaImage img = Render("<div style='margin:20px;width:0;height:0;box-shadow:0 0 0 10px #000'></div>", 40, 40);
+        Assert.Equal((0, 0, 0), Px(img, 20, 20));
+    }
+
+    // CSS Color 5 section 10: a function of currentcolor is kept until it is used, so where it is inherited it follows the heir's color.
+    [Theory]
+    [InlineData("rgb(from currentcolor r g b)")]
+    [InlineData("color-mix(in srgb, currentcolor, currentcolor)")]
+    public void ColorFunctionsOfCurrentColorFollowTheColorOfTheElementThatPaints(string color)
+    {
+        RgbaImage img = Render(
+            "<div style='color:#f00;width:40px;height:10px;padding-top:10px;background-color:" + color + "'><div style='color:#00f;width:40px;height:10px;background-color:inherit'></div></div>", 40, 20);
+        Assert.Equal((255, 0, 0), Px(img, 20, 5));
+        Assert.Equal((0, 0, 255), Px(img, 20, 15));
+    }
+
+    // CSS Backgrounds 4 section 2.7: the color is clipped to the text like the images, and decorations are part of the text's shape.
+    [Fact]
+    public void BackgroundClipTextClipsTheColorToTheTextAndItsDecorations()
+    {
+        RgbaImage img = Render(
+            "<div style='font:40px/60px Liberation Sans;color:transparent;background-color:#f00;background-clip:text;text-decoration:underline 6px'>I</div>", 60, 60);
+        int ink = 0;
+        int lowest = 0;
+        for (int y = 0; y < img.Height; y++)
+        {
+            for (int x = 0; x < img.Width; x++)
+            {
+                (int r, int g, int b) = Px(img, x, y);
+                if (g < 128)
+                {
+                    ink++;
+                    lowest = y;
+                }
+            }
+        }
+
+        Assert.InRange(ink, 60, 500);
+        Assert.True(lowest > 45, "the underline, below the baseline, is painted: lowest ink row " + lowest);
+    }
+
     // CSS Backgrounds 4 §3.8: `text` shows the background only inside the glyphs.
     [Fact]
     public void BackgroundClipTextPaintsOnlyInsideTheGlyphs()

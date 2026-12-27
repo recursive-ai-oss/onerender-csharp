@@ -60,8 +60,8 @@ internal static partial class PropertyAnimator
             case Kind.Color:
             {
                 ColorValue a = GetColor(in underlying, id), b = GetColor(in effect, id);
-                a = a.IsCurrentColor ? underlying.Color : a;
-                b = b.IsCurrentColor ? underlying.Color : b;
+                a = a.Resolve(underlying.Color);
+                b = b.Resolve(underlying.Color);
                 SetColor(ref result, id, AddColors(a, b));
                 return;
             }

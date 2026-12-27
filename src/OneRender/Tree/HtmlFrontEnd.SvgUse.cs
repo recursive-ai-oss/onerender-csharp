@@ -408,7 +408,11 @@ public sealed partial class HtmlFrontEnd
         {
             foreach (int i in _spriteWaiters)
             {
-                if (i < _tree.Capacity && !_tree.IsFreeSlot(i) && _tree.ReplacedOf(i) == ReplacedKind.Svg)
+                if (i == ReferenceWaiter)
+                {
+                    _tree.SvgDefsVersion++;
+                }
+                else if (i < _tree.Capacity && !_tree.IsFreeSlot(i) && _tree.ReplacedOf(i) == ReplacedKind.Svg)
                 {
                     _tree.MarkStyleDirty(i);
                 }
