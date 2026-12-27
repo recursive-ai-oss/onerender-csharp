@@ -269,7 +269,7 @@ internal sealed partial class Fragmenter
             s.Add(at, contentR, hadJ, false, prevW, 0, other.ValueWidthOf(0, n - 1), 0);
             s.Visible[s.N - 1] = McRowSegmentVisible(vis, r, segCol);
             double cross = (_mcBottom[r] + _mcTop[r + 1]) / 2;
-            s.Emit(tree, 1, _mcOrd[r], totalRowGaps, cross, brk, in ins, plan.Rtl, (2 * plan.ContentLeft) + plan.ContentW, _mcTop[r + 1] - _mcBottom[r]);
+            s.Emit(tree, 1, _mcOrd[r], totalRowGaps, cross, brk, in ins, plan.Rtl, (2 * plan.ContentLeft) + plan.ContentW, _mcTop[r + 1] - _mcBottom[r], true);
         }
     }
 
