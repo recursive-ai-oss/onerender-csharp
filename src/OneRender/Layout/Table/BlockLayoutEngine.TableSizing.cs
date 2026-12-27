@@ -12,6 +12,7 @@ public sealed partial class BlockLayoutEngine
     private void PrepareTableBorders(TableLevel L, Box table, double basis)
     {
         ref readonly ComputedValues tv = ref table.Values;
+        bool collapsing = L.Collapse;
         if (L.Collapse && L.ColumnCount > 0 && L.RowCount > 0)
         {
             ResolveCollapsedBorders(L, table);
@@ -33,6 +34,11 @@ public sealed partial class BlockLayoutEngine
             L.Pl = Pad(tv.PaddingLeft, basis);
             L.SpacingH = tv.BorderSpacingH;
             L.SpacingV = tv.BorderSpacingV;
+            if (collapsing)
+            {
+                // CSS2 section 17.6.2: a collapsing table has no padding and no spacing, also when it has no cells to collapse with.
+                L.Pt = L.Pr = L.Pb = L.Pl = L.SpacingH = L.SpacingV = 0;
+            }
             for (int i = 0; i < L.CellCount; i++)
             {
                 ref TableCell cell = ref L.Cells[i];
@@ -81,6 +87,11 @@ public sealed partial class BlockLayoutEngine
         else if (cv.Width.Kind == LengthKind.Percent)
         {
             cell.Percent = cv.Width.Value;
+        }
+        else if (cv.Width.Kind == LengthKind.Calc && cv.Width.Resolve(0) == 0 && cv.Width.Resolve(200) == 2 * cv.Width.Resolve(100))
+        {
+            // A calc() that comes to a plain percentage, such as calc(50% + 0px), is one (CSS Values 4 section 10.9).
+            cell.Percent = cv.Width.Resolve(100);
         }
         else if (cv.Width.Kind == LengthKind.CalcSize && !fixedLayout)
         {

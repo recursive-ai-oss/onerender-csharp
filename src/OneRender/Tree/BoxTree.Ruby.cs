@@ -151,6 +151,20 @@ public sealed partial class BoxTree
         }
     }
 
+    // Whether a box's block children are inlinized: it is a ruby box, or an inline box inside one.
+    private bool InlinizedByRuby(int box)
+    {
+        for (int b = box; b >= 0 && (BoxKind)_kind[b] == BoxKind.Inline; b = _parent[b])
+        {
+            if (InRubyContext(b))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private bool InRuby(int box)
     {
         for (int b = box; b >= 0; b = _parent[b])
@@ -521,6 +535,14 @@ public sealed partial class BoxTree
 
     private void FixupRuby(int ruby)
     {
+        // CSS Transforms 1 section 2: a ruby container is not a transformable element.
+        ComputedValues own = Styled.Styles[new StyleId(_style[ruby])];
+        if (own.Display.Outside == OuterDisplay.Inline && !own.Transform.IsNone | !own.Translate.IsNone | !own.Rotate.IsNone | !own.Scale.IsNone)
+        {
+            own.Transform = own.Translate = own.Rotate = own.Scale = TransformSpec.None;
+            _style[ruby] = Styled.Styles.Derive(new StyleId(_style[ruby]), in own).Index;
+        }
+
         List<RubyEntry> entries = RubyEntries(ruby, 0);
         var plan = new List<object>();
         RubySegment? cur = null;
@@ -961,6 +983,11 @@ public sealed partial class BoxTree
         }
 
         cv.TextIndent = Length.Zero;
+        // CSS Transforms 1 section 2: ruby bases and annotations are not transformable elements.
+        cv.Transform = TransformSpec.None;
+        cv.Translate = TransformSpec.None;
+        cv.Rotate = TransformSpec.None;
+        cv.Scale = TransformSpec.None;
         _style[cell] = st.Styles.Derive(new StyleId(_style[cell]), in cv).Index;
         if (colSpan > 1)
         {

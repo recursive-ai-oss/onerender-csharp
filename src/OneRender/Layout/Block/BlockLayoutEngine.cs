@@ -200,6 +200,7 @@ public sealed partial class BlockLayoutEngine : ILayoutEngine, IExclusionSpace, 
         public double SavedPos;
         public double SavedFirmPos;
         public double SavedFirmNeg;
+        public bool SavedClearedRun;
         public double SavedNeg;
 
         // For a box with clearance whose top is still pending: the bottom edge of the floats it clears, in block-formatting-context coordinates.
@@ -537,6 +538,7 @@ public sealed partial class BlockLayoutEngine : ILayoutEngine, IExclusionSpace, 
         margins = default;
         _depth++;
         double savedPos = _pos, savedNeg = _neg, savedFirmPos = _firmPos, savedFirmNeg = _firmNeg;
+        bool savedClearedRun = _clearedRun;
         StrutClear();
         int baseSp = _sp;
         // A relatively positioned table row or row group is the containing block of the absolute boxes in its cells (CSS2 §10.1).
@@ -619,6 +621,7 @@ public sealed partial class BlockLayoutEngine : ILayoutEngine, IExclusionSpace, 
         _neg = savedNeg;
         _firmPos = savedFirmPos;
         _firmNeg = savedFirmNeg;
+        _clearedRun = savedClearedRun;
         _depth--;
         return result;
     }

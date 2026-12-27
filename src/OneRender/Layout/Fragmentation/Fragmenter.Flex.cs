@@ -103,8 +103,10 @@ internal sealed partial class Fragmenter
             return false;
         }
 
-        bool column = fv.FlexDirection is FlexDirectionKind.Column or FlexDirectionKind.ColumnReverse;
-        bool wrap = fv.FlexWrap != FlexWrapKind.NoWrap;
+        // A grid's first and last rows count as the first and last lines of a wrapping flex row do (CSS Grid 2 section 13).
+        bool grid = fb.Context == FormattingContext.Grid;
+        bool column = !grid && fv.FlexDirection is FlexDirectionKind.Column or FlexDirectionKind.ColumnReverse;
+        bool wrap = grid || fv.FlexWrap != FlexWrapKind.NoWrap;
         var pick = new List<int>();
         if (!column)
         {
@@ -446,7 +448,10 @@ internal sealed partial class Fragmenter
             return 0;
         }
 
-        if (fv.FlexWrap != FlexWrapKind.NoWrap && fv.FlexDirection is FlexDirectionKind.Column or FlexDirectionKind.ColumnReverse
+        // Grid 2 section 13: a grid breaks between its rows like the lines of a wrapping flex row, each item by its own content, and a
+        // row grows to hold what a break pushed down.
+        bool grid = fb.Context == FormattingContext.Grid;
+        if (!grid && fv.FlexWrap != FlexWrapKind.NoWrap && fv.FlexDirection is FlexDirectionKind.Column or FlexDirectionKind.ColumnReverse
             && fv.JustifyContent is AlignKind.Center or AlignKind.SpaceBetween or AlignKind.SpaceAround or AlignKind.SpaceEvenly)
         {
             // Free space shared out among the items depends on the container's size, which the cut changes per fragmentainer; the
@@ -491,7 +496,8 @@ internal sealed partial class Fragmenter
                 Right = r.Right + MarginPx(iv.MarginRight, cw),
                 MTop = BlockMargin(iv.MarginTop, cw),
                 MBottom = BlockMargin(iv.MarginBottom, cw),
-                AutoHeight = iv.Height.Kind == LengthKind.Auto,
+                // The rows of a grid with a set height share it out and do not grow with their content.
+                AutoHeight = iv.Height.Kind == LengthKind.Auto && (fb.Context != FormattingContext.Grid || fb.Values.Height.Kind == LengthKind.Auto),
             };
         }
 
@@ -500,7 +506,19 @@ internal sealed partial class Fragmenter
             return 0;
         }
 
-        bool column = fv.FlexDirection is FlexDirectionKind.Column or FlexDirectionKind.ColumnReverse;
+        bool column = !grid && fv.FlexDirection is FlexDirectionKind.Column or FlexDirectionKind.ColumnReverse;
+        bool wrap = grid || fv.FlexWrap != FlexWrapKind.NoWrap;
+        if (grid)
+        {
+            SortItems(n2, false);
+            // Rows are told apart by where their items lie, so a grid whose rows cannot be seen that way, or whose breaks are
+            // constrained across rows, keeps the plain cut.
+            if (painted || fv.IsGridLanes || RowsOverlap(n2) || AvoidBetween(0, n2, n2) || HasPositionedChild(tree, fFrag))
+            {
+                return 0;
+            }
+        }
+
         if (painted)
         {
             // The gap decorations were resolved against the unsplit container; they follow the items to where the unfolding puts them.
@@ -511,7 +529,7 @@ internal sealed partial class Fragmenter
             else
             {
                 SortItems(n2, false);
-                if (!ScanRowLines(n2, fv.FlexWrap != FlexWrapKind.NoWrap) || !RowRulesRemappable(tree, fFrag))
+                if (!ScanRowLines(n2, wrap) || !RowRulesRemappable(tree, fFrag))
                 {
                     return 0;
                 }
@@ -525,12 +543,16 @@ internal sealed partial class Fragmenter
         int savedMax = _maxCols;
         _maxCols = _uColsLeft;
         _monoH = h;
-        bool wrap = fv.FlexWrap != FlexWrapKind.NoWrap;
         double fs = f.Top;
         int outcome;
         double grow;
         try
         {
+            if (grid && !AnyItemGrows(n2, fs))
+            {
+                return 0;
+            }
+
             outcome = column ? UnfoldColumn(tree, fFrag, n2, wrap, fs, in fr, in fbd, in fpd, fv.Height.Kind == LengthKind.Auto, out grow)
                 : UnfoldRow(tree, fFrag, n2, wrap, fs, fv.Height.Kind == LengthKind.Auto, out grow);
         }
@@ -919,6 +941,63 @@ internal sealed partial class Fragmenter
         }
 
         return i1;
+    }
+
+    // Whether an item spans grid rows: two items that do not overlap each other then fall in one group of overlapping extents.
+    private bool RowsOverlap(int n)
+    {
+        for (int i0 = 0; i0 < n;)
+        {
+            int i1 = GroupLine(i0, n, true, out _, out _);
+            double lowestTop = double.NegativeInfinity, highestBottom = double.PositiveInfinity;
+            for (int k = i0; k < i1; k++)
+            {
+                lowestTop = Math.Max(lowestTop, _ui[k].Top - _ui[k].MTop);
+                highestBottom = Math.Min(highestBottom, _ui[k].Bottom + _ui[k].MBottom);
+            }
+
+            if (lowestTop > highestBottom + Eps)
+            {
+                return true;
+            }
+
+            i0 = i1;
+        }
+
+        return false;
+    }
+
+    private bool HasPositionedChild(FragmentTree tree, int frag)
+    {
+        for (int g = tree.FirstChildOf(frag); g >= 0; g = tree.NextSiblingOf(g))
+        {
+            if ((FragmentKind)tree.KindOf(g) == FragmentKind.Box && IsAbsolute(_boxes.Make(tree.BoxOf(g))))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    // Whether some item has content a break pushes down (and none has content too tall to move), so that its row has to grow.
+    private bool AnyItemGrows(int n, double fs)
+    {
+        bool grows = false;
+        for (int k = 0; k < n; k++)
+        {
+            ItemCuts(ref _ui[k], fs + _ui[k].Top);
+            if (_ui[k].Over)
+            {
+                grows = false;
+                break;
+            }
+
+            grows |= _ui[k].CutCount > 0;
+        }
+
+        _ucN = 0;
+        return grows;
     }
 
     private bool AvoidBetween(int lo, int mid, int hi)

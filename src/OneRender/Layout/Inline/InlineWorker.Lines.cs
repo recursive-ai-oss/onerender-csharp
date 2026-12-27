@@ -220,17 +220,19 @@ internal sealed partial class InlineWorker
         }
 
         double indentBase = Edge(container.Values.TextIndent, 0);
+        bool laterBlock = ContinuesABlock();
         for (int pass = 1; pass <= 2; pass++)
         {
             _measureWhich = pass;
             _measureMin = pass == 1;
-            double avail = pass == 1 ? 0 : double.PositiveInfinity;
+            // The min-content width takes every break there is, also where a negative indent leaves room before the line is full.
+            double avail = pass != 1 ? double.PositiveInfinity : indentBase < 0 ? -1e9 : 0;
             double widest = 0;
             int e = 0, c = 0;
             bool first = true;
             while (e < _elN)
             {
-                ScanLine(e, c, avail, IndentFor(in container.Values, first, first || _lastForced, indentBase));
+                ScanLine(e, c, avail, IndentFor(in container.Values, first && !laterBlock, first || _lastForced, indentBase));
                 widest = Math.Max(widest, _lineW);
                 _lastForced = _endForced;
                 first = false;
@@ -328,6 +330,7 @@ internal sealed partial class InlineWorker
     {
         widest = 0;
         _ellNarrow = true;
+        bool laterBlock = ContinuesABlock();
         bool savedForced = _lastForced;
         int e = startE, c = startC, count = 0;
         bool first = startE == 0 && startC == 0;
@@ -336,7 +339,7 @@ internal sealed partial class InlineWorker
         while (e < _elN && count < cap && (e < stopE || (e == stopE && c < stopC)))
         {
             _ct.ThrowIfCancellationRequested();
-            ScanLine(e, c, width, IndentFor(in cv, first, first || _lastForced, indentBase));
+            ScanLine(e, c, width, IndentFor(in cv, first && !laterBlock, first || _lastForced, indentBase));
             widest = Math.Max(widest, _lineW);
             _lastForced = _endForced;
             first = false;
@@ -360,6 +363,27 @@ internal sealed partial class InlineWorker
         _clE = e;
         _clC = c;
         return count;
+    }
+
+    // CSS Text 3 section 8.1 indents the first formatted line of a block, and the lines an anonymous block box holds after a block
+    // sibling are not it (CSS2 section 9.2.1.1: around the parts of an inline box a block splits, or text between blocks).
+    private bool ContinuesABlock()
+    {
+        if (!_container.IsAnonymous || _container.Parent.IsNull || _container.Parent.Context is not (FormattingContext.Block or FormattingContext.FlowRoot))
+        {
+            return false;
+        }
+
+        int looked = 0;
+        for (Box b = _container.PreviousSibling; !b.IsNull && looked++ < 64; b = b.PreviousSibling)
+        {
+            if ((b.Flags & BoxTraits.OutOfFlow) == 0 && b.Values.Floating == FloatKind.None)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     // CSS Text 3 §7.2: text-indent indents the first formatted line, and with each-line the lines after a forced break; hanging
@@ -392,6 +416,7 @@ internal sealed partial class InlineWorker
         int lines = 0;
         int e = 0, c = 0;
         bool first = !_winOn || _winFirst;
+        bool laterBlock = ContinuesABlock();
         bool afterForced = true;
         _bm.Grow(_boxes.Count + 1);
         double strut = StrutHeight();
@@ -429,7 +454,7 @@ internal sealed partial class InlineWorker
             bool limitLine = request.HasLineLimit && double.IsNaN(clampY) && lines + 1 >= request.LineLimit;
             _lastBeforeClamp = limitLine;
             bool ellipsize = false;
-            double indent = IndentFor(in cv, first, afterForced, indentBase);
+            double indent = IndentFor(in cv, first && !laterBlock, afterForced, indentBase);
             double top = y;
             double xOff = 0, avail = _availW;
             int ee = e, ec = c;
@@ -551,6 +576,11 @@ internal sealed partial class InlineWorker
                 }
 
                 hasContent = BuildPieces(e, c, ee, ec, _endHyphen, indent);
+                if (_hasTrim)
+                {
+                    TrimLineEnd(indent, avail);
+                }
+
                 if (hasContent)
                 {
                     // The line is as tall as its content needs; floats that start lower than the strut but inside that height narrow it too.
@@ -1451,7 +1481,7 @@ internal sealed partial class InlineWorker
                 byte removable = _ellW > 0 && V(_el[p.Elem].Box).TextWrapMode == TextWrapModeKind.Wrap ? (byte)(CfCollapsible | CfWbr | CfPreserved) : (byte)(CfCollapsible | CfWbr);
                 // CSS Text 3 section 4.1.3 phase II: a trailing U+1680 OGHAM SPACE MARK is removed along with the collapsible spaces.
                 bool collapsing = V(_el[p.Elem].Box).WhiteSpaceCollapse == WhiteSpaceCollapseKind.Collapse;
-                while (p.Cb > p.Ca && (((ClusterFlags(p.Elem, p.Cb - 1) & removable) != 0 && (ClusterFlags(p.Elem, p.Cb - 1) & CfBreakSpace) == 0) || (collapsing && ClusterChar(p.Elem, p.Cb - 1) == '\u1680')))
+                while (p.Cb > p.Ca && (((ClusterFlags(p.Elem, p.Cb - 1) & removable) != 0 && (ClusterFlags(p.Elem, p.Cb - 1) & CfBreakSpace) == 0) || (collapsing && ClusterChar(p.Elem, p.Cb - 1) == '\u1680' && (_container.Flags & BoxTraits.RubyPart) == 0)))
                 {
                     wordBreak |= (ClusterFlags(p.Elem, p.Cb - 1) & CfWbr) != 0;
                     p.Cb--;
@@ -1525,7 +1555,7 @@ internal sealed partial class InlineWorker
             }
 
             PK kind = _pc[m].Kind;
-            if (kind is PK.Text or PK.Atomic or PK.Tab or PK.Br or PK.Hyphen or PK.Leader or PK.Ellipsis || (kind is PK.Open or PK.Close && _pc[m].W > 0))
+            if (kind is PK.Text or PK.Atomic or PK.Tab or PK.Br or PK.Hyphen or PK.Leader or PK.Ellipsis || (kind is PK.Open or PK.Close && (_pc[m].W > 0 || HasEdgeSet(_el[_pc[m].Elem]))))
             {
                 content = true;
             }
@@ -1535,5 +1565,21 @@ internal sealed partial class InlineWorker
 
         _pn = m;
         return content;
+    }
+
+    // CSS Inline 3 section 2.2: a margin, border or padding that is not zero keeps a line from being a phantom even where they add up to
+    // nothing (a border drawn back over itself by a negative margin). Only the edge this piece of the box carries counts.
+    private bool HasEdgeSet(in Elem el)
+    {
+        if ((el.Flags & EF.NoEdge) != 0)
+        {
+            return false;
+        }
+
+        ref readonly ComputedValues v = ref V(el.Box);
+        bool left = (el.Kind == EK.Open) == (v.Direction == DirectionKind.Ltr);
+        Length margin = left ? v.MarginLeft : v.MarginRight, padding = left ? v.PaddingLeft : v.PaddingRight;
+        return !(margin.Kind == LengthKind.Px && margin.Value == 0) || !(padding.Kind == LengthKind.Px && padding.Value == 0)
+            || (left ? v.BorderLeftWidth : v.BorderRightWidth) != 0;
     }
 }

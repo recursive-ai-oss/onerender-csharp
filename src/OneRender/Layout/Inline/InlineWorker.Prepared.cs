@@ -70,6 +70,7 @@ internal sealed partial class InlineWorker
         _own.Src = _src;
         _own.Cf = _cf;
         _own.Asp = _asp;
+        _own.Tr = _tr;
         _own.Lv = _lv;
         _own.Opp = _opp;
         _own.Soft = _soft;
@@ -84,6 +85,9 @@ internal sealed partial class InlineWorker
         _src = p.Src;
         _cf = p.Cf;
         _asp = p.Asp;
+        _tr = p.Tr;
+        _hasTrim = p.Tr.Length != 0;
+        _trimStartAt = -1;
         _lv = p.Lv;
         _opp = p.Opp;
         _soft = p.Soft;
@@ -116,6 +120,7 @@ internal sealed partial class InlineWorker
         _src = own.Src;
         _cf = own.Cf;
         _asp = own.Asp;
+        _tr = own.Tr;
         _lv = own.Lv;
         _opp = own.Opp;
         _soft = own.Soft;
@@ -146,6 +151,7 @@ internal sealed partial class InlineWorker
             Src = _src.AsSpan(0, _n).ToArray(),
             Cf = _cf.AsSpan(0, _n).ToArray(),
             Asp = _asp.AsSpan(0, _n).ToArray(),
+            Tr = _hasTrim ? _tr.AsSpan(0, _n).ToArray() : [],
             Lv = _lv.AsSpan(0, _n).ToArray(),
             Opp = _opp.AsSpan(0, _n + 1).ToArray(),
             Soft = _soft.AsSpan(0, _n + 1).ToArray(),
@@ -183,7 +189,7 @@ internal sealed partial class InlineWorker
         public char[] T = [];
         public int[] Src = [], Boxes = [], Depths = [];
         public float[] Asp = [];
-        public byte[] Cf = [], Lv = [], Opp = [], Soft = [], Gs = [];
+        public byte[] Tr = [], Cf = [], Lv = [], Opp = [], Soft = [], Gs = [];
         public bool[] ParaRtl = [];
         public Elem[] El = [];
         public ShapedText?[] Shaped = [];
