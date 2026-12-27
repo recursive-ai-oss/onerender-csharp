@@ -717,6 +717,39 @@ public sealed partial class StyledTree : IStyleHolder
         }
 
         RemapSvgMotion();
+        if (_partOwner.Count > 0 || _partHosts.Count > 0 || _columnHosts.Count > 0)
+        {
+            RemapScrollPartSources(oldToNew);
+        }
+    }
+
+    // The scroll parts name their elements by source index, so those move with the nodes too; an element that is gone becomes -1.
+    private void RemapScrollPartSources(ReadOnlySpan<int> oldToNew)
+    {
+        foreach ((int node, int old) in new List<KeyValuePair<int, int>>(_partOwner))
+        {
+            _partOwner[node] = (uint)old < (uint)oldToNew.Length ? oldToNew[old] : -1;
+        }
+
+        int[] hosts = [.. _partHosts];
+        _partHosts.Clear();
+        foreach (int old in hosts)
+        {
+            if ((uint)old < (uint)oldToNew.Length && oldToNew[old] >= 0)
+            {
+                _partHosts.Add(oldToNew[old]);
+            }
+        }
+
+        KeyValuePair<int, int>[] columns = [.. _columnHosts];
+        _columnHosts.Clear();
+        foreach ((int old, int made) in columns)
+        {
+            if ((uint)old < (uint)oldToNew.Length && oldToNew[old] >= 0)
+            {
+                _columnHosts[oldToNew[old]] = made;
+            }
+        }
     }
 
     // The text node of the document that a text node of this tree stands for is another one now, with the same place in the tree.

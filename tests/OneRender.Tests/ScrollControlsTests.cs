@@ -409,18 +409,46 @@ public class ScrollControlsTests
     [InlineData("#s::scroll-button(right){content:'x';position:absolute;top:0;left:0;width:100px;height:100px}")]
     public void AButtonWhoseClickRemovesItsScrollerGoesWithIt(string rule)
     {
-        var document = RecursiveAI.OneHtml.Mutation.MutableDocument.Parse("<!DOCTYPE html><style>#s{width:300px;height:300px;overflow:auto}#f{height:2000px;width:900px}" + rule + "</style><div id=s><div id=f></div></div>");
+        var document = RecursiveAI.OneHtml.Mutation.MutableDocument.Parse("<!DOCTYPE html><style>#s{width:300px;height:300px;overflow:auto}#f{height:2000px;width:900px}#s.hide::scroll-button(left),#s.hide::scroll-button(right){display:none}" + rule + "</style><div id=s><div id=f></div></div>");
         InteractivePage p = InteractivePage.Create(document, new HtmlPageOptions(FontProviders.CreateDefault()) { ViewportWidth = 800, ViewportHeight = 600 });
         MutableNode s = document.Root.QuerySelector("#s");
-        p.Events.AddEventListener(EventTarget.Of(Ix.Id(p, "s")), "click", _ => s.Remove());
+        void Click()
+        {
+            p.HandlePointer(Ix.Move(15, 15));
+            p.HandlePointer(Ix.Down(15, 15));
+            p.HandlePointer(Ix.Up(15, 15));
+        }
 
-        p.HandlePointer(Ix.Move(15, 15));
-        p.HandlePointer(Ix.Down(15, 15));
-        p.HandlePointer(Ix.Up(15, 15));
+        Click();
+        s.SetAttribute("class", "hide");
+        p.Flush();
+        Click();
+        s.SetAttribute("class", "");
+        p.Flush();
+        p.Events.AddEventListener(EventTarget.Of(Ix.Id(p, "s")), "click", _ => { s.Remove(); p.Flush(); });
+        Click();
         p.Flush();
         p.UpdateScrollControls();
 
         Assert.Empty(p.Page.Styled.ScrollParts);
+    }
+
+    // The parts name their element by its place in the document, which an edit before it moves.
+    [Fact]
+    public void AScrollerWithButtonsStillWorksAfterAnEarlierElementGoes()
+    {
+        var document = RecursiveAI.OneHtml.Mutation.MutableDocument.Parse("<!DOCTYPE html><style>#s{width:100px;height:100px;overflow:auto}#f{height:900px}#s::scroll-button(down){content:'x'}</style>" +
+            "<div id=gone><p>a</p><p>b</p></div><div id=s><div id=f></div></div><p>after</p>");
+        InteractivePage p = InteractivePage.Create(document, new HtmlPageOptions(FontProviders.CreateDefault()) { ViewportWidth = 300, ViewportHeight = 300 });
+        p.UpdateScrollControls();
+
+        document.Root.QuerySelector("#gone").Remove();
+        p.Flush();
+        p.ScrollElementTo(Ix.Id(p, "s"), 0, 800);
+        p.UpdateScrollControls();
+
+        Assert.Equal(1, p.ScrollControlState.DisabledButtons);
+        Assert.Single(p.GetScrollControls(Ix.Id(p, "s")));
     }
 
     // Indicative only: the time of 40 scrolls that each flip :disabled or :target-current, restyled in place and built again. Written to the dump folder when set.
