@@ -851,7 +851,7 @@ internal sealed partial class Fragmenter
                 // CSS Break 3 section 5.1: rows of a nested container's columns that its positioned content adds past its end continue in
                 // the outer columns that follow.
                 k = later;
-                parentPiece = AncestorPiece(pi, k, out double fromAncestor);
+                parentPiece = AncestorPiece(pi, k, out double fromAncestor, out _);
                 nestedXShift = fromAncestor - p.XShift;
                 colY = cTop - YsV(k, in p) + TV(k, in p);
             }
@@ -909,6 +909,18 @@ internal sealed partial class Fragmenter
             }
 
             var nr = new Rect(newX, newY, r.Width, r.Height);
+            if (_rNest && pi == 0 && IsAbsolute(box) && !SplitsHere(c, pi))
+            {
+                // A nested container that is itself the containing block: its columns do not cut the box, the outer columns do
+                // (CSS Multicol 1 section 2 and Break 3 section 5.1), so it stays a child of the container, where the outer cut finds it.
+                Rect piece = _t.BorderBoxOf(parentPiece);
+                var onRoot = new Rect(piece.X + nr.X, piece.Y + nr.Y, nr.Width, nr.Height);
+                _t.SetBorderBox(new Fragment(_t, c), onRoot);
+                _t.AppendChild(_t.ParentOf(parentPiece), c);
+                SetIndexSubtree(c, _rColBase + k);
+                return;
+            }
+
             _t.SetBorderBox(new Fragment(_t, c), nr);
             _t.AppendChild(parentPiece, c);
             bool nestedColumn = (FragmentKind)_t.KindOf(c) == FragmentKind.Column;
@@ -1523,7 +1535,7 @@ internal sealed partial class Fragmenter
             double atX = x;
             if (seen != int.MaxValue)
             {
-                parentPiece = AncestorPiece(pi, k, out double xOff);
+                parentPiece = AncestorPiece(pi, k, out double xOff, out _);
                 atX = r.X + xOff;
             }
 
@@ -1558,7 +1570,7 @@ internal sealed partial class Fragmenter
         && b.Values.Position is PositionKind.Absolute or PositionKind.Fixed;
 
     // The piece of the open frames that holds fragmentainer k, nearest frame first, and the x offset from that piece's frame to frame pi.
-    private int AncestorPiece(int pi, int k, out double xOff)
+    private int AncestorPiece(int pi, int k, out double xOff, out double yOff)
     {
         int fi = pi;
         while (fi > 0 && (k < _af[fi].KStart || k > _af[fi].KEnd))
@@ -1570,6 +1582,18 @@ internal sealed partial class Fragmenter
         for (int i = fi + 1; i <= pi; i++)
         {
             xOff += _af[i].BoxX;
+        }
+
+        // A relatively positioned ancestor with no piece here would have moved the box with it (CSS Position 3 section 3.1).
+        yOff = 0;
+        for (int i = fi + 1; i <= pi; i++)
+        {
+            int src = _af[i].Src;
+            if (src >= 0 && src < _relAt.Length && _relAt[src] > 0)
+            {
+                xOff += _rel[_relAt[src] - 1].Dx;
+                yOff += _rel[_relAt[src] - 1].Dy;
+            }
         }
 
         return _pieces[_af[fi].PiecesBase + (k - _af[fi].KStart)];
@@ -1603,14 +1627,14 @@ internal sealed partial class Fragmenter
         for (int j = 0; j < count; j++)
         {
             int k = kS + j;
-            int parentPiece = AncestorPiece(pi, k, out double xOff);
+            int parentPiece = AncestorPiece(pi, k, out double xOff, out double yOff);
             double topCol = j == 0 ? cTop - YsV(k, in pv) + TV(k, in pv) : TV(k, in pv);
             double botCol = k == kE ? cBot - YsV(k, in pv) + TV(k, in pv) : YeV(k, in pv) - YsV(k, in pv) + TV(k, in pv);
             double h = k > kE ? 0 : Math.Max(0, botCol - topCol);
             bool first = j == 0, lastPiece = k == kE || (kE == kOv && j == count - 1);
             var b2 = new Insets(first || clone ? border.Top : 0, border.Right, lastPiece || clone ? border.Bottom : 0, border.Left);
             var p2 = new Insets(first || clone ? pad.Top : 0, pad.Right, lastPiece || clone ? pad.Bottom : 0, pad.Left);
-            var rect = new Rect(r.X + xOff, topCol - _pcTop[parentPiece], r.Width, h);
+            var rect = new Rect(r.X + xOff, topCol + yOff - _pcTop[parentPiece], r.Width, h);
             int piece;
             if (first)
             {

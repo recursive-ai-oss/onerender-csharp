@@ -32,6 +32,12 @@ public sealed class MulticolAlignmentAndPositionedTests
     [InlineData("<div style='position:relative;columns:2;column-gap:0;width:100px;height:100px;background:red'><div style='display:grid;grid-template-rows:200px'><div style='height:100px;background:lime;align-self:end'></div></div><div style='position:absolute;top:0;left:0;width:50px;height:100px;background:lime'></div></div>")]
     // Balancing holds a positioned box that reaches past a flow with no height of its own (CSS Multicol 1 section 7.1).
     [InlineData("<div style='columns:4;column-gap:0;width:100px;background:red'><div style='position:relative'><div style='position:absolute;width:25px;height:400px;background:lime'></div></div></div>")]
+    // A positioned inline box is the containing block of a box that the columns cut.
+    [InlineData("<div style='columns:2;column-gap:0;width:100px;background:red'><div><span style='position:relative'><div style='position:absolute;width:50px;height:200px;background:lime'></div></span></div></div>")]
+    // A nested container is the containing block: the outer columns cut the box, its own columns do not.
+    [InlineData(Outer + "<div style='columns:2;column-gap:0;position:relative'><div style='position:absolute;width:50px;height:200px;background:lime'></div></div></div>")]
+    // The offset of a relative inline box split by a block moves that block without moving the breaks in it.
+    [InlineData(Outer + "<span style='position:relative;top:50px'><div style='margin-top:-50px;height:200px;background:lime'></div></span></div>")]
     public void TheColumnsHoldTheWholeBox(string body)
     {
         Assert.Equal(Lime, PixelAt(body, 25, 50));
@@ -43,5 +49,14 @@ public sealed class MulticolAlignmentAndPositionedTests
     {
         const string body = "<div style='columns:2;column-gap:0;column-fill:auto;width:100px;max-height:150px;background:red'><div style='height:60px;background:lime'></div></div>";
         Assert.Equal(White, PixelAt(body, 75, 100));
+    }
+
+    // HTML section 15.3.13: the rendered legend is not column content, so the first column starts with what follows it.
+    [Fact]
+    public void AFieldsetsLegendStaysAboveItsColumns()
+    {
+        const string body = "<fieldset style='columns:2;column-gap:0;width:100px;margin:0;border:0;padding:0'><legend style='padding:0;width:50px;height:20px'></legend><div style='height:40px;background:lime'></div></fieldset>";
+        Assert.Equal(Lime, PixelAt(body, 25, 30));
+        Assert.Equal(Lime, PixelAt(body, 75, 30));
     }
 }
