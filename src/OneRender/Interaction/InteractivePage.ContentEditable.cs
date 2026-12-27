@@ -504,7 +504,7 @@ public sealed partial class InteractivePage
             }
 
             DomPoint to = word ? d.StepWord(s, forward) : d.Step(s, forward);
-            return forward ? d.DeleteRange(s, to) : d.DeleteRange(to, s);
+            return d.DropCollapsedLead(forward ? d.DeleteRange(s, to) : d.DeleteRange(to, s));
         }, ct);
     }
 
@@ -1638,6 +1638,13 @@ public sealed partial class InteractivePage
 
         var dom = NewHostDom(host, _snap!.ToMutable(host));
         DomPoint p = dom.Start();
+        // The start of a host that opens with a line's block is inside that block, also where the line is empty.
+        for (int guard = 0; p.Offset == 0 && p.Node.Kind == NodeKind.Element && p.Node.FirstChild is { IsNull: false, Kind: NodeKind.Element } block
+            && block.LocalName is "div" or "p" && block.GetAttribute("contenteditable") is null && guard++ < 1000;)
+        {
+            p = new DomPoint(block, 0);
+        }
+
         Node pn = SnapNode(p.Node);
         if (!pn.IsNull)
         {
