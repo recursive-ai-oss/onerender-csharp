@@ -1983,6 +1983,11 @@ public sealed partial class Painter
             return;
         }
 
+        if (v.ContentImage.Kind == ImageSourceKind.Paint && !cr.IsEmpty && TryPaintImage(f, v.ContentImage, cr.Width, cr.Height, in v, out ImageInfo drawn))
+        {
+            _list.DrawImage(Id2(f, 12, 0), drawn.Handle, default, cr, SamplingOf(in v));
+        }
+
         if (v.ContentImage.Kind == ImageSourceKind.CrossFade && !cr.IsEmpty)
         {
             // CSS Images 4 section 2.6.2: each argument is rescaled to the size of the box the image fills.

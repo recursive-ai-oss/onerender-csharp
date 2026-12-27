@@ -160,6 +160,7 @@ internal static partial class ComputedValueText
         ImageSourceKind.Gradient => GradientText(i.Gradient!),
         ImageSourceKind.Filter => "filter(" + ImageText(i.FilterInner!) + ", " + CssText.UnscaleText(i.FilterOps!.Text) + ")",
         ImageSourceKind.CrossFade => CrossFadeText(i.FadeItems!),
+        ImageSourceKind.Paint => i.Painted!.Arguments.Length == 0 ? "paint(" + RecursiveAI.OneHtml.Css.CssSerializer.SerializeIdentifier(i.Painted.Name) + ")" : "paint(" + RecursiveAI.OneHtml.Css.CssSerializer.SerializeIdentifier(i.Painted.Name) + ", " + string.Join(", ", i.Painted.Arguments) + ")",
         _ => "none",
     };
 

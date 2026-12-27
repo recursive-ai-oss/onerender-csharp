@@ -39,6 +39,12 @@ public sealed partial class Painter
             return false;
         }
 
+        bool isPaint = image.Kind == ImageSourceKind.Paint;
+        if (isPaint && !TryPaintImage(f, image, aw, ah, in v, out info))
+        {
+            return false;
+        }
+
         // The image's own size: a gradient has none and takes the border image area (Images 3 §5.3).
         double iw = isUrl && info.Width > 0 ? info.Width : aw, ih = isUrl && info.Height > 0 ? info.Height : ah;
 
@@ -50,6 +56,12 @@ public sealed partial class Painter
             double fit = Math.Min(aw / ratio, ah);
             (iw, ih) = (fit * ratio, fit);
             _sliceUnit = new Vector2((float)(info.Width / iw), (float)(info.Height / ih));
+        }
+
+        if (isPaint)
+        {
+            // Slices are measured on the concrete object size; the bitmap may have another resolution.
+            _sliceUnit = new Vector2((float)(info.Width / aw), (float)(info.Height / ah));
         }
 
         // §6.1 border-image-slice
@@ -129,7 +141,7 @@ public sealed partial class Painter
     private void PieceTile(int f, int idx, ImageSpec image, ImageInfo info, double iw, double ih, PaintColor cur, ImageSampling sampling, double sx, double sy, double sw, double sh, double dx, double dy, double dw, double dh)
     {
         var dest = new RectF(C(dx), C(dy), C(dw), C(dh));
-        if (image.Kind == ImageSourceKind.Url)
+        if (image.Kind is ImageSourceKind.Url or ImageSourceKind.Paint)
         {
             _list.DrawImage(Id2(f, 12, idx), info.Handle, new RectF(C(sx * _sliceUnit.X), C(sy * _sliceUnit.Y), C(sw * _sliceUnit.X), C(sh * _sliceUnit.Y)), dest, sampling);
             return;
@@ -179,7 +191,7 @@ public sealed partial class Painter
 
         // A gradient piece has a transform, a clip and a gradient of its own, and hundreds of them along one edge are far more expensive to
         // write than as many tiles, so those count as thirty-two fills each.
-        long cost = (long)Math.Max(0, count) * (image.Kind != ImageSourceKind.Url && count > 128 ? 32 : 1);
+        long cost = (long)Math.Max(0, count) * (image.Kind == ImageSourceKind.Gradient && count > 128 ? 32 : 1);
         if (count > 1 && _tileFills + cost > DisplayListLimits.MaxTileFills)
         {
             Diagnostics.Add(DiagnosticKind.LimitExceeded, "too many border-image tiles; an edge is stretched");
@@ -268,7 +280,7 @@ public sealed partial class Painter
             return;
         }
 
-        long cost = (long)nx * ny * (image.Kind != ImageSourceKind.Url && (long)nx * ny > 128 ? 32 : 1);
+        long cost = (long)nx * ny * (image.Kind == ImageSourceKind.Gradient && (long)nx * ny > 128 ? 32 : 1);
         if ((long)nx * ny > 1 && _tileFills + cost > DisplayListLimits.MaxTileFills)
         {
             Diagnostics.Add(DiagnosticKind.LimitExceeded, "too many border-image tiles; the middle is stretched");

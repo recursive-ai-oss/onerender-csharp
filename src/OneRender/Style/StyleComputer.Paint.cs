@@ -565,6 +565,11 @@ internal sealed partial class StyleComputer
             return TryCrossFade(p, out image);
         }
 
+        if (p.IsFunctionNamed("paint"))
+        {
+            return TryPaintFunction(p, out image);
+        }
+
         if (p.IsFunctionNamed("filter"))
         {
             // Filter Effects 1 §6: filter(<image>, <filter-value-list>).
@@ -636,6 +641,82 @@ internal sealed partial class StyleComputer
 
     // CSS Images 4 §2.6: cross-fade( [ <image> | <color> ] && <percentage [0,100]>? , ... ). Omitted percentages share what the written ones
     // leave of 100% (floored at 0%) at computed-value time, and a directly nested cross-fade() is flattened by distributing its percentage (§2.6.3).
+    private const int MaxPaintArguments = 64;
+    private const int MaxPaintArgumentLength = 4096;
+
+    // CSS Painting API 1 section 3: paint( <ident>, <declaration-value>? ).
+    private static bool TryPaintFunction(ComponentValue fn, out ImageSpec image)
+    {
+        image = ImageSpec.None;
+        string? name = null;
+        var arguments = new List<string>();
+        var argument = new System.Text.StringBuilder();
+        bool comma = false;
+        foreach (ComponentValue c in fn.Children)
+        {
+            bool separator = c.Kind == ComponentValueKind.Token && c.Token.Kind == CssTokenKind.Comma;
+            if (name is null)
+            {
+                if (c.IsWhitespace)
+                {
+                    continue;
+                }
+
+                if (c.Kind != ComponentValueKind.Token || c.Token.Kind != CssTokenKind.Ident)
+                {
+                    return false;
+                }
+
+                name = c.Token.Value;
+            }
+            else if (!comma)
+            {
+                if (c.IsWhitespace)
+                {
+                    continue;
+                }
+
+                if (!separator)
+                {
+                    return false;
+                }
+
+                comma = true;
+            }
+            else if (separator)
+            {
+                if (!Add())
+                {
+                    return false;
+                }
+            }
+            else
+            {
+                argument.Append(c.Raw);
+                if (argument.Length > MaxPaintArgumentLength)
+                {
+                    return false;
+                }
+            }
+        }
+
+        if (name is null || (comma && !Add()))
+        {
+            return false;
+        }
+
+        image = ImageSpec.FromPaint(new PaintFunction(name, [.. arguments]));
+        return true;
+
+        bool Add()
+        {
+            string text = argument.ToString().Trim();
+            argument.Clear();
+            arguments.Add(text);
+            return text.Length > 0 && arguments.Count <= MaxPaintArguments;
+        }
+    }
+
     private bool TryCrossFade(ComponentValue fn, out ImageSpec image)
     {
         image = ImageSpec.None;
