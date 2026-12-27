@@ -515,7 +515,7 @@ internal static partial class PropertyAnimator
             case Kind.ClipPath:
                 return ClipPathsInterpolable(a.ClipPath, b.ClipPath);
             case Kind.Transform:
-                return true;
+                return TransformsInterpolable(TransformOf(in a, id), TransformOf(in b, id), default);
             case Kind.Offset:
                 return OffsetInterpolable(id, in a, in b);
             case Kind.Visibility:
