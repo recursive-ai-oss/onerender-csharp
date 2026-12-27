@@ -28,6 +28,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - Scroll markers in `tabs` mode keep the focus when clicked, move with the arrow keys, are one tab stop and keep the focus on the current marker; a click in `links` mode leaves nothing focused; a press on a marker clears the selection; a marker follows its element's `scroll-snap-align`.
 - The current scroll marker is chosen from the positions that would bring each target into view (CSS Overflow 5 section 3.1.8), so targets far apart and two-dimensional scrollers work, and `scrollIntoView` and fragment scrolls make their element the current one. A link that leaves its `scroll-target-group` stops matching `:target-current`, also after edits.
 - Scroll buttons are laid out, padded and painted as `button` elements are.
+- A scroll button is disabled at the first and last snap positions of a mandatory snap container.
+- Removing or moving an element with scroll buttons or markers from a live document no longer throws; its buttons and markers go with it.
 - A link in a `scroll-target-group` matches `:target-current` in `Element.matches` on the live document too.
 - `interactivity: inert` is honoured: inert boxes take no pointer events, focus or selection, and a scroll marker is as inert as its group. A `::scroll-marker` with `display: contents` makes no box of its own.
 - The pictures of inline SVG `image` and `feImage` elements are drawn when the rasterizer's image resolver is not an `ImageStore`, such as a host's wrapper of one.

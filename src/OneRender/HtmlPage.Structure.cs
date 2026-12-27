@@ -266,6 +266,9 @@ public sealed partial class HtmlPage
             }
         }
 
+        // A scroll button stands beside its element and a marker in another element's group, so neither leaves or moves with it.
+        bool partOwnersMove = st.ScrollParts.Count > 0 && changes.Removed.Count + changes.Moved.Count > 0 && MovesScrollPartOwners(st, changes, from);
+
         int[] movedStyled = changes.Moved.Count == 0 ? [] : new int[changes.Moved.Count];
         for (int i = 0; i < movedStyled.Length; i++)
         {
@@ -289,6 +292,11 @@ public sealed partial class HtmlPage
         st.RemapSource(doc, oldToNew, doc.NodeCount);
         Document = doc;
         Motion?.RemapKeys(oldToNew);
+        if (partOwnersMove)
+        {
+            return Fail("scroll controls");
+        }
+
         foreach ((int styled, _, MutableNode put) in replacedText ?? [])
         {
             st.RebindText(styled, to.ToNode(put).Index);
@@ -1259,6 +1267,34 @@ public sealed partial class HtmlPage
         }
 
         return _scrollPartRules;
+    }
+
+    // Whether an element that has scroll parts, or one around it, is removed or moved. The parts and the changes are in the old numbering.
+    private static bool MovesScrollPartOwners(StyledTree st, DocumentChanges changes, WorkingSnapshot from)
+    {
+        var gone = new HashSet<MutableNode>();
+        foreach (RemovedNode r in changes.Removed)
+        {
+            gone.Add(r.Node);
+        }
+
+        foreach (var m in changes.Moved)
+        {
+            gone.Add(m.Node);
+        }
+
+        foreach (int owner in st.ScrollParts.Values)
+        {
+            for (Node at = from.Document.GetNode(owner); !at.IsNull && at.IsElement; at = at.FlatParent)
+            {
+                if (gone.Contains(from.ToMutable(at)))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
 
     // Whether a restyled element's scroll parts may come or go: it starts or stops being a scroll container with a marker group, or its own

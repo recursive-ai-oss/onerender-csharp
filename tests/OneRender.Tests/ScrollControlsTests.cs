@@ -6,6 +6,7 @@ using OneRender.Interaction;
 using OneRender.Painting;
 using OneRender.TestSupport;
 using RecursiveAI.OneHtml;
+using RecursiveAI.OneHtml.Mutation;
 using Xunit;
 
 namespace OneRender.Tests;
@@ -385,6 +386,88 @@ public class ScrollControlsTests
         p.Flush();
         p.UpdateScrollControls();
         Assert.True(Matches("l2"));
+    }
+
+    // Mandatory snapping: the box rests at its first and last snap positions, short of the ends of its scrollable overflow.
+    [Theory]
+    [InlineData(0, 1)]
+    [InlineData(1000, 1)]
+    public void AButtonTowardsNoFurtherSnapPositionIsDisabled(int left, int disabled)
+    {
+        const string html = "<!DOCTYPE html><style>*{margin:0;padding:0}#s{width:50px;height:50px;overflow:hidden;white-space:nowrap;scroll-snap-type:x mandatory;padding:0 20px}" +
+            "#s div{display:inline-block;width:45px;height:45px;margin:5px;scroll-snap-align:center}#s::scroll-button(inline-start),#s::scroll-button(inline-end){content:' '}</style>" +
+            "<div id=s><div></div><div></div></div>";
+        InteractivePage p = Open(html);
+        p.ScrollElementTo(Ix.Id(p, "s"), left, 0);
+        p.UpdateScrollControls();
+
+        Assert.Equal(disabled, p.ScrollControlState.DisabledButtons);
+    }
+
+    [Theory]
+    [InlineData("#s::scroll-button(left){content:'x';position:absolute;top:0;left:0;width:100px;height:100px}")]
+    [InlineData("#s::scroll-button(right){content:'x';position:absolute;top:0;left:0;width:100px;height:100px}")]
+    public void AButtonWhoseClickRemovesItsScrollerGoesWithIt(string rule)
+    {
+        var document = RecursiveAI.OneHtml.Mutation.MutableDocument.Parse("<!DOCTYPE html><style>#s{width:300px;height:300px;overflow:auto}#f{height:2000px;width:900px}#s.hide::scroll-button(left),#s.hide::scroll-button(right){display:none}" + rule + "</style><div id=s><div id=f></div></div>");
+        InteractivePage p = InteractivePage.Create(document, new HtmlPageOptions(FontProviders.CreateDefault()) { ViewportWidth = 800, ViewportHeight = 600 });
+        MutableNode s = document.Root.QuerySelector("#s");
+        void Click()
+        {
+            p.HandlePointer(Ix.Move(15, 15));
+            p.HandlePointer(Ix.Down(15, 15));
+            p.HandlePointer(Ix.Up(15, 15));
+        }
+
+        Click();
+        s.SetAttribute("class", "hide");
+        p.Flush();
+        Click();
+        s.SetAttribute("class", "");
+        p.Flush();
+        p.Events.AddEventListener(EventTarget.Of(Ix.Id(p, "s")), "click", _ => { s.Remove(); p.Flush(); });
+        Click();
+        p.Flush();
+        p.UpdateScrollControls();
+
+        Assert.Empty(p.Page.Styled.ScrollParts);
+    }
+
+    // The parts name their element by its place in the document, which an edit before it moves.
+    [Fact]
+    public void AScrollerWithButtonsStillWorksAfterAnEarlierElementGoes()
+    {
+        var document = RecursiveAI.OneHtml.Mutation.MutableDocument.Parse("<!DOCTYPE html><style>#s{width:100px;height:100px;overflow:auto}#f{height:900px}#s::scroll-button(down){content:'x'}</style>" +
+            "<div id=gone><p>a</p><p>b</p></div><div id=s><div id=f></div></div><p>after</p>");
+        InteractivePage p = InteractivePage.Create(document, new HtmlPageOptions(FontProviders.CreateDefault()) { ViewportWidth = 300, ViewportHeight = 300 });
+        p.UpdateScrollControls();
+
+        document.Root.QuerySelector("#gone").Remove();
+        p.Flush();
+        p.ScrollElementTo(Ix.Id(p, "s"), 0, 800);
+        p.UpdateScrollControls();
+
+        Assert.Equal(1, p.ScrollControlState.DisabledButtons);
+        Assert.Single(p.GetScrollControls(Ix.Id(p, "s")));
+    }
+
+    // Elements with buttons are replaced and pressed in turn, as a script that rewrites a container does.
+    [Fact]
+    public void ButtonsSurviveTheirElementsBeingReplacedAndClicked()
+    {
+        var document = RecursiveAI.OneHtml.Mutation.MutableDocument.Parse("<!DOCTYPE html><style>body{margin:0}#c{margin-top:100px}a{display:block}.o{width:100px;height:50px}.sc{overflow:auto;white-space:nowrap}.sc span{display:inline-block;width:300px;height:10px}.o::scroll-button(inline-end){content:'';position:absolute;top:0;left:0;width:20px;height:20px}</style><div id=c></div>");
+        InteractivePage p = InteractivePage.Create(document, new HtmlPageOptions(FontProviders.CreateDefault()) { ViewportWidth = 800, ViewportHeight = 600 });
+        MutableNode c = document.Root.QuerySelector("#c");
+        foreach (string markup in new[] { "<a href='#nav' class=o></a>", "<a href='#nav'><div class=o></div></a>", "<a href='#nav' class='o sc'><span></span></a>", "<a href='#nav'><div class='o sc'><span></span></div></a>" })
+        {
+            c.SetInnerHtml(markup);
+            p.Flush();
+            p.UpdateScrollControls();
+            p.HandlePointer(Ix.Move(10, 10));
+            p.HandlePointer(Ix.Down(10, 10));
+            p.HandlePointer(Ix.Up(10, 10));
+            c.SetInnerHtml("");
+        }
     }
 
     // Indicative only: the time of 40 scrolls that each flip :disabled or :target-current, restyled in place and built again. Written to the dump folder when set.
