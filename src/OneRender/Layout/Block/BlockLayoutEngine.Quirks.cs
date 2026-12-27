@@ -13,7 +13,14 @@ public sealed partial class BlockLayoutEngine
     private double _firmPos;
     private double _firmNeg;
 
-    private void StrutClear() => _pos = _neg = _firmPos = _firmNeg = 0;
+    // CSS2 section 8.3.1: the run holds margins of a box with clearance, so it does not collapse with the bottom margin of the parent.
+    private bool _clearedRun;
+
+    private void StrutClear()
+    {
+        _pos = _neg = _firmPos = _firmNeg = 0;
+        _clearedRun = false;
+    }
 
     private void StrutAdd(double margin, bool quirky)
     {

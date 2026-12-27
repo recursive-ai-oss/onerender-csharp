@@ -549,7 +549,7 @@ public sealed partial class BlockLayoutEngine
         }
         else
         {
-            bool collapsible = t.BottomEdge == 0 && (fl & FrameFlags.Bfc) == 0 && double.IsNaN(t.RatioH) && t.MinH <= cursor && cursor <= t.MaxH
+            bool collapsible = t.BottomEdge == 0 && !_clearedRun && (fl & FrameFlags.Bfc) == 0 && double.IsNaN(t.RatioH) && t.MinH <= cursor && cursor <= t.MaxH
                 && !HasCalcSizeHeight(in _boxes.Make(t.Box).Values);
             if (collapsible)
             {
@@ -771,6 +771,7 @@ public sealed partial class BlockLayoutEngine
             _neg = t.SavedNeg;
             _firmPos = t.SavedFirmPos;
             _firmNeg = t.SavedFirmNeg;
+            _clearedRun = t.SavedClearedRun;
             double fmt = t.MarginTop, fmr = t.MarginRight, fmb = t.MarginBottom, fml = t.MarginLeft;
             int fragIndex = t.Frag;
             Box floatBox = _boxes.Make(t.Box);
@@ -825,17 +826,16 @@ public sealed partial class BlockLayoutEngine
             _frames[pi].Cursor += tv.LegendGap;
         }
 
-        if (emptyClearing && _frames[pi].NextChild >= 0)
+        if (emptyClearing)
         {
             // An empty block with `clear` is placed at its hypothetical position or below the floats, as CSS2 §9.5.2 says, but the margins
             // after it are measured from its top margin edge: its margins collapse together and with the next box's, and the run starts
-            // where the box's own top margin began (at y - margin-top), not at its border edge. Chrome's output has next = y - mt +
-            // max(mt, mb, next margin-top) whether or not the floats reach it (WPT clear-clearance-calculation-003 needs this for the
-            // case where they do not, and a clearing block between paragraphs shows the margin before it never merging with the one
-            // after it). With margin-top 0 this is the usual "margin before + margin after". As the last child of its parent it keeps the
-            // plain rule (the parent reaches its border edge; WPT margin-collapse-018 and -027).
+            // where the box's own top margin began (at y - margin-top), not at its border edge (next = y - mt + max(mt, mb, next
+            // margin-top), whether or not the floats reach it). The run does not collapse with the parent's bottom margin (§8.3.1), so
+            // the parent's auto height reaches its end.
             _frames[pi].Cursor -= Math.Max(0, marginTop);
             StrutAdd(marginTop, QuirkyStart(in tv));
+            _clearedRun = true;
         }
 
         // The box around one that ends at the clamp point ends there too, whatever follows inside it.

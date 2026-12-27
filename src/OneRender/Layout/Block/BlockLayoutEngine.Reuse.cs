@@ -58,6 +58,7 @@ public sealed partial class BlockLayoutEngine
         public double OvB;
         public double Pos;
         public double Neg;
+        public bool ClearedRun;
         public ushort FlagsAdded;
         public bool PercentChild;
 
@@ -607,6 +608,7 @@ public sealed partial class BlockLayoutEngine
         f.NextChild = -1;
         _pos = e.Pos;
         _neg = e.Neg;
+        _clearedRun = e.ClearedRun;
         // Nothing is reused in quirks mode, where the two runs differ.
         _firmPos = e.Pos;
         _firmNeg = e.Neg;
@@ -667,6 +669,7 @@ public sealed partial class BlockLayoutEngine
             OvB = t.OvB,
             Pos = _pos,
             Neg = _neg,
+            ClearedRun = _clearedRun,
             FlagsAdded = (ushort)(t.Flags & (FrameFlags.HasContent | FrameFlags.AnyChild | FrameFlags.EndPaddingInOverflow)),
             PercentChild = t.PercentChild,
         };

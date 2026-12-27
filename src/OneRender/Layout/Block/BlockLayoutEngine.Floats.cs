@@ -435,7 +435,10 @@ public sealed partial class BlockLayoutEngine : IFloatMover
     private Rect PlaceFloatRecord(in PendingFloat r, double ownerBfcTop, double minTop)
     {
         ref BfcState s = ref _bfcs[_bsp - 1];
-        double w = Math.Max(0, r.Ml + r.Bw + r.Mr);
+        // The room a float needs is its margin width as it stands: negative margins can make it less than nothing, and it then fits where
+        // floats already fill the line. What it takes from others is never negative.
+        double outer = r.Ml + r.Bw + r.Mr;
+        double w = Math.Max(0, outer);
         double h = Math.Max(0, r.Mt + r.Bh + r.Mb);
         double cbL = r.OwnerBfcLeft, cbR = cbL + r.OwnerWidth;
 
@@ -454,7 +457,7 @@ public sealed partial class BlockLayoutEngine : IFloatMover
             y = Math.Max(y, ClearEdge(in s, r.Clear));
         }
 
-        double x = r.Left ? cbL : cbR - w;
+        double x = r.Left ? cbL : cbR - outer;
         if (!s.Capped)
         {
             if (letter)
@@ -491,8 +494,8 @@ public sealed partial class BlockLayoutEngine : IFloatMover
                 // Rule 3 is measured against the other side's floats wherever they are; rule 7 applies only when another float on
                 // the same side is in the way, wherever it is (a float with no other float on its side may stick out of its containing block).
                 bool fits = r.Left
-                    ? bandLeft + w <= rawRight + FitEpsilon && (double.IsNegativeInfinity(rawLeft) || bandLeft + w <= cbR + FitEpsilon)
-                    : bandRight - w >= rawLeft - FitEpsilon && (double.IsPositiveInfinity(rawRight) || bandRight - w >= cbL - FitEpsilon);
+                    ? bandLeft + outer <= rawRight + FitEpsilon && (double.IsNegativeInfinity(rawLeft) || bandLeft + outer <= cbR + FitEpsilon)
+                    : bandRight - outer >= rawLeft - FitEpsilon && (double.IsPositiveInfinity(rawRight) || bandRight - outer >= cbL - FitEpsilon);
                 if (fits || double.IsPositiveInfinity(next))
                 {
                     // Break 3 section 5.1 (floats): a float that cannot break and would cross the end of a column of a container whose columns
@@ -504,7 +507,7 @@ public sealed partial class BlockLayoutEngine : IFloatMover
                     }
 
                     // With nothing left to wait for, a float wider than its containing block sits against its edge (rules 1 and 7).
-                    x = r.Left ? bandLeft : bandRight - w;
+                    x = r.Left ? bandLeft : bandRight - outer;
                     break;
                 }
 
