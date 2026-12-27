@@ -764,7 +764,7 @@ public sealed partial class InteractivePage
         if (!CaretPositionFromPoint(p.X, p.Y, out point, out offset) || !HostOf(point).Equals(host))
         {
             MutableNode hm = _snap!.ToMutable(host);
-            var dom = new HostDom(_mutable!, hm, HostIsPlain(host), IsBlockMutable, PreservesSpacesMutable);
+            var dom = NewHostDom(host, hm);
             DomPoint end = dom.End();
             point = SnapNode(end.Node);
             offset = end.Offset;
