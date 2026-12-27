@@ -202,6 +202,41 @@ public readonly record struct CornerRadii(
     /// <returns>The radii.</returns>
     public static CornerRadii Uniform(float radius) => new(radius, radius, radius, radius, radius, radius, radius, radius);
 
+    // CSS Borders 4 (outset-adjusted border radius): an outer shadow's spread grows a corner by the full spread when the radius exceeds it or the
+    // corner covers more than half the edge, and by less otherwise, so a small radius with a big spread is not made disproportionally round.
+    internal CornerRadii Outset(float by, float width, float height)
+    {
+        static void One(float rx, float ry, float by, float w, float h, out float gx, out float gy)
+        {
+            if (rx <= 0f || ry <= 0f)
+            {
+                gx = gy = 0f;
+                return;
+            }
+
+            double coverage = 2.0 * Math.Min(w > 0f ? rx / w : 1.0, h > 0f ? ry / h : 1.0);
+            gx = rx + (float)Dim(coverage, rx, by);
+            gy = ry + (float)Dim(coverage, ry, by);
+        }
+
+        static double Dim(double coverage, double radius, double outset)
+        {
+            if (radius > outset || coverage > 1.0)
+            {
+                return outset;
+            }
+
+            double q = 1.0 - (radius / outset);
+            return outset * (1.0 - (q * q * q * (1.0 - (coverage * coverage * coverage))));
+        }
+
+        One(TopLeftX, TopLeftY, by, width, height, out float tlx, out float tly);
+        One(TopRightX, TopRightY, by, width, height, out float trx, out float try_);
+        One(BottomRightX, BottomRightY, by, width, height, out float brx, out float bry);
+        One(BottomLeftX, BottomLeftY, by, width, height, out float blx, out float bly);
+        return new CornerRadii(tlx, tly, trx, try_, brx, bry, blx, bly);
+    }
+
     /// <summary>
     /// The radii after the "overlapping curves" rule of CSS Backgrounds 3 §5.5: negative radii become zero, and if the radii on
     /// any side add up to more than that side's length, all eight are multiplied by the one factor that makes the worst side fit.

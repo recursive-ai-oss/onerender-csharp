@@ -123,6 +123,14 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- A `color-mix()` or relative color that uses `currentcolor` is computed with the color of the element that paints it (it was transparent), and an inherited `light-dark()` color keeps the choice made where it was declared.
+- `image-set()`: a resolution may be `calc()`, and an image of an unsupported `type()` is not chosen.
+- `box-shadow`: a box without area casts the shadow its spread gives it, a sharp shadow under an opaque rounded background no longer lets a light seam through along the curve, and the radii of a shadow with a negative inset spread, and in PDF of any spread, grow by the rule of CSS Borders 4.
+- `object-view-box` (`inset()`, `rect()`, `xywh()`) is supported on images, canvases and video.
+- `border-image`: the `fill` middle is tiled as the edges are, an SVG image without a size of its own is sliced at the size of the border image area, and fractional widths no longer leave seams.
+- Gradients: `in display-p3-linear`, `calc()` of angles and percentages in conic gradients, non-finite angles, and missing components at a stop now take the neighbor on each side.
+- The background color of a scroll container with `background-attachment: local` is not painted under its borders.
+- `background-clip: text` clips the background color as well as the images, and the text's decorations, emphasis marks and ellipsis are part of the clip.
 - A soft hyphen that is the whole text of an inline box draws its hyphen when the line breaks there.
 - `text-transform: uppercase` drops the dot above a soft-dotted letter in Lithuanian and a combining tonos in Greek; emphasis marks are not drawn on format or unassigned characters.
 - A tab stop is measured with the space, letter-spacing and word-spacing of the block container, not of the inline box the tab is in.

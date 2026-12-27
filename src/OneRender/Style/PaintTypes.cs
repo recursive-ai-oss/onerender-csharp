@@ -1,3 +1,5 @@
+using OneRender.Layout;
+
 namespace OneRender.Style;
 
 /// <summary>What a CSS <c>&lt;image&gt;</c> value is.</summary>
@@ -795,3 +797,59 @@ internal readonly record struct ImageSetItem(ImageSpec Image, double Resolution,
 
 /// <summary>One argument of a <c>cross-fade()</c>: an image or, when <see cref="Image"/> is null, a color, with its computed percentage (CSS Images 4 §2.6).</summary>
 internal readonly record struct CrossFadeItem(ImageSpec? Image, ColorValue Color, double Percent);
+
+internal enum ViewBoxKind : byte
+{
+    None,
+    Inset,
+    Rect,
+    Xywh,
+}
+
+// `object-view-box` (CSS Images 4): a <basic-shape-rect> over the natural size. The four values are in the order the function takes them.
+internal readonly record struct ViewBoxSpec(ViewBoxKind Kind, Length A, Length B, Length C, Length D)
+{
+    public ViewBoxSpec Scaled(double f) => Kind == ViewBoxKind.None ? this : new ViewBoxSpec(Kind, A.Scaled(f), B.Scaled(f), C.Scaled(f), D.Scaled(f));
+
+    // The view box inside content of the given natural size. False when it is none or has no area, and the content is then shown whole.
+    public bool TryResolve(double width, double height, out Rect box)
+    {
+        double x, y, w, h;
+        switch (Kind)
+        {
+            case ViewBoxKind.Inset:
+                x = D.Resolve(width);
+                y = A.Resolve(height);
+                w = width - x - B.Resolve(width);
+                h = height - y - C.Resolve(height);
+                break;
+            case ViewBoxKind.Rect:
+                // CSS Shapes 1: the edges are measured from the top and left; auto is that side's own edge.
+                x = D.Kind == LengthKind.Auto ? 0 : D.Resolve(width);
+                y = A.Kind == LengthKind.Auto ? 0 : A.Resolve(height);
+                w = (B.Kind == LengthKind.Auto ? width : B.Resolve(width)) - x;
+                h = (C.Kind == LengthKind.Auto ? height : C.Resolve(height)) - y;
+                break;
+            case ViewBoxKind.Xywh:
+                x = A.Resolve(width);
+                y = B.Resolve(height);
+                w = C.Resolve(width);
+                h = D.Resolve(height);
+                break;
+            default:
+                box = default;
+                return false;
+        }
+
+        box = new Rect(x, y, w, h);
+        return w > 0 && h > 0 && double.IsFinite(x) && double.IsFinite(y) && double.IsFinite(w) && double.IsFinite(h);
+    }
+
+    public string ToCss() => Kind switch
+    {
+        ViewBoxKind.Inset => "inset(" + A.ToCss() + " " + B.ToCss() + " " + C.ToCss() + " " + D.ToCss() + ")",
+        ViewBoxKind.Rect => "rect(" + A.ToCss() + " " + B.ToCss() + " " + C.ToCss() + " " + D.ToCss() + ")",
+        ViewBoxKind.Xywh => "xywh(" + A.ToCss() + " " + B.ToCss() + " " + C.ToCss() + " " + D.ToCss() + ")",
+        _ => "none",
+    };
+}

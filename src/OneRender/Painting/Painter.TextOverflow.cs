@@ -685,7 +685,7 @@ public sealed partial class Painter
         int twin = _elFirstLine ? _boxes.TwinOf(_tree.BoxOf(_elBlock)) : -1;
         Box twinBox = _boxes.Make(twin >= 0 ? twin : _tree.BoxOf(_elBlock));
         ref readonly ComputedValues cv = ref twinBox.Values;
-        PaintColor color = new(cv.Color.R, cv.Color.G, cv.Color.B, cv.Color.A);
+        PaintColor color = _maskText ? PaintColor.Black : new(cv.Color.R, cv.Color.G, cv.Color.B, cv.Color.A);
         OneFont.FontFace? face = null;
         // Vertical lines: the ellipsis is drawn in the frame the line's text is drawn in (turned onto the page by a transform), at the
         // text's own x offset along the axis. Inside a text run's frame already, that frame is used; otherwise one is set up from a text

@@ -181,6 +181,7 @@ internal sealed partial class StyleComputer
             case PropertyId.OffsetPosition: d.OffsetPosition = new OffsetPositionSpec(d.OffsetPosition.Kind, d.OffsetPosition.Position.Scaled(f)); break;
             case PropertyId.OffsetAnchor: d.OffsetAnchor = new OffsetAnchorSpec(d.OffsetAnchor.IsAuto, d.OffsetAnchor.Position.Scaled(f)); break;
             case PropertyId.ObjectPosition: d.ObjectPosition = d.ObjectPosition.Scaled(f); break;
+            case PropertyId.ObjectViewBox: d.ObjectViewBox = d.ObjectViewBox.Scaled(f); break;
             case PropertyId.VerticalAlign:
             case PropertyId.BaselineShift: d.VerticalAlignOffset = d.VerticalAlignOffset.Scaled(f); break;
             case PropertyId.BackgroundImage: d.Background = d.Background.With(images: BackgroundSpec.MapAll(d.Background.Images, f, static (i, k) => i.Scaled(k))); break;

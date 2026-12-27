@@ -244,10 +244,27 @@ public readonly struct StyledNode : IEquatable<StyledNode>
     public double NaturalHeight => T.NaturalHeightOf(Index);
 
     /// <summary>The natural width times the element's effective zoom: CSS Viewport 1 §4 multiplies the natural size of replaced elements by the used zoom. NaN when there is no natural size.</summary>
-    internal double ScaledNaturalWidth => NaturalWidth * Values.Zoom;
+    internal double ScaledNaturalWidth => ViewBoxed(NaturalWidth * Values.Zoom, width: true);
 
     /// <summary>The natural height times the element's effective zoom; see <see cref="ScaledNaturalWidth"/>.</summary>
-    internal double ScaledNaturalHeight => NaturalHeight * Values.Zoom;
+    internal double ScaledNaturalHeight => ViewBoxed(NaturalHeight * Values.Zoom, width: false);
+
+    // The natural size without the view box, for painting, which maps the box's part of the content itself.
+    internal double WholeNaturalWidth => NaturalWidth * Values.Zoom;
+
+    internal double WholeNaturalHeight => NaturalHeight * Values.Zoom;
+
+    // CSS Images 4 `object-view-box`: content with a view box has that box's size as its natural size.
+    private double ViewBoxed(double side, bool width)
+    {
+        ref readonly ComputedValues v = ref Values;
+        if (v.ObjectViewBox.Kind == ViewBoxKind.None)
+        {
+            return side;
+        }
+
+        return v.ObjectViewBox.TryResolve(NaturalWidth * v.Zoom, NaturalHeight * v.Zoom, out var box) ? (width ? box.Width : box.Height) : side;
+    }
 
     /// <summary>The natural aspect ratio (width over height) of replaced content that has a ratio but no size (an <c>svg</c> with only a <c>viewBox</c>), or 0.</summary>
     public double NaturalRatio => T.NaturalRatioOf(Index);

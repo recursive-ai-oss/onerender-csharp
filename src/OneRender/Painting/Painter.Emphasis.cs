@@ -74,7 +74,7 @@ public sealed partial class Painter
         // As a ruby annotation row does in browsers, an over row in horizontal text ends 0.8 em above the baseline rather than at the content area.
         double inset = over && horizontal ? a - (Math.Round(v.FontSize * 0.8 * _dpr, MidpointRounding.AwayFromZero) / _dpr) : 0;
         double markBaseline = over ? oy - a - (horizontal ? 0 : halfTop) - rowHeight + inRow + inset : oy + d + (horizontal ? 0 : halfBottom) + inRow;
-        PaintColor color = ToColor(ext.EmphasisColor, textColor);
+        PaintColor color = _maskText ? PaintColor.Black : ToColor(ext.EmphasisColor, textColor);
         if (color.IsTransparent)
         {
             return;

@@ -638,6 +638,19 @@ internal sealed class OneHtmlSource : DeclarationSource
 
     public override SpecifiedValue GetSpecified(PropertyId id) => _style is null ? default : Declared(id).SpecifiedIn(_style);
 
+    private static bool PicksByScheme(ComponentValueList tokens)
+    {
+        foreach (ComponentValue part in tokens)
+        {
+            if (part.IsFunctionNamed("light-dark"))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     public override ValueOrigin Get(PropertyId id, out ComponentValueList value)
     {
         value = default;
@@ -693,6 +706,13 @@ internal sealed class OneHtmlSource : DeclarationSource
             }
 
             return ValueOrigin.Initial;
+        }
+
+        // CSS Color 5 section 4: an inherited light-dark() has already picked by the scheme of the element that declared it, so a descendant
+        // with another color-scheme takes the computed color, not the text.
+        if (id == PropertyId.Color && _style is not null && !property.IsDeclaredIn(_style) && PicksByScheme(sv.Tokens))
+        {
+            return ValueOrigin.Unset;
         }
 
         value = sv.Tokens;
