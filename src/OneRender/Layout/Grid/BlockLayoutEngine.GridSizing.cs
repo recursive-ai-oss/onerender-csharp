@@ -431,6 +431,21 @@ public sealed partial class BlockLayoutEngine
     /// Box Alignment 3 §7.1: <c>align-content</c> of a block container that is a baseline value (1 first, 2 last), for the items that are
     /// ordinary block containers; replaced items, subgrids and boxes with their own tracks have no content to align that way.
     /// </summary>
+    private static bool SpansIntrinsicColumn(GridLevel L, in GItem it)
+    {
+        GridAxis ax = L.AxisOf(L.Ctx[it.Ctx].Owner0, 0);
+        int end = Math.Min(it.O0 + Math.Max(it.Span0, 1), ax.Count);
+        for (int t = Math.Max(it.O0, 0); t < end; t++)
+        {
+            if (ax.MaxKind[t] != TrackKind.Fixed)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private static bool SpansIntrinsicRow(GridLevel L, int k, in GItem it)
     {
         GridAxis ax = L.AxisOf(L.Ctx[k].Owner1, 1);
@@ -511,8 +526,11 @@ public sealed partial class BlockLayoutEngine
 
             Box ib = _boxes.Make(it.Box);
             AlignKind j = SelfAlignIn(L, it.Ctx, in ib.Values, true, out _);
-            it.JB = j == AlignKind.Baseline;
-            it.JL = j == AlignKind.LastBaseline;
+            // As in the row axis: a percentage width against an intrinsically sized column depends on the column, so the item takes
+            // its fallback alignment rather than feed the column through its baseline group (Box Alignment 3 §9.3).
+            bool cyclic = ib.Values.Width.IsPercentage && SpansIntrinsicColumn(L, it);
+            it.JB = j == AlignKind.Baseline && !cyclic;
+            it.JL = j == AlignKind.LastBaseline && !cyclic;
             it.CBX = ContentBaselineColumnOf(ib, in ib.Values, it.Replaced, L.Ctx[it.Ctx].LaneAxis);
             any |= it.JB | it.JL | (it.CBX != 0);
         }
@@ -752,7 +770,7 @@ public sealed partial class BlockLayoutEngine
                 int last = Math.Min(Math.Max(it.O0 + it.Span0, 1), ax.Count) - 1;
                 double areaEnd = ax.End[last];
                 double room = areaEnd - L.GroupBase[it.GKey];
-                if (room > 0 && !(it.JO == AlignOverflowKind.Safe && room < 0))
+                if (room != 0 && !(it.JO == AlignOverflowKind.Safe && room < 0))
                 {
                     it.X += room;
                 }
@@ -2002,11 +2020,12 @@ public sealed partial class BlockLayoutEngine
                 }
             }
 
-            if (double.IsNaN(cwv) && cx.LaneAxis == 1 && v.IsFlowRoot && !_lanesMeasure && (v.Frame == FlowFrame.HorizontalTb) != (v.OwnFrame == FlowFrame.HorizontalTb) && FixedRowsOf(L, ii, out double lineLength))
+            if (double.IsNaN(cwv) && (cx.LaneAxis == 1 && !_lanesMeasure || cx.LaneAxis < 0 && !stretch) && v.IsFlowRoot && (v.Frame == FlowFrame.HorizontalTb) != (v.OwnFrame == FlowFrame.HorizontalTb) && FixedRowsOf(L, ii, out double lineLength))
             {
-                // An orthogonal item in row lanes is as wide as its content is tall, which depends on the length its lane gives its lines
+                // An orthogonal item in row lanes or in fixed rows is as wide as its content is tall, which depends on the length its area gives its lines
                 // (CSS Writing Modes 4 section 7.3.1).
-                double lineRoom = Math.Max(0, lineLength - BlockMargin(v.MarginTop, areaW) - BlockMargin(v.MarginBottom, areaW));
+                // The flow root takes its own margins off the room it is given; lanes hand it their length with them already off.
+                double lineRoom = cx.LaneAxis < 0 ? lineLength : Math.Max(0, lineLength - BlockMargin(v.MarginTop, areaW) - BlockMargin(v.MarginBottom, areaW));
                 MeasureFlowRoot(b, _out.Count == 0 ? default : _out.Root, in v, double.NaN, lineRoom, FixedPadding(b.Index, in v), 0, double.NaN, double.NaN, out double fw, out _);
                 if (double.IsFinite(fw))
                 {
