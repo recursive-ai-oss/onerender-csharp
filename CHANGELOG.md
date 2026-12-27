@@ -6,6 +6,9 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- Paged output: a safe printable inset is applied as at most a quarter of the sheet's shorter side, so a very large one no longer shrinks the page area to 1px.
+- The rendered legend of a multi-column fieldset stays in the border, above the columns.
+- Multi-column: an absolutely positioned box whose containing block is a positioned inline box, or a nested multi-column container, is cut by the columns that fragment it.
 - Hit testing follows `clip-path` `path()`, `shape()`, rounded insets and `url()` references; a basic shape on an SVG element uses CSS geometry, stroke and transformed group boxes.
 - `overlay` is supported: it reads `auto` while an element is in the top layer, and a transition of it delays entering or leaving the top layer.
 - Animations: `clip-path` `shape()` interpolates command by command, also with `path()`, and basic shapes add under `animation-composition`.

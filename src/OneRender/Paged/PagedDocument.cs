@@ -58,7 +58,8 @@ public sealed class PagedOptions
 
     /// <summary>
     /// The width in CSS px of the unprintable edge of the sheet, which <c>page-margin-safety</c> (CSS Paged Media 3 section 7.6) reserves in the
-    /// margins on the sheet's edges. Default 0: the property then changes nothing. Not finite or negative means 0; capped at 14,400.
+    /// margins on the sheet's edges. Default 0: the property then changes nothing. Not finite or negative means 0; capped at 14,400, and on
+    /// each sheet at a quarter of its shorter side.
     /// </summary>
     public double SafePrintableInset { get; init; }
 

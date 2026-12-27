@@ -981,7 +981,7 @@ internal sealed partial class Fragmenter
             }
 
             rw.TrimBits = bits;
-            if (v.ColumnSpan == ColumnSpanKind.All && box.Level == BoxLevel.Block && (box.Flags & BoxTraits.OutOfFlow) == 0)
+            if (IsSpannerBox(box))
             {
                 rw.SpannerSeen = true;
                 if (c == rw.LastSpanner)
@@ -1060,7 +1060,7 @@ internal sealed partial class Fragmenter
             return;
         }
 
-        if (isRoot && _spannersOn && v.ColumnSpan == ColumnSpanKind.All && box.Level == BoxLevel.Block)
+        if (isRoot && _spannersOn && (v.ColumnSpan == ColumnSpanKind.All || IsColumnedLegend(box)) && box.Level == BoxLevel.Block)
         {
             if (_spanTmpN == _spanTmp.Length)
             {

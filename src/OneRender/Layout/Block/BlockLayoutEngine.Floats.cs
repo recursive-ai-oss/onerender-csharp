@@ -400,7 +400,7 @@ public sealed partial class BlockLayoutEngine : IFloatMover
     {
         for (Box c = _boxes.Make(box).FirstChild; !c.IsNull; c = c.NextSibling)
         {
-            if (c.Values.ColumnSpan == ColumnSpanKind.All)
+            if (c.Values.ColumnSpan == ColumnSpanKind.All || Fragmenter.IsColumnedLegend(c))
             {
                 return true;
             }

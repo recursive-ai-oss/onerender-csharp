@@ -50,7 +50,11 @@ internal sealed partial class Fragmenter
     }
 
     private static bool IsSpannerBox(Box b) =>
-        b.Kind == BoxKind.Container && b.Level == BoxLevel.Block && (b.Flags & BoxTraits.OutOfFlow) == 0 && b.Values.ColumnSpan == ColumnSpanKind.All;
+        b.Kind == BoxKind.Container && b.Level == BoxLevel.Block && (b.Flags & BoxTraits.OutOfFlow) == 0 && (b.Values.ColumnSpan == ColumnSpanKind.All || IsColumnedLegend(b));
+
+    // HTML section 15.3.13: a fieldset's rendered legend sits in its border, outside the content its columns hold, so it spans them.
+    internal static bool IsColumnedLegend(Box b) =>
+        b.Values.Control == OneRender.Forms.ControlKind.Legend && !b.Parent.IsNull && b.Parent.Values.Control == OneRender.Forms.ControlKind.Fieldset && b.Parent.Values.IsMulticol;
 
     /// <summary>
     /// Multicol 1 §6.1: a <c>column-span: all</c> box inside blocks that are themselves in the container's flow splits those blocks. The
