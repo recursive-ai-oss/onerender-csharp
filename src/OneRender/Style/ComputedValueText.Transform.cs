@@ -1,3 +1,4 @@
+using OneRender.Painting;
 using System.Numerics;
 using System.Text;
 
@@ -71,8 +72,26 @@ internal static partial class ComputedValueText
         }
 
         TransformFunction f = spec.Functions[0];
-        string angle = ComputedStyleSerializer.Num(f.Angle * 180 / Math.PI) + "deg";
-        return f.A == 0 && f.B == 0 && f.C == 1 ? angle : ComputedStyleSerializer.Num(f.A) + " " + ComputedStyleSerializer.Num(f.B) + " " + ComputedStyleSerializer.Num(f.C) + " " + angle;
+        double degrees = f.Angle * 180 / Math.PI;
+        string angle = ComputedStyleSerializer.Num(degrees) + "deg";
+
+        // CSS Transforms 2 section 5: an axis along x, y or z is written as its letter (z not at all), a negative one turning the angle round.
+        if (f.B == 0 && f.C == 0 && f.A != 0)
+        {
+            return "x " + (f.A < 0 ? ComputedStyleSerializer.Num(-degrees) + "deg" : angle);
+        }
+
+        if (f.A == 0 && f.C == 0 && f.B != 0)
+        {
+            return "y " + (f.B < 0 ? ComputedStyleSerializer.Num(-degrees) + "deg" : angle);
+        }
+
+        if (f.A == 0 && f.B == 0 && f.C != 0)
+        {
+            return f.C < 0 ? ComputedStyleSerializer.Num(-degrees) + "deg" : angle;
+        }
+
+        return ComputedStyleSerializer.Num(f.A) + " " + ComputedStyleSerializer.Num(f.B) + " " + ComputedStyleSerializer.Num(f.C) + " " + angle;
     }
 
     private static string ScaleText(TransformSpec spec)
@@ -97,7 +116,7 @@ internal static partial class ComputedValueText
         CssText.UnscaleText(spec.Text.Contains("currentcolor", StringComparison.Ordinal) ? spec.Text.Replace("currentcolor", v.Color.ToCss(), StringComparison.Ordinal) : spec.Text);
 
     // CSS Shapes 1 §3 (serializing basic shapes): default parts are left out, rect() and xywh() become inset(), a path()'s data is
-    // written with a space after each command and between numbers.
+    // written with absolute commands and a space after each command and between numbers.
     private static string ClipPathText(ClipPathSpec spec)
     {
         if (spec.Kind != ClipPathKind.Shape)
@@ -105,53 +124,108 @@ internal static partial class ComputedValueText
             return spec.Text;
         }
 
-        string box = spec.Box == GeometryBox.BorderBox ? string.Empty : string.Concat(" ", spec.Text.AsSpan(spec.Text.LastIndexOf(' ') + 1));
+        return ShapeFunctionText(spec) + BoxSuffix(spec.Box, GeometryBox.BorderBox);
+    }
+
+    // The same for shape-outside, whose reference box is the margin box when none is written (CSS Shapes 1 §6.1).
+    internal static string ShapeOutsideText(ClipPathSpec spec) =>
+        spec.Kind != ClipPathKind.Shape ? spec.Text : ShapeFunctionText(spec) + BoxSuffix(spec.Box, GeometryBox.MarginBox);
+
+    private static string OffsetPathText(OffsetPathSpec spec)
+    {
+        string box = BoxSuffix(spec.Box, GeometryBox.BorderBox);
+        switch (spec.Kind)
+        {
+            case OffsetPathKind.Ray:
+            {
+                var sb = new StringBuilder("ray(").Append(CssText.Number(spec.RayDegrees)).Append("deg");
+                if (spec.RaySize != RaySizeKind.ClosestSide)
+                {
+                    sb.Append(' ').Append(StyleComputer.RaySizeWord(spec.RaySize));
+                }
+
+                sb.Append(spec.RayContain ? " contain" : string.Empty);
+                if (spec.At is { } at)
+                {
+                    sb.Append(" at ").Append(ShapeText.Position(at));
+                }
+
+                return sb.Append(')').Append(box).ToString();
+            }
+
+            case OffsetPathKind.Rect or OffsetPathKind.Xywh when spec.Lengths is { Length: 4 }:
+                return RectText(spec.Kind == OffsetPathKind.Xywh, spec.Lengths, spec.Radii) + box;
+            default:
+                return spec.Clip is { } clip ? ShapeFunctionText(clip) + box : spec.Text;
+        }
+    }
+
+    private static string BoxSuffix(GeometryBox box, GeometryBox initial) => box == initial ? string.Empty : box switch
+    {
+        GeometryBox.BorderBox => " border-box",
+        GeometryBox.PaddingBox => " padding-box",
+        GeometryBox.ContentBox => " content-box",
+        GeometryBox.MarginBox => " margin-box",
+        GeometryBox.FillBox => " fill-box",
+        GeometryBox.StrokeBox => " stroke-box",
+        GeometryBox.ViewBox => " view-box",
+        _ => " half-border-box",
+    };
+
+    // rect() and xywh() compute to inset() (CSS Shapes 1 §3.1); auto is the edge of the reference box.
+    private static string RectText(bool xywh, Length[] n, Length[] radii)
+    {
+        string[] sides = xywh
+            ? [n[1].ToCss(), ShapeText.FromFarEdge(n[0], n[2]), ShapeText.FromFarEdge(n[1], n[3]), n[0].ToCss()]
+            : [n[0].IsAuto ? "0%" : n[0].ToCss(), n[1].IsAuto ? "0%" : ShapeText.FromFarEdge(n[1]), n[2].IsAuto ? "0%" : ShapeText.FromFarEdge(n[2]), n[3].IsAuto ? "0%" : n[3].ToCss()];
+        return "inset(" + SidesText(sides) + RoundText(radii) + ")";
+    }
+
+    // The shape function without its reference box.
+    private static string ShapeFunctionText(ClipPathSpec spec)
+    {
         switch (spec.Shape)
         {
             case ShapeKind.Inset:
-                return "inset(" + Sides(spec.Lengths) + RoundText(spec.Radii) + ")" + box;
-            case ShapeKind.Rect when spec.Lengths.Length == 4:
-            {
-                Length t = spec.Lengths[0], r = spec.Lengths[1], b = spec.Lengths[2], l = spec.Lengths[3];
-                string[] sides =
-                [
-                    t.IsAuto ? "0px" : t.ToCss(),
-                    r.IsAuto ? "0px" : FromFarEdge(r),
-                    b.IsAuto ? "0px" : FromFarEdge(b),
-                    l.IsAuto ? "0px" : l.ToCss(),
-                ];
-                return "inset(" + SidesText(sides) + RoundText(spec.Radii) + ")" + box;
-            }
-
-            case ShapeKind.Xywh when spec.Lengths.Length == 4:
-            {
-                Length x = spec.Lengths[0], y = spec.Lengths[1], w = spec.Lengths[2], h = spec.Lengths[3];
-                string[] sides = [y.ToCss(), FromFarEdge(x, w), FromFarEdge(y, h), x.ToCss()];
-                return "inset(" + SidesText(sides) + RoundText(spec.Radii) + ")" + box;
-            }
-
+                return "inset(" + Sides(spec.Lengths) + RoundText(spec.Radii) + ")";
+            case ShapeKind.Rect or ShapeKind.Xywh when spec.Lengths.Length == 4:
+                return RectText(spec.Shape == ShapeKind.Xywh, spec.Lengths, spec.Radii);
             case ShapeKind.Circle:
             case ShapeKind.Ellipse:
             {
                 bool circle = spec.Shape == ShapeKind.Circle;
-                string radius = RadiusText(spec, 0) + (circle ? string.Empty : " " + RadiusText(spec, 1));
-                if (!circle && spec.RadiusKeyX == 1 && spec.RadiusKeyY == 1)
-                {
-                    radius = string.Empty;
-                }
-                else if (circle && spec.RadiusKeyX == 1)
-                {
-                    radius = string.Empty;
-                }
+                string radius = circle
+                    ? spec.RadiusKeyX == 1 ? string.Empty : RadiusText(spec, 0)
+                    : spec.RadiusKeyX == 1 && spec.RadiusKeyY == 1 ? string.Empty : RadiusText(spec, 0) + " " + RadiusText(spec, 1);
 
                 // A position that was written stays, even when it is the default centre (Chrome writes `at 50% 50%`).
-                return ShapeText.Round(circle, radius, spec.Center, spec.CenterGiven) + box;
+                return ShapeText.Round(circle, radius, spec.Center, spec.CenterGiven);
             }
 
-            case ShapeKind.Path when spec.PathData is not null && !spec.EvenOdd:
-                return "path(\"" + SpacedPath(spec.PathData) + "\")" + box;
+            case ShapeKind.Polygon:
+            {
+                var sb = new StringBuilder("polygon(").Append(spec.EvenOdd ? "evenodd" : string.Empty);
+                if (spec.PolygonRound > 0)
+                {
+                    sb.Append(spec.EvenOdd ? " round " : "round ").Append(CssText.Px(spec.PolygonRound));
+                }
+
+                sb.Append(spec.EvenOdd || spec.PolygonRound > 0 ? ", " : string.Empty);
+                for (int i = 0; i + 1 < spec.Points.Length; i += 2)
+                {
+                    sb.Append(i > 0 ? ", " : string.Empty).Append(spec.Points[i].ToCss()).Append(' ').Append(spec.Points[i + 1].ToCss());
+                }
+
+                return sb.Append(')').ToString();
+            }
+
+            case ShapeKind.Path when spec.PathData is not null:
+                return "path(" + (spec.EvenOdd ? "evenodd, \"" : "\"") + PathDataParser.Absolute(spec.PathData) + "\")";
             default:
-                return CssText.UnscaleText(spec.Text);
+                // shape() is written by its parser, box included.
+                string text = CssText.UnscaleText(spec.Text);
+                int end = text.LastIndexOf(')');
+                return end < 0 ? text : text[..(end + 1)];
         }
     }
 
@@ -166,43 +240,6 @@ internal static partial class ComputedValueText
             4 => "farthest-corner",
             _ => spec.Lengths[axis].ToCss(),
         };
-    }
-
-    // "calc(100% - x)" of a length that is a px value, a percentage, or none of those (kept as written).
-    private static string FromFarEdge(Length a, Length? b = null)
-    {
-        if (!TryParts(a, out double pa, out double xa) || (b is { } bb ? !TryParts(bb, out _, out _) : false))
-        {
-            return "calc(100% - " + a.ToCss() + ")";
-        }
-
-        double pct = 100 - pa, px = -xa;
-        if (b is { } other)
-        {
-            TryParts(other, out double pb, out double xb);
-            pct -= pb;
-            px -= xb;
-        }
-
-        return pct == 0 && px == 0 ? "0px" : px == 0 ? CssText.Number(pct) + "%" : pct == 0 ? CssText.Px(px) : "calc(" + CssText.Number(pct) + "% " + (px < 0 ? "- " + CssText.Px(-px) : "+ " + CssText.Px(px)) + ")";
-    }
-
-    private static bool TryParts(Length l, out double pct, out double px)
-    {
-        pct = px = 0;
-        if (l.Kind == LengthKind.Px)
-        {
-            px = l.Value;
-            return true;
-        }
-
-        if (l.Kind == LengthKind.Percent)
-        {
-            pct = l.Value;
-            return true;
-        }
-
-        return false;
     }
 
     private static string SidesText(string[] four)
@@ -233,37 +270,5 @@ internal static partial class ComputedValueText
         string[] vv = [radii[1].ToCss(), radii[3].ToCss(), radii[5].ToCss(), radii[7].ToCss()];
         string hs = SidesText(h), vs = SidesText(vv);
         return hs == "0px" && vs == "0px" ? string.Empty : " round " + hs + (hs == vs ? string.Empty : " / " + vs);
-    }
-
-    private static string SpacedPath(string data)
-    {
-        var sb = new StringBuilder(data.Length + 16);
-        int i = 0;
-        while (i < data.Length)
-        {
-            char c = data[i];
-            if (char.IsAsciiLetter(c) && c is not ('e' or 'E'))
-            {
-                sb.Append(sb.Length > 0 ? " " : string.Empty).Append(c);
-                i++;
-            }
-            else if (char.IsAsciiDigit(c) || c is '-' or '+' or '.')
-            {
-                int start = i;
-                i++;
-                while (i < data.Length && (char.IsAsciiDigit(data[i]) || data[i] == '.' || (data[i] is 'e' or 'E' && i + 1 < data.Length && (char.IsAsciiDigit(data[i + 1]) || data[i + 1] is '-' or '+')) || (data[i] is '-' or '+' && data[i - 1] is 'e' or 'E')))
-                {
-                    i++;
-                }
-
-                sb.Append(' ').Append(data, start, i - start);
-            }
-            else
-            {
-                i++;
-            }
-        }
-
-        return sb.ToString();
     }
 }

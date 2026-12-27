@@ -890,12 +890,52 @@ internal sealed partial class StyleComputer
         if (first == 1)
         {
             var text = new System.Text.StringBuilder();
-            foreach (ComponentValue cv in segs[0])
+            switch (head.Length == 0 ? (GradientKind)255 : kind)
             {
-                text.Append(text.Length > 0 ? " " : string.Empty).Append(cv.Raw);
+                case GradientKind.Linear:
+                    AppendLinearHeader(text, head, angle);
+                    break;
+                case GradientKind.Radial:
+                    if (extent == RadialExtent.Explicit)
+                    {
+                        text.Append(RadiusText(rx));
+                        if (!circle)
+                        {
+                            text.Append(' ').Append(RadiusText(ry));
+                        }
+                    }
+                    else
+                    {
+                        // The defaults (ellipse, farthest-corner, the center) are left out (CSS Images 3 section 3.2).
+                        text.Append(circle ? "circle" : string.Empty);
+                        if (extent != RadialExtent.FarthestCorner)
+                        {
+                            text.Append(text.Length > 0 ? " " : string.Empty).Append(ExtentWord(extent));
+                        }
+                    }
+
+                    AppendCenter(text, centerX, centerY);
+                    break;
+                case GradientKind.Conic:
+                    if (angle != 0)
+                    {
+                        text.Append("from ").Append(CssText.Number(angle * 180 / Math.PI)).Append("deg");
+                    }
+
+                    AppendCenter(text, centerX, centerY);
+                    break;
             }
 
-            header = text.ToString();
+            if (interpolation)
+            {
+                text.Append(text.Length > 0 ? " " : string.Empty).Append("in ").Append(InterpolationSpaceWord(space));
+                if (hueMethod != 0)
+                {
+                    text.Append(' ').Append(HueMethods[hueMethod]).Append(" hue");
+                }
+            }
+
+            header = text.Length > 0 ? text.ToString() : null;
         }
 
         var stops = new List<GradientStopSpec>();
@@ -936,6 +976,72 @@ internal sealed partial class StyleComputer
             HueMethod = (byte)hueMethod,
         };
         return true;
+    }
+
+    private static string RadiusText(Length l) => l.Kind == LengthKind.Px && l.Value < 0 ? "0px" : l.ToCss();
+
+    private static string ExtentWord(RadialExtent extent) => extent switch
+    {
+        RadialExtent.ClosestCorner => "closest-corner",
+        RadialExtent.FarthestSide => "farthest-side",
+        RadialExtent.ClosestSide => "closest-side",
+        _ => "farthest-corner",
+    };
+
+    private static void AppendCenter(System.Text.StringBuilder text, PositionAxis x, PositionAxis y)
+    {
+        string position = ShapeText.Position(new PositionSpec(x, y));
+        if (position != "50% 50%")
+        {
+            text.Append(text.Length > 0 ? " at " : "at ").Append(position);
+        }
+    }
+
+    // CSS Images 3 section 3.1: an angle in degrees, or `to` with the horizontal side first; `to bottom` is the default and is left out.
+    private static void AppendLinearHeader(System.Text.StringBuilder text, ComponentValue[] head, double angle)
+    {
+        if (!Ident(head[0], "to"))
+        {
+            text.Append(CssText.Number(angle * 180 / Math.PI)).Append("deg");
+            return;
+        }
+
+        string? horizontal = null, vertical = null;
+        for (int i = 1; i < head.Length; i++)
+        {
+            if (Ident(head[i], "left") || Ident(head[i], "right"))
+            {
+                horizontal = Ident(head[i], "left") ? "left" : "right";
+            }
+            else if (Ident(head[i], "top") || Ident(head[i], "bottom"))
+            {
+                vertical = Ident(head[i], "top") ? "top" : "bottom";
+            }
+        }
+
+        if (horizontal is null && vertical == "bottom")
+        {
+            return;
+        }
+
+        text.Append("to ").Append(horizontal);
+        if (vertical is not null)
+        {
+            text.Append(horizontal is null ? string.Empty : " ").Append(vertical);
+        }
+    }
+
+    private static string InterpolationSpaceWord(byte space)
+    {
+        for (int i = 0; i < InterpolationSpaceIds.Length; i++)
+        {
+            if (InterpolationSpaceIds[i] + 1 == space)
+            {
+                return InterpolationSpaces[i];
+            }
+        }
+
+        return "srgb";
     }
 
     private static readonly string[] InterpolationSpaces = ["srgb", "srgb-linear", "display-p3", "display-p3-linear", "a98-rgb", "prophoto-rgb", "rec2020", "lab", "oklab", "xyz", "xyz-d50", "xyz-d65", "hsl", "hwb", "lch", "oklch"];
