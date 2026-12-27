@@ -6,6 +6,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- Columns: positioned boxes in flex and grid containers continue into the next column, the room alignment leaves above grid and flex items can be cut, positioned content with an empty flow is balanced, and columns filled under `max-height` end with their content.
 - Animations: CSS keyframes take `sibling-index()` and `sibling-count()`, recomputed when siblings come or go, and `attr()` in a custom property reads the element's attribute.
 - A CSS animation keyframe that sets a custom property with `attr()` now takes the value of the element's attribute.
 - `position: sticky` works for inline boxes, inside anonymous blocks, in scrollers that scroll one axis, in reversed scrollers and beside classic scrollbars; absolutely positioned boxes keep their place in tree order when painted and hit.

@@ -617,7 +617,45 @@ internal sealed partial class Fragmenter
             }
         }
 
+        if (!isRoot && box.Context is FormattingContext.Flex or FormattingContext.Grid && !v.IsGridLanes)
+        {
+            StartGap(in w, firstChild);
+        }
+
         _walk[_wsp++] = w;
+    }
+
+    // Break 3 section 4.1 class C: alignment can leave room between the content edge of a flex or grid container and its first items,
+    // which holds nothing and so can be cut anywhere.
+    private void StartGap(in Walk w, int firstChild)
+    {
+        if (w.AvoidUp || w.KeptWhole)
+        {
+            return;
+        }
+
+        double first = double.PositiveInfinity;
+        for (int c = firstChild; c >= 0; c = _t.NextSiblingOf(c))
+        {
+            if (InFlowBox(c))
+            {
+                first = Math.Min(first, _t.BorderBoxOf(c).Y);
+            }
+        }
+
+        double edge = _t.BorderOf(w.Frag).Top + _t.PaddingOf(w.Frag).Top;
+        if (double.IsPositiveInfinity(first) || first - edge <= Eps)
+        {
+            return;
+        }
+
+        if (_fn == _fillers.Length)
+        {
+            Array.Resize(ref _fillers, _fillers.Length * 2);
+        }
+
+        _fillers[_fn++] = new Filler { Top = w.Top + edge, Bottom = w.Top + first, CloneTop = w.CloneTop, CloneBottom = w.CloneBottom };
+        Add(w.Top + first, w.Top + first, in w, AvoidLevel(in w), false, false, BreakBits.None);
     }
 
     // Items of a reversed flex container (column-reverse, wrap-reverse) come after one another in the tree but not in block order, and
