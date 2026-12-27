@@ -4,6 +4,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+
+- Pages fire `scrollsnapchanging` and `scrollsnapchange` (`SnapEvent`) when the boxes a scroll container is snapped to change.
+
 ### Changed
 
 - An SVG image draws its text with the fonts its own style sheet carries as `data:` addresses.

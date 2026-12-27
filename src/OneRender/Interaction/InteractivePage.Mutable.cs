@@ -815,9 +815,19 @@ public sealed partial class InteractivePage
             DispatchMotionEvents(motion);
         }
 
-        ApplyAnchors();
-        ApplyInitialScrollTargets();
-        outcome |= ClampScrollPositions();
+        _holdSnapEvents = true;
+        try
+        {
+            ApplyAnchors();
+            ApplyInitialScrollTargets();
+            outcome |= ClampScrollPositions();
+        }
+        finally
+        {
+            _holdSnapEvents = false;
+        }
+
+        UpdateAllSnapTargets();
         SettleDetachedHover();
         outcome |= RefreshHover();
         if (!_focused.IsNull && !IsFocusableNode(_focused))
