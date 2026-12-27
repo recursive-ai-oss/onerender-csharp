@@ -534,7 +534,9 @@ public sealed partial class InteractivePage
                     double cy = alignY ? range.ClampY(SnapPosition(a.Y - av.ScrollMarginTop, a.Bottom + av.ScrollMarginBottom, portY, portH, pt, pb, py)) : y;
                     // CSS Scroll Snap 1 §5.2.1: a position that would leave the snap area entirely outside the snapport is not a snap position.
                     // The axis the area does not snap on stays where the scroll is going.
-                    if (SnapAreaVisible(in a, cx, cy, portX, portY, portW, portH, pl, pr, pt, pb, in range))
+                    // What is visible is the snap area: the border box with its scroll-margin around it (§5.1).
+                    var shown = new Rect(a.X - av.ScrollMarginLeft, a.Y - av.ScrollMarginTop, a.Width + av.ScrollMarginLeft + av.ScrollMarginRight, a.Height + av.ScrollMarginTop + av.ScrollMarginBottom);
+                    if (SnapAreaVisible(in shown, cx, cy, portX, portY, portW, portH, pl, pr, pt, pb, in range))
                     {
                         if (_snapAreaCount == _snapAreas.Length)
                         {
@@ -542,7 +544,7 @@ public sealed partial class InteractivePage
                         }
 
                         ref SnapArea sa = ref _snapAreas[_snapAreaCount++];
-                        sa = new SnapArea { X = cx, Y = cy, Box = a, AlignX = alignX, AlignY = alignY };
+                        sa = new SnapArea { X = cx, Y = cy, Box = shown, AlignX = alignX, AlignY = alignY };
                         double extX = Math.Max(0, portW - pl - pr), extY = Math.Max(0, portH - pt - pb);
                         if (alignX && (a.Width + av.ScrollMarginLeft + av.ScrollMarginRight) > extX)
                         {

@@ -92,7 +92,9 @@ internal sealed partial class StyleComputer
         return c;
     }
 
-    private static RuleList<double> ScaledWidths(RuleList<double> w, double f) => new(ScaledArray(w.Lead, f), ScaledArray(w.Auto, f), ScaledArray(w.Trail, f));
+    private static RuleInset Scaled(RuleInset i, double f) => i with { Px = i.Px * f };
+
+    private static RuleList<double> ScaledWidths(RuleList<double> w, double f) => new(ScaledArray(w.Lead, f), ScaledArray(w.Auto, f), ScaledArray(w.Trail, f), w.Runs);
 
     private static double[] ScaledArray(double[] a, double f)
     {
@@ -218,6 +220,14 @@ internal sealed partial class StyleComputer
             case PropertyId.OutlineWidth: d.OutlineWidth *= f; break;
             case PropertyId.ColumnRuleWidth: d.ColumnRules = d.ColumnRules.WithWidths(ScaledWidths(d.ColumnRules.Widths, f)); break;
             case PropertyId.RowRuleWidth: d.RowRules = d.RowRules.WithWidths(ScaledWidths(d.RowRules.Widths, f)); break;
+            case PropertyId.ColumnRuleInsetCapStart: d.ColumnRuleInsets = d.ColumnRuleInsets with { CapStart = Scaled(d.ColumnRuleInsets.CapStart, f) }; break;
+            case PropertyId.ColumnRuleInsetCapEnd: d.ColumnRuleInsets = d.ColumnRuleInsets with { CapEnd = Scaled(d.ColumnRuleInsets.CapEnd, f) }; break;
+            case PropertyId.ColumnRuleInsetJunctionStart: d.ColumnRuleInsets = d.ColumnRuleInsets with { JunctionStart = Scaled(d.ColumnRuleInsets.JunctionStart, f) }; break;
+            case PropertyId.ColumnRuleInsetJunctionEnd: d.ColumnRuleInsets = d.ColumnRuleInsets with { JunctionEnd = Scaled(d.ColumnRuleInsets.JunctionEnd, f) }; break;
+            case PropertyId.RowRuleInsetCapStart: d.RowRuleInsets = d.RowRuleInsets with { CapStart = Scaled(d.RowRuleInsets.CapStart, f) }; break;
+            case PropertyId.RowRuleInsetCapEnd: d.RowRuleInsets = d.RowRuleInsets with { CapEnd = Scaled(d.RowRuleInsets.CapEnd, f) }; break;
+            case PropertyId.RowRuleInsetJunctionStart: d.RowRuleInsets = d.RowRuleInsets with { JunctionStart = Scaled(d.RowRuleInsets.JunctionStart, f) }; break;
+            case PropertyId.RowRuleInsetJunctionEnd: d.RowRuleInsets = d.RowRuleInsets with { JunctionEnd = Scaled(d.RowRuleInsets.JunctionEnd, f) }; break;
             case PropertyId.OutlineOffset: d.OutlineOffset *= f; break;
             case PropertyId.BorderSpacing: d.BorderSpacingH *= f; d.BorderSpacingV *= f; break;
         }

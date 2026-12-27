@@ -2752,6 +2752,6 @@ public sealed partial class FragmentTree
 
         bool cols = source.TryGridTracks(s, 0, out ReadOnlySpan<double> c, out int cb, out int ce);
         bool rows = source.TryGridTracks(s, 1, out ReadOnlySpan<double> r, out int rb, out int re);
-        SetGridTracks(d, cols, cb, ce, c, rows, rb, re, r);
+        SetGridTracks(d, cols, cb, ce, c, rows, rb, re, r, source.GridAreaBasis(s));
     }
 }

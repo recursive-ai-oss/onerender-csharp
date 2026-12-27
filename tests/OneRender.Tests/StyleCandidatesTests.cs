@@ -42,6 +42,8 @@ public class StyleCandidatesTests
         public override string? SheetUrl(PropertyId id) => inner.SheetUrl(id);
 
         public override SpecifiedValue GetSpecified(PropertyId id) => inner.GetSpecified(id);
+
+        public override int TreeOf(PropertyId id) => inner.TreeOf(id);
     }
 
     private static string Declarations(Random random)

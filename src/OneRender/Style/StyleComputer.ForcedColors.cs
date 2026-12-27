@@ -52,7 +52,7 @@ internal sealed partial class StyleComputer
         _r.OutlineColor = Forced(system, PropertyId.OutlineColor, _r.OutlineColor, text);
         _r.TextDecorationColor = Forced(system, PropertyId.TextDecorationColor, _r.TextDecorationColor, text);
         _r.Ext.EmphasisColor = Forced(system, PropertyId.TextEmphasisColor, _r.Ext.EmphasisColor, text);
-        _r.ColumnRuleColor = Forced(system, PropertyId.ColumnRuleColor, _r.ColumnRuleColor, text);
+        _r.ColumnRules = _r.ColumnRules.WithColors(new RuleList<ColorValue>([Forced(system, PropertyId.ColumnRuleColor, _r.ColumnRuleColor, text)], [], []));
         if (!_r.CaretColorAuto)
         {
             _r.CaretColor = Forced(system, PropertyId.CaretColor, _r.CaretColor, text);

@@ -49,6 +49,7 @@ internal sealed partial class AnimationController
             case PropertyId.OutlineOffset:
             case PropertyId.TextDecorationColor:
             case PropertyId.ColumnRuleColor:
+            case PropertyId.RowRuleColor:
             case PropertyId.BoxShadow:
             case PropertyId.TextShadow:
             case PropertyId.Filter:

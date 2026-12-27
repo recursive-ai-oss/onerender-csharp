@@ -1687,17 +1687,12 @@ internal sealed partial class InlineWorker
             // scrolling overflow, it is the bottom margin edge. overflow: clip does not scroll (CSS Overflow 3 §3.1), so the baseline stays
             // on the text; a text field depends on it (probe: the baseline of an input is its text's, not its bottom edge).
             // A button keeps the baseline of its text whatever its overflow, as browsers do for widgets that scroll nothing.
-            // An inline-table sits on the bottom of its first row's content box; any other inline-block on its last line box.
-            double last = b.Context == FormattingContext.Table ? FirstRowContentBottom(f) : LastLineBaseline(f);
+            // An inline-table sits on its first row's baseline, which the table layout worked out (CSS2 section 17.5.3 and 10.8.1); any other
+            // inline-block on its last line box.
+            double last = b.Context == FormattingContext.Table ? f.Baseline : LastLineBaseline(f);
             if (double.IsNaN(last) && b.Context == FormattingContext.Table)
             {
                 last = LastLineBaseline(f, true);
-                if (double.IsNaN(last) && !double.IsNaN(f.Baseline))
-                {
-                    // CSS2 section 17.5.3 and 10.8.1: the first row of the table gives it its baseline even when its cells are empty (the
-                    // bottom of their content, which the table layout worked out).
-                    last = f.Baseline;
-                }
             }
 
             if (bv.Control == OneRender.Forms.ControlKind.Button && (bv.Contain & ContainParts.Layout) != 0)
@@ -2140,63 +2135,6 @@ internal sealed partial class InlineWorker
 
                 off -= cur.BorderBox.Y;
             }
-        }
-
-        return double.NaN;
-    }
-
-    // Where an inline-table sits among text: the bottom edge of the first row's cells' content boxes, below their padding and border, measured
-    // from the table's border edge (a table with a top caption has the caption above it). Browsers set a table on that edge, not on the
-    // text baseline inside its first cell (the user agent sheet makes a row's cells vertical-align: middle). NaN when the table has no row or
-    // the row has a cell on the baseline; the first line's baseline serves then.
-    private static double FirstRowContentBottom(Fragment table)
-    {
-        double off = 0;
-        Fragment cur = table.FirstChild;
-        for (int guard = 0; !cur.IsNull && guard < 64; guard++)
-        {
-            Rect r = cur.BorderBox;
-            if (cur.Kind != FragmentKind.Box)
-            {
-                cur = cur.NextSibling;
-                continue;
-            }
-
-            FormattingContext c = cur.Box.Context;
-            if (c == FormattingContext.TableRow)
-            {
-                double bottom = double.NaN;
-                for (Fragment cell = cur.FirstChild; !cell.IsNull; cell = cell.NextSibling)
-                {
-                    if (cell.Kind != FragmentKind.Box || cell.Box.Context != FormattingContext.TableCell)
-                    {
-                        continue;
-                    }
-
-                    if (cell.Box.Values.VerticalAlign is not (VerticalAlignKind.Top or VerticalAlignKind.Bottom or VerticalAlignKind.Middle))
-                    {
-                        // A cell on the baseline gives the row a baseline of its own: the first line's.
-                        return double.NaN;
-                    }
-
-                    if (double.IsNaN(bottom))
-                    {
-                        Rect cb = cell.BorderBox;
-                        bottom = off + r.Y + cb.Y + cb.Height - cell.Border.Bottom - cell.Padding.Bottom;
-                    }
-                }
-
-                return bottom;
-            }
-
-            if (c is FormattingContext.TableRowGroup or FormattingContext.TableHeaderGroup or FormattingContext.TableFooterGroup)
-            {
-                off += r.Y;
-                cur = cur.FirstChild;
-                continue;
-            }
-
-            cur = cur.NextSibling;
         }
 
         return double.NaN;

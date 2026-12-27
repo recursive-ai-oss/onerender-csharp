@@ -631,7 +631,6 @@ public static class ComputedStyleSerializer
                 // Transforms 2 §7: the computed value keeps 0; the engine clamps to 1px, which is the used value.
                 return engine == "1px" && source.GetPropertyValue(property).StartsWith('0') ? "0px" : engine;
             case "outline-width":
-            case "column-rule-width":
                 return WidthIgnoringStyle(property, engine, source);
             default:
                 return engine;
@@ -907,7 +906,13 @@ public static class ComputedStyleSerializer
             return null;
         }
 
-        double basis = parent.BorderBox.Width - parent.Border.Horizontal - parent.Padding.Horizontal;
+        // A grid item's containing block is its grid area (CSS Grid 2 section 6).
+        double basis = fragment.GridAreaBasis;
+        if (double.IsNaN(basis) || parent.Box.Context != FormattingContext.Grid)
+        {
+            basis = parent.BorderBox.Width - parent.Border.Horizontal - parent.Padding.Horizontal;
+        }
+
         return Px(margin.Value / 100 * basis);
     }
 

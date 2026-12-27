@@ -94,7 +94,7 @@ public sealed partial class InteractivePage : IEffectSight
         PropertyId.BackgroundPositionX or PropertyId.BackgroundPositionY or PropertyId.BackgroundSize or PropertyId.BackgroundRepeat => Reach.BackgroundPlacement,
         PropertyId.BackgroundColor or PropertyId.BackgroundImage => Reach.Background,
         PropertyId.Color or PropertyId.BorderTopColor or PropertyId.BorderRightColor or PropertyId.BorderBottomColor or PropertyId.BorderLeftColor
-            or PropertyId.OutlineColor or PropertyId.TextDecorationColor or PropertyId.ColumnRuleColor or PropertyId.ClipPath
+            or PropertyId.OutlineColor or PropertyId.TextDecorationColor or PropertyId.ColumnRuleColor or PropertyId.RowRuleColor or PropertyId.ClipPath
             or PropertyId.BorderTopLeftRadius or PropertyId.BorderTopRightRadius or PropertyId.BorderBottomRightRadius or PropertyId.BorderBottomLeftRadius
             or PropertyId.ObjectPosition or PropertyId.MixBlendMode or PropertyId.PointerEvents => Reach.Other,
         // Layout, and what moves a box in ways not bounded here (transform-origin, offset-path).

@@ -69,7 +69,7 @@ internal sealed class GapJoiner
                 return junction ? -(crossW + crossRule) / 2 : 0;
             }
 
-            return inset.Percent ? inset.Value / 100 * crossW : inset.Value;
+            return inset.Px + (inset.Percent / 100 * crossW);
         }
 
         /// <summary>
@@ -167,7 +167,7 @@ internal sealed class GapJoiner
                         Start = (float)p0,
                         End = (float)p1,
                     };
-                    // In a flex container the segments that overlap (overlap-join extends both into the junction) are one decoration, so a translucent colour is painted once.
+                    // In flex lines and multi-column rows the segments that overlap (overlap-join extends both into the junction) are one decoration, so a translucent colour is painted once.
                     if (mergeOverlaps && havePending && rec.Start < pending.End - 1e-3f && pending.Start < rec.End - 1e-3f)
                     {
                         pending.Start = Math.Min(pending.Start, rec.Start);

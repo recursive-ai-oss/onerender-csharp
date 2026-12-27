@@ -96,7 +96,7 @@ internal sealed partial class Fragmenter
 
             if (!double.IsNaN(found))
             {
-                Note(plan, curSpan, found, ref best, ref bestUnit, last);
+                Note(plan, curSpan, y + r.Y, found, ref best, ref bestUnit, last);
             }
 
             if (descend)
@@ -118,8 +118,9 @@ internal sealed partial class Fragmenter
         return best;
     }
 
-    // Maps a baseline at strip offset v to where the columns put it, and keeps the earliest unit's smallest value.
-    private void Note(in PlanRecord plan, int span, double v, ref double best, ref int bestUnit, bool last)
+    // Maps a baseline at strip offset v to where the columns put it, and keeps the earliest unit's smallest value. The row and column
+    // are those of the box that has the baseline, by its top: a baseline on the box's bottom edge is at the next column's start.
+    private void Note(in PlanRecord plan, int span, double top, double v, ref double best, ref int bestUnit, bool last)
     {
         int unit, column = 0;
         double outY;
@@ -132,7 +133,7 @@ internal sealed partial class Fragmenter
         else
         {
             int row = 0;
-            while (row < plan.SpanCount && _spans[plan.SpanStart + row].Bottom <= v + Eps)
+            while (row < plan.SpanCount && _spans[plan.SpanStart + row].Bottom <= top + Eps)
             {
                 row++;
             }
@@ -149,7 +150,7 @@ internal sealed partial class Fragmenter
             }
 
             int k = 0;
-            while (k < rec.FkCount - 1 && v >= _pYe[rec.FkStart + k] - Eps)
+            while (k < rec.FkCount - 1 && top >= _pYe[rec.FkStart + k] - Eps)
             {
                 k++;
             }
