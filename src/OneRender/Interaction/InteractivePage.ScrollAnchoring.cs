@@ -811,13 +811,13 @@ public sealed partial class InteractivePage
             }
         }
 
-        ResnapAll(count);
+        ResnapAll(count, animate: true);
     }
 
     // Snaps every snap container after a layout. Records say where a container rested before the edits: it goes back to the same areas when they
     // still align, and to the nearest snap position otherwise. A container with no record (new, or its snap type was just set) goes to the
-    // nearest snap position, unless a smooth scroll is moving it.
-    private void ResnapAll(int count)
+    // nearest snap position, unless a smooth scroll is moving it. With animate, that last move follows the box's own scroll-behavior.
+    private void ResnapAll(int count, bool animate = false)
     {
         FragmentTree tree = _page.Fragments;
         if (tree.Count == 0)
@@ -841,7 +841,7 @@ public sealed partial class InteractivePage
 
         if (_page.Boxes.Root.Values.ScrollSnapType != ScrollSnapAxis.None && !HasSnapRecord(count, true, default))
         {
-            ResnapNearest(true, -1);
+            ResnapNearest(true, -1, animate);
         }
 
         for (int f = 0, n = MayHaveSnapContainers ? tree.Count : 0; f < n; f++)
@@ -850,7 +850,7 @@ public sealed partial class InteractivePage
             Fragment candidate = tree.Make(f);
             if (!tree.IsDead(f) && !candidate.Box.IsNull && candidate.Box.Values.ScrollSnapType != ScrollSnapAxis.None && _hits.IsSnapContainer(f) && !HasSnapRecord(count, false, tree.Make(f).Box.Node))
             {
-                ResnapNearest(false, f);
+                ResnapNearest(false, f, animate);
             }
         }
     }
@@ -880,11 +880,22 @@ public sealed partial class InteractivePage
         return false;
     }
 
-    private void ResnapNearest(bool viewport, int fragment)
+    private void ResnapNearest(bool viewport, int fragment, bool animate)
     {
         BoxScrollState(viewport, fragment, out double ox, out double oy, out ScrollRange range);
         double tx = ox, ty = oy;
         SnapDestination(viewport, fragment, in range, true, true, ref tx, ref ty);
+        if (animate && ScrollBoxValues(viewport, fragment).ScrollBehavior == ScrollBehaviorKind.Smooth)
+        {
+            Node node = viewport ? default : NodeOfFragment(fragment);
+            if ((SnapScroll(tx) != ox || SnapScroll(ty) != oy) && !IsScrollingSmoothly(viewport, node))
+            {
+                StartSmooth(viewport, node, ox, oy, SnapScroll(tx), SnapScroll(ty));
+            }
+
+            return;
+        }
+
         MoveSnapped(viewport, fragment, ox, oy, tx, ty);
     }
 
