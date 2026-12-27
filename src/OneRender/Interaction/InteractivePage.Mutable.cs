@@ -69,6 +69,7 @@ public sealed partial class InteractivePage
         // in place from the start and not only once a host asks for the event document.
         document.EventHooks ??= created._bridge;
         created.ApplyInitialScrollTargets();
+        created.SyncScrollControlsAtFlush(cancellationToken);
         return created;
     }
 
@@ -125,6 +126,7 @@ public sealed partial class InteractivePage
         RunAutofocus();
         StartWaitingAnimations();
         outcome |= SyncAnchorScroll(cancellationToken);
+        outcome |= SyncScrollControlsAtFlush(cancellationToken);
         return outcome;
     }
 

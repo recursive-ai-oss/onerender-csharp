@@ -122,12 +122,16 @@ public sealed partial class HtmlFrontEnd
         }
 
         int groupPlace = ov.Ext.ScrollMarkerGroup & 3;
-        if (parent >= 0 && ov.IsScrollContainer && groupPlace != 0 && styles.GetPseudoStyle(owner, PseudoElementKind.ScrollMarkerGroup) is { } group)
+        if ((parent < 0 || ov.IsScrollContainer) && groupPlace != 0 && styles.GetPseudoStyle(owner, PseudoElementKind.ScrollMarkerGroup) is { } group)
         {
             // CSS Overflow 5 section 3.1: the group is a sibling of the container, in front of it for before and after it for after. It is added
             // once the container is complete, since the markers it holds are the scroll targets inside.
-            // It inherits from the container, which is not its parent.
-            if (CreatePseudoNode(StyledNodeKind.ScrollMarkerGroup, group, parent, owner, depth, styles, PseudoElementKind.ScrollMarkerGroup, ownerIdx, groupPlace == 1 ? ownerIdx : -1))
+            // It inherits from the container, which is not its parent. The root element, which the viewport scrolls, has no parent to share with
+            // a sibling, so its group is its own first or last child.
+            bool made = parent >= 0
+                ? CreatePseudoNode(StyledNodeKind.ScrollMarkerGroup, group, parent, owner, depth, styles, PseudoElementKind.ScrollMarkerGroup, ownerIdx, groupPlace == 1 ? ownerIdx : -1)
+                : CreatePseudoNode(StyledNodeKind.ScrollMarkerGroup, group, ownerIdx, owner, depth, styles, PseudoElementKind.ScrollMarkerGroup, ownerIdx, groupPlace == 1 ? _tree.FirstChildOf(ownerIdx) : -1);
+            if (made)
             {
                 int groupIdx = _madePseudo;
                 _tree.SetPartOwner(groupIdx, owner.Index);
@@ -140,17 +144,36 @@ public sealed partial class HtmlFrontEnd
         }
     }
 
-    // CSS Overflow 5 section 3.3: every element under the scroll container (down to, but not into, another container that has a group of its own)
-    // whose ::scroll-marker has content gets a marker in the container's group, in tree order.
+    // CSS Overflow 5 section 3.1.4 asks the user agent to size contain the group, so that generating markers does not move what is around it.
+    // As the reference browser does, a group taken out of the flow moves nothing and keeps the size of its markers; either way it is layout contained.
+    private StyleId ContainScrollMarkerGroup(StyleId style)
+    {
+        ComputedValues v = _tree.Styles[style];
+        v.Display = v.Display.IsContents ? DisplayType.Block : v.Display.Blockified(); // a sibling of the container, not text beside it
+        v.Contain |= v.Position is PositionKind.Absolute or PositionKind.Fixed ? ContainParts.Layout : ContainParts.Layout | ContainParts.Size;
+        return _tree.Styles.Derive(style, in v);
+    }
+
+    // CSS Overflow 5 section 3.3: every element the scroll container scrolls (down to, but not into, another container that has a group of its own)
+    // whose ::scroll-marker has content gets a marker in the container's group, in tree order. An absolutely or fixed positioned box whose
+    // containing block lies outside the container is not scrolled by it, and neither is anything inside that box.
     private void AddScrollMarkers(StyleSource styles, Node scroller, int groupIdx, int depth)
     {
+        // Per open ancestor, from the container down: whether an absolute (bit 0) or a fixed (bit 1) box below it is still scrolled by the container.
+        var holds = new List<int> { _tree.FindBySource(scroller.Index) is { IsNull: false } box ? Holds(box, scroller) : 0 };
         Node cur = scroller.FlatFirstChild;
         while (!cur.IsNull)
         {
             bool descend = false;
-            if (cur.IsElement && _tree.FindBySource(cur.Index) is { IsNull: false } sn && !sn.Values.Display.IsNone)
+            int below = holds[^1];
+            if (cur.IsElement && _tree.FindBySource(cur.Index) is { IsNull: false } sn && !sn.Values.Display.IsNone && !Escapes(sn, below))
             {
                 descend = true;
+                if (!sn.Values.Display.IsContents)
+                {
+                    below |= Holds(sn, cur);
+                }
+
                 if (styles.GetPseudoStyle(cur, PseudoElementKind.ScrollMarker) is { } ms
                     && CreatePseudoNode(StyledNodeKind.ScrollMarker, ms, groupIdx, cur, depth, styles, PseudoElementKind.ScrollMarker, sn.Index))
                 {
@@ -164,6 +187,11 @@ public sealed partial class HtmlFrontEnd
             }
 
             Node next = descend ? cur.FlatFirstChild : default;
+            if (!next.IsNull)
+            {
+                holds.Add(below);
+            }
+
             while (next.IsNull && !cur.IsNull)
             {
                 next = cur.FlatNextSibling;
@@ -174,11 +202,32 @@ public sealed partial class HtmlFrontEnd
                     {
                         return;
                     }
+
+                    holds.RemoveAt(holds.Count - 1);
                 }
             }
 
             cur = next;
         }
+    }
+
+    private static bool Escapes(StyledNode node, int holds) => node.Values.Position switch
+    {
+        PositionKind.Absolute => (holds & 1) == 0,
+        PositionKind.Fixed => (holds & 2) == 0,
+        _ => false,
+    };
+
+    // What the element's box contains of the positioned boxes below it (CSS Position 3 section 2.1). The viewport scrolls everything.
+    private static int Holds(StyledNode node, Node element)
+    {
+        if (!element.FlatParent.IsElement) // the root element
+        {
+            return 3;
+        }
+
+        ComputedValues v = node.Values;
+        return (BoxTree.FormsContainingBlock(in v, false) ? 1 : 0) | (BoxTree.FormsContainingBlock(in v, true) ? 2 : 0);
     }
 
     // The page's memory of the columns the last layout made (see ColumnMarkerState); null for a front end that builds without a page.

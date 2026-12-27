@@ -6,9 +6,22 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+<<<<<<< HEAD
 - Scroll anchoring keeps the viewport still for text and absolutely positioned content, prefers the focused text field, and leaves the position alone when a box enters or leaves the flow, when `overflow-anchor: none` arrives with the change and after an editing command. A relative scroll past the last snap area of a mandatory container stays on it.
+=======
+- The static position of a positioned box in a table cell follows the cell's vertical alignment.
+- Percentage columns of a table inside a cell no longer widen the outer table's column.
+- A positioned box whose insets leave less than no room gets an empty room at its stronger inset (CSS Position 3 section 4.1).
+- `align-content` on a block inside columns applies; `last baseline` falls back to the end; content taller than its box stays at the start unless the alignment is `unsafe`.
+- `stretch` sizes: a box on a line keeps both block margins; `min-width` and `max-width: stretch` of a positioned box respect its insets; a flex item's stretch cross size fills its line.
+- A positioned child of a grid that is its containing block, with no placement, is placed against the padding box; an area ending at a grid line ends before the gap (CSS Grid 2 section 9).
+<<<<<<< HEAD
+- Scroll markers and their group: the group exists whether or not a rule styles it and is size contained, markers look like links by default, boxes the container does not scroll get no marker, and a live page shows the current marker before it is first scrolled.
+=======
+>>>>>>> wt/after-1130
 - The pictures of inline SVG `image` and `feImage` elements are drawn when the rasterizer's image resolver is not an `ImageStore`, such as a host's wrapper of one.
 - `transform-box: fill-box` and `stroke-box` on a CSS box act as `content-box` and `border-box`, and inline SVG text is drawn with `@font-face` files that only the SVG names, also when the host sets no `SvgFontCatalog`.
+>>>>>>> wt/after-1130
 - A column break that would fall among a box's bottom padding and border falls before them, at the end of its content.
 - `getComputedStyle` resolves a grid item's percentage margins against its grid area, as layout does.
 - A grid without a baseline-aligned item takes its first baseline from the first item in row-major grid order, and its last from the last, not by document order; a grid item with an auto block margin takes no part in baseline alignment.
