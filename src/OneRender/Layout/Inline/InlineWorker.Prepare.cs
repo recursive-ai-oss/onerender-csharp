@@ -441,6 +441,11 @@ internal sealed partial class InlineWorker
             }
 
             ref readonly ComputedValues v = ref V(e.Box);
+            if (v.TextWrapMode == TextWrapModeKind.Wrap && v.LineBreak != LineBreakKind.Anywhere && IsChinese(e.Box))
+            {
+                AllowChineseQuoteBreaks(e.Start, e.Start + e.Len);
+            }
+
             if (v.TextWrapMode != TextWrapModeKind.Wrap || v.LineBreak is LineBreakKind.Strict or LineBreakKind.Anywhere)
             {
                 continue;
@@ -481,6 +486,20 @@ internal sealed partial class InlineWorker
                 {
                     _opp[p] = OppAllowed;
                 }
+            }
+        }
+    }
+
+    // Chinese sets the curly quotation marks full width and writes no space around them, so a line may break before an opening one and
+    // after a closing one between ideographs, where UAX #14 (class QU) otherwise holds them to both neighbours.
+    private void AllowChineseQuoteBreaks(int start, int end)
+    {
+        for (int p = Math.Max(1, start); p < end; p++)
+        {
+            if (_opp[p] == OppNone && _gs[p] != 0
+                && ((_t[p] is '\u2018' or '\u201C' && IsCjk(_t[p - 1])) || (_t[p - 1] is '\u2019' or '\u201D' && IsCjk(_t[p]))))
+            {
+                _opp[p] = OppAllowed;
             }
         }
     }
@@ -548,6 +567,7 @@ internal sealed partial class InlineWorker
 
         AdjustOpportunities();
         ComputeAutospace(n);
+        ComputeSpacingTrim(n);
         MoveBreaksPastClosers(n);
         if (_hasMarkerEnd)
         {
@@ -1629,7 +1649,8 @@ internal sealed partial class InlineWorker
     // How far a ruby may reach over the text starting at paragraph index `at` and going in direction `step`, at most `limit`.
     private double OverhangAllowance(byte mode, int at, int step, double noteSize, double limit)
     {
-        if (at < 0 || at >= _n)
+        // The legacy value none overlaps nothing.
+        if (mode == 1 || at < 0 || at >= _n)
         {
             return 0;
         }
@@ -1652,7 +1673,8 @@ internal sealed partial class InlineWorker
         }
 
         double sum = 0;
-        for (int i = at; i >= 0 && i < _n && sum < limit; i += step)
+        // The bound keeps a long run of spaces without width from being walked for every ruby beside it.
+        for (int i = at, seen = 0; i >= 0 && i < _n && sum < limit && seen < 256; i += step, seen++)
         {
             char c = _t[i];
             if (c is >= '\u2066' and <= '\u2069' or >= '\u202A' and <= '\u202E' or '\u200E' or '\u200F' or '\u061C')
@@ -1660,13 +1682,19 @@ internal sealed partial class InlineWorker
                 continue;
             }
 
-            double w;
             int owner = -1;
+            double tab = 0;
             for (int r = 0; r < _rawN; r++)
             {
-                if (_raw[r].Kind == EK.Text && i >= _raw[r].Start && i < _raw[r].Start + _raw[r].Len)
+                if (_raw[r].Kind is EK.Text or EK.Tab && i >= _raw[r].Start && i < _raw[r].Start + _raw[r].Len)
                 {
                     owner = _raw[r].Box;
+                    if (_raw[r].Kind == EK.Tab)
+                    {
+                        ref readonly ComputedValues bv = ref V(owner);
+                        tab = bv.TabSize.Kind == LengthKind.Px ? bv.TabSize.Value : bv.TabSize.Value * _fonts.Shape(" ", in bv).Width;
+                    }
+
                     break;
                 }
             }
@@ -1677,26 +1705,30 @@ internal sealed partial class InlineWorker
             }
 
             ref readonly ComputedValues tv = ref V(owner);
-            bool space = c == '\u00A0' || c == '\u3000' || (c == ' ' && (_cf[i] & CfPreserved) != 0)
-                || (char.GetUnicodeCategory(c) == System.Globalization.UnicodeCategory.SpaceSeparator && c != ' ');
-            if (space)
+            if (tab > 0)
             {
-                w = c == '\u3000' ? tv.FontSize : _fonts.Shape(c.ToString(), in tv).Width;
-                sum += w;
+                sum += tab;
                 continue;
             }
 
-            bool wide = c >= '\u3000' && c <= '\u30FF' || c >= '\uFF00' && c <= '\uFFEF';
-            if (wide)
+            // Spaces of every kind, collapsible ones included, may be covered whole.
+            if (char.GetUnicodeCategory(c) == System.Globalization.UnicodeCategory.SpaceSeparator)
             {
-                var cat = char.GetUnicodeCategory(c);
-                // The blank half of a fullwidth bracket lies away from its text: the opening one on its start side, the closing one on its end side.
-                // A ruby before the character meets its start side, a ruby after meets its end side.
-                if (step > 0 && cat == System.Globalization.UnicodeCategory.OpenPunctuation || step < 0 && cat == System.Globalization.UnicodeCategory.ClosePunctuation)
+                sum += c == '\u3000' ? tv.FontSize : _fonts.Shape(c.ToString(), in tv).Width;
+                continue;
+            }
+
+            // So may the blank part of a fullwidth mark that text-spacing-trim has left in place. It lies away from the mark's text: half
+            // on the start side of an opening mark, half on the end side of a closing one, a quarter on each side of a centred one.
+            byte t = _hasTrim ? _tr[i] : (byte)0;
+            if ((t & TrCollapsed) == 0)
+            {
+                int cls = t & TrClassMask;
+                if ((step > 0 && cls == TrOpen) || (step < 0 && cls == TrClose))
                 {
                     sum += tv.FontSize / 2;
                 }
-                else if (c == '\u30FB')
+                else if (cls == TrMiddle)
                 {
                     sum += tv.FontSize / 4;
                 }

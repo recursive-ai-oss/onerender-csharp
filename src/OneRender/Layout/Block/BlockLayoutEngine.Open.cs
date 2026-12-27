@@ -337,7 +337,7 @@ public sealed partial class BlockLayoutEngine
                 }
                 else
                 {
-                    double frac = StaticFraction(v.JustifySelf, rtl, v.Direction == DirectionKind.Rtl);
+                    double frac = SelfFraction(v.JustifySelf, in v, rtl, inlineAxis: true);
                     if (freeW < 0 && v.JustifySelfOverflow == AlignOverflowKind.Safe)
                     {
                         frac = rtl ? 1 : 0;
@@ -349,6 +349,13 @@ public sealed partial class BlockLayoutEngine
             }
             else
             {
+                // CSS Align 3 §6.1: stretch asks an orthogonal box with an automatic width to fill the line, which normal does not do.
+                if (c.Kind != BoxKind.Replaced && replaced && !shrink && !isFloat && !forced && !parentIsFlex && !tableCell
+                    && v.JustifySelf == AlignKind.Stretch && v.Width.IsAuto)
+                {
+                    replacedW = availContent;
+                }
+
                 ResolveBoxWidth(c, in v, replaced, replacedW, w, w, gutterInWidth ? ph + gutL + gutR : ph, gutterInWidth ? gutL + gutR : 0, shrink, rtl, mlAuto, mrAuto, mlv, mrv, ratioW, tMinW, tMaxW, out borderW, out ml, out mr, out contentW);
             }
         }
@@ -716,7 +723,9 @@ public sealed partial class BlockLayoutEngine
 
             double lOvL = ovL0, lOvT = ovT0, lOvR = ovR0, lOvB = ovB0;
             TransformOverflow(in v, borderW, bh, ref lOvL, ref lOvT, ref lOvR, ref lOvB);
-            Attach(pi, x, y, borderW, bh, mb, QuirkyEnd(in v, false), double.NaN, lOvL, lOvT, lOvR, lOvB, false, false, relDx, relDy);
+            // A flex item whose blocks only stack the other way still has a baseline to share with its line (Flexbox 1 section 8.3).
+            double shared = island && (_frames[pi].Flags & FrameFlags.Flex) != 0 ? _out.BaselineOf(rf.Index) : double.NaN;
+            Attach(pi, x, y, borderW, bh, mb, QuirkyEnd(in v, false), shared, lOvL, lOvT, lOvR, lOvB, false, false, relDx, relDy);
             RecordTop(pi, rf, mt, mr, mb, ml);
             return;
         }

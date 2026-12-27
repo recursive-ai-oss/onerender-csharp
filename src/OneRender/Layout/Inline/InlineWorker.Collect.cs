@@ -176,6 +176,7 @@ internal sealed partial class InlineWorker
         Array.Resize(ref _src, size);
         Array.Resize(ref _cf, size);
         Array.Resize(ref _asp, size);
+        Array.Resize(ref _tr, size);
         Array.Resize(ref _lv, size);
         _opp = new byte[size + 1];
         _soft = new byte[size + 1];

@@ -116,6 +116,13 @@ public sealed partial class BlockLayoutEngine
             }
         }
 
+        if (!row)
+        {
+            MeasureColumnBaselines(fi);
+            fx = ref _fx[fi];
+        }
+
+
         // §9.4 steps 8 and 9: the cross size of each line.
         double sumCross = 0;
         for (int l = 0; l < fx.LineCount; l++)
@@ -140,39 +147,40 @@ public sealed partial class BlockLayoutEngine
                     continue;
                 }
 
-                if (!row)
+                // The baseline's distance from the low edge of the item's border box in the container's flow frame.
+                bool last = (it.Flags & LastBaselineFlag) != 0;
+                bool vertical = v.OwnFrame != FlowFrame.HorizontalTb;
+                double at;
+                if (row)
                 {
-                    // Baseline of an inline-axis (column) item: its physical left edge, or its right edge for a last baseline.
-                    if ((it.Flags & LastBaselineFlag) == 0)
+                    at = last ? it.TrialBaseLast : it.TrialBase;
+                    if (double.IsNaN(at))
                     {
-                        it.BaseAbove = it.CS + (fx.CrossRev ? it.HypoCross : 0);
-                        it.BaseBelow = outer - it.BaseAbove;
-                        line.MaxAbove = Math.Max(line.MaxAbove, it.BaseAbove);
-                        line.MaxBelow = Math.Max(line.MaxBelow, it.BaseBelow);
-                    }
-                    else
-                    {
-                        it.BaseBelow = it.CE + (fx.CrossRev ? it.HypoCross : 0);
-                        it.BaseAbove = outer - it.BaseBelow;
-                        line.MaxAboveLast = Math.Max(line.MaxAboveLast, it.BaseAbove);
-                        line.MaxBelowLast = Math.Max(line.MaxBelowLast, it.BaseBelow);
+                        at = SynthesizedBaseline(in it, it.HypoCross, in v);
                     }
                 }
-                else if ((it.Flags & LastBaselineFlag) == 0)
+                else
                 {
-                    double bt = double.IsNaN(it.TrialBase) ? SynthesizedBaseline(in it, it.HypoCross, v.OwnFrame != FlowFrame.HorizontalTb) : it.TrialBase;
-                    // The baseline is measured from the side the box starts at in the writing mode; with wrap-reverse the line starts at the
-                    // opposite side, so the distance from the line's start edge is measured the other way (Flexbox §8.3).
-                    it.BaseAbove = it.CS + (fx.CrossRev ? it.HypoCross - bt : bt);
-                    it.BaseBelow = outer - it.BaseAbove;
+                    // A column's cross axis has no baseline of horizontal text: those items are synthesized.
+                    at = (it.Flags & MeasureBaselineFlag) != 0 ? it.CrossBase : double.NaN;
+                    if (double.IsNaN(at))
+                    {
+                        // In a horizontal container the left edge stands for a first baseline and the right edge for a last one; a vertical
+                        // one shares central baselines.
+                        at = vertical && InlineWorker.CentralBaseline(in v) ? it.HypoCross / 2 : last ? it.HypoCross : 0;
+                    }
+                }
+
+                // Measured from the side the line starts at, which wrap-reverse turns around (Flexbox §8.3).
+                it.BaseAbove = it.CS + (fx.CrossRev ? it.HypoCross - at : at);
+                it.BaseBelow = outer - it.BaseAbove;
+                if ((it.Flags & BaselineEndFlag) == 0)
+                {
                     line.MaxAbove = Math.Max(line.MaxAbove, it.BaseAbove);
                     line.MaxBelow = Math.Max(line.MaxBelow, it.BaseBelow);
                 }
                 else
                 {
-                    double bl = double.IsNaN(it.TrialBaseLast) ? SynthesizedBaseline(in it, it.HypoCross, v.OwnFrame != FlowFrame.HorizontalTb) : it.TrialBaseLast;
-                    it.BaseBelow = it.CE + (fx.CrossRev ? bl : it.HypoCross - bl);
-                    it.BaseAbove = outer - it.BaseBelow;
                     line.MaxAboveLast = Math.Max(line.MaxAboveLast, it.BaseAbove);
                     line.MaxBelowLast = Math.Max(line.MaxBelowLast, it.BaseBelow);
                 }
@@ -310,7 +318,7 @@ public sealed partial class BlockLayoutEngine
                 it.MaxC = double.PositiveInfinity;
                 it.HypoCross = it.Cross = 0;
                 it.AutoMask = 0;
-                it.Flags &= ~(NeedBaseTrial | NeedMinTrial | NeedCrossTrial | BaselineFlag | LastBaselineFlag | BasisCalcFlag);
+                it.Flags &= ~(NeedBaseTrial | NeedMinTrial | NeedCrossTrial | BaselineFlag | LastBaselineFlag | BasisCalcFlag | BaselineEndFlag | MeasureBaselineFlag);
                 it.Align = AlignKind.FlexStart;
             }
         }
@@ -422,7 +430,7 @@ public sealed partial class BlockLayoutEngine
             }
             else if ((it.Flags & BaselineFlag) != 0)
             {
-                off = (it.Flags & LastBaselineFlag) == 0 ? line.MaxAbove - it.BaseAbove : lineC - (line.MaxBelowLast - it.BaseBelow) - outer;
+                off = (it.Flags & BaselineEndFlag) == 0 ? line.MaxAbove - it.BaseAbove : lineC - (line.MaxBelowLast - it.BaseBelow) - outer;
             }
             else
             {
@@ -494,22 +502,55 @@ public sealed partial class BlockLayoutEngine
         }
     }
 
-    // Box Alignment 3 section 9.1 and Writing Modes 3 section 5.2.1: an item with no baseline of its own gets one from its border box on its
-    // dominant baseline, which is the central one (the middle of the box across the lines) in a vertical writing mode whose text is not
-    // sideways and the alphabetic one (the end edge) otherwise.
-    private double SynthesizedBaseline(in FlexItem it, double borderBoxCross, bool containerVertical)
+    // Box Alignment 3 section 9.1 and Writing Modes 3 section 5.2.1: an item with no baseline of its own gets one from its border box on the
+    // container's dominant baseline, which is the central one (the middle of the box across the lines) in a vertical writing mode whose text
+    // is not sideways and the alphabetic one (the end edge) otherwise.
+    private double SynthesizedBaseline(in FlexItem it, double borderBoxCross, in ComputedValues container)
     {
-        ref readonly ComputedValues v = ref _boxes.Make(it.Box).Values;
-        // A vertical item in a vertical container shares its central baseline; across writing modes the border box edge stands in.
-        bool central = containerVertical && v.WritingMode is WritingModeKind.VerticalRl or WritingModeKind.VerticalLr && v.TextOrientation != TextOrientationKind.Sideways;
-        if (central)
+        if (container.OwnFrame != FlowFrame.HorizontalTb && InlineWorker.CentralBaseline(in container))
         {
             return borderBoxCross / 2;
         }
 
         // The alphabetic baseline of sideways text in vertical-lr lies on the line's left (block-start) side; elsewhere the border box's far
         // edge in the writing mode's block direction stands in (Box Alignment 3 §9.1, Writing Modes 4 §3.3).
-        return v.WritingMode == WritingModeKind.VerticalLr ? 0 : borderBoxCross;
+        return _boxes.Make(it.Box).Values.WritingMode == WritingModeKind.VerticalLr ? 0 : borderBoxCross;
+    }
+
+    // A column's cross axis is the container's inline axis, so an item whose lines run along the main axis flows across the container's own
+    // and is measured in its frame: where its first or last baseline falls, from the low edge of the cross axis.
+    private void MeasureColumnBaselines(int fi)
+    {
+        int s = _fx[fi].ItemStart, n = _fx[fi].ItemCount;
+        for (int k = 0; k < n; k++)
+        {
+            // Layout of an item may move the item and frame arrays, so everything is copied out first.
+            FlexItem it = _items[s + k];
+            if ((it.Flags & MeasureBaselineFlag) == 0)
+            {
+                continue;
+            }
+
+            _items[s + k].CrossBase = double.NaN;
+            Box b = _boxes.Make(it.Box);
+            ComputedValues v = b.Values;
+            if (b.Kind != BoxKind.Container || !v.IsFlowRoot || !IsFlowRootContext(b.Context) || ++_flexWork > _flexBudget)
+            {
+                continue;
+            }
+
+            FlowFrame container = _boxes.Make(_fx[fi].BoxIdx).Values.OwnFrame;
+            _measureRootLast = (it.Flags & LastBaselineFlag) != 0;
+            _trialNesting++;
+            MeasureFlowRoot(b, _out.Count == 0 ? default : _out.Root, in v, double.NaN, it.Target + it.PBMain, FixedPadding(b.Index, in v), 0, double.NaN, double.NaN, out _, out _);
+            _trialNesting--;
+            double baseline = b.FirstChild.IsNull ? double.NaN : _measureRootLast ? _measuredRootLastBaseline : _measuredRootBaseline;
+            _measureRootLast = false;
+            // Measured from the item's block start: turned to the page's left or top, then to the frame's low edge.
+            bool fromLow = StartIsLow(v.OwnFrame, v.Direction == DirectionKind.Rtl, container != FlowFrame.HorizontalTb);
+            double fromPageLow = fromLow ? baseline : it.HypoCross - baseline;
+            _items[s + k].CrossBase = container != FlowFrame.SidewaysLr ? fromPageLow : it.HypoCross - fromPageLow;
+        }
     }
 
     /// <summary>Flexbox §8.5: the container's first baseline, relative to its content box (NaN when it has no items).</summary>
@@ -534,7 +575,7 @@ public sealed partial class BlockLayoutEngine
         if (double.IsNaN(b))
         {
             // Flexbox §8.5: an item without a baseline contributes one synthesized from its border box.
-            b = fx.Row ? SynthesizedBaseline(in it, it.Cross, _boxes.Make(fx.BoxIdx).Values.OwnFrame != FlowFrame.HorizontalTb) : it.Cross;
+            b = fx.Row ? SynthesizedBaseline(in it, it.Cross, in _boxes.Make(fx.BoxIdx).Values) : it.Cross;
             if (!fx.Row)
             {
                 b = it.Target + it.PBMain;

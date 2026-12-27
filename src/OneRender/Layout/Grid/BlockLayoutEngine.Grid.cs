@@ -128,6 +128,8 @@ public sealed partial class BlockLayoutEngine
         public double MR;
         public double MT;
         public double MB;
+        public double AreaWidth; // the column size of the item's grid area, which percentages of its margins and padding are of
+        public bool HasAreaWidth;
         public double MeasH;
         public double MeasBase;
         public double MeasLastBase;

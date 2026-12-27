@@ -54,18 +54,32 @@ internal sealed partial class InlineWorker
         };
     }
 
+    // A combining mark or variation selector takes the class of the character it follows (CSS Text 4 section 8.4: the classes are of
+    // typographic character units).
     private int AutospaceClassBefore(int p, out int start)
     {
         // The character that ends at index p (exclusive).
-        start = p - 1;
-        if (p >= 2 && char.IsLowSurrogate(_t[p - 1]) && char.IsHighSurrogate(_t[p - 2]))
+        while (true)
         {
-            start = p - 2;
-            return AutospaceClass(char.ConvertToUtf32(_t[p - 2], _t[p - 1]));
-        }
+            start = p - 1;
+            if (p >= 2 && char.IsLowSurrogate(_t[p - 1]) && char.IsHighSurrogate(_t[p - 2]))
+            {
+                start = p - 2;
+            }
 
-        return AutospaceClass(_t[p - 1]);
+            int cp = start == p - 2 ? char.ConvertToUtf32(_t[p - 2], _t[p - 1]) : _t[p - 1];
+            if (start == 0 || !IsMark(cp))
+            {
+                return AutospaceClass(cp);
+            }
+
+            p = start;
+        }
     }
+
+    private static bool IsMark(int cp) =>
+        cp >= 0x300 && (cp is >= 0xE0100 and <= 0xE01EF
+            || (cp is not (>= 0xD800 and <= 0xDFFF) && CharUnicodeInfo.GetUnicodeCategory(cp) is UnicodeCategory.NonSpacingMark or UnicodeCategory.SpacingCombiningMark or UnicodeCategory.EnclosingMark));
 
     private int AutospaceClassAt(int p)
     {
@@ -99,6 +113,11 @@ internal sealed partial class InlineWorker
         for (int p = 1; p < n; p++)
         {
             if (char.IsLowSurrogate(_t[p]) && char.IsHighSurrogate(_t[p - 1]))
+            {
+                continue;
+            }
+
+            if (IsMark(char.IsHighSurrogate(_t[p]) && p + 1 < n && char.IsLowSurrogate(_t[p + 1]) ? char.ConvertToUtf32(_t[p], _t[p + 1]) : _t[p]))
             {
                 continue;
             }
