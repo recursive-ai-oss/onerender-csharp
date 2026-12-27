@@ -360,6 +360,7 @@ public sealed partial class InteractivePage
         _selFocus = focus;
         _selAnchorOffset = anchorOffset;
         _selFocusOffset = focusOffset;
+        _selectionSinceFocus = true;
         NotifySelectionChanged();
         return true;
     }

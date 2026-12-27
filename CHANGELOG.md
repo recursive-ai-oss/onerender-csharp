@@ -4,6 +4,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Fixed
+
+- `caret-shape` (`block`, `underscore`) and `caret-animation: manual` are drawn; a color input computes Chrome's background, border and cursor; a selection a script puts into an editing host shows its caret.
+
 ## [1.7.0] - 2026-12-06
 
 ### Added

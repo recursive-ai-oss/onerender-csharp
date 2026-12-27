@@ -21,6 +21,7 @@ public sealed partial class InteractivePage
     private readonly HostEditView _hostView = new();
     private double _hostActivity;
     private bool _hostVisible;
+    private bool _selectionSinceFocus;
     private bool _hostDrag;
     private MutableNode _hostDragAnchor;
     private int _hostDragAnchorOffset;
@@ -154,6 +155,10 @@ public sealed partial class InteractivePage
 
         return !_focused.IsNull && IsInclusiveAncestor(host, _focused);
     }
+
+    // Chrome 156 draws the caret of a selection that was put into an editing host without focusing it (the Selection API moves no focus),
+    // until the focus next changes.
+    private bool ShowsCaret(Node host) => HostAcceptsKeys(host) || (_selectionSinceFocus && (_focused.IsNull || !FocusRules.IsTextEntry(_focused)));
 
     private Node SnapNode(MutableNode m) => !m.IsNull && _snap is not null && _snap.Contains(m) ? _snap.ToNode(m) : default;
 
@@ -1069,7 +1074,7 @@ public sealed partial class InteractivePage
         }
 
         Node host = HostOf(_selFocus);
-        if (host.IsNull || !HostOf(_selAnchor).Equals(host) || !HostAcceptsKeys(host))
+        if (host.IsNull || !HostOf(_selAnchor).Equals(host) || !ShowsCaret(host))
         {
             DetachHostView();
             return;
@@ -1118,7 +1123,7 @@ public sealed partial class InteractivePage
             }
         }
 
-        _hostVisible = collapsed && BlinkOn(time);
+        _hostVisible = collapsed && (v.Caret.Manual || BlinkOn(time));
         v.CaretVisible = _hostVisible;
         _page.Form.HostView = v;
     }
@@ -1136,6 +1141,8 @@ public sealed partial class InteractivePage
         ref readonly ComputedValues cv = ref sn.Values;
         ColorValue r = cv.CaretColor.Resolve(cv.Color);
         v.CaretColor = cv.CaretColorAuto ? default : new PaintColor(r.R, r.G, r.B, r.A);
+        Node inSnapshot = InSnapshot(element);
+        v.Caret = CaretLook.Read(_live is not null ? _live.GetStyle(inSnapshot) : _view.GetStyle(inSnapshot), in cv, _page.Options.Fonts);
         v.LineHeight = FormMetrics.LineSpacing(_page.Options.Fonts, in cv, withGap: false);
     }
 
@@ -1190,7 +1197,7 @@ public sealed partial class InteractivePage
             return InputOutcome.None;
         }
 
-        bool on = BlinkOn(now);
+        bool on = v.Caret.Manual || BlinkOn(now);
         if (on == _hostVisible)
         {
             return InputOutcome.None;

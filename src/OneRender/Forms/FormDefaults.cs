@@ -24,6 +24,7 @@ internal static class FormDefaults
         "input,textarea{box-sizing:content-box;}" +
         "input:is([type=radio i],[type=checkbox i],[type=reset i],[type=button i],[type=submit i],[type=color i],[type=search i]),select,button{box-sizing:border-box;}" +
         "input{padding-block:1px;padding-inline:2px;border:2px inset;border-color:light-dark(#767676,#858585);background-color:Field;}" +
+        "input[type=color i]{border:1px solid rgb(0,0,0);background-color:rgb(239,239,239);color:ButtonText;}" +
         "input:is([type=checkbox i],[type=radio i]){padding:0;border:0 none;background-color:transparent;margin:3px 3px 3px 4px;}" +
         "input[type=radio i]{margin:3px 3px 0 5px;}" +
         // Chrome 156 under either scheme: a range computes the field color for its background and #9d968e for its color (so its border-color).
@@ -48,7 +49,7 @@ internal static class FormDefaults
         "select:is([multiple]:not([size=\"1\"]),[size]:not([size=\"0\"],[size=\"1\"])) optgroup::before{content:attr(label);display:block;padding:0 2px 1px;min-height:1.2em;}" +
         "select:is([multiple]:not([size=\"1\"]),[size]:not([size=\"0\"],[size=\"1\"])) optgroup>option{padding-left:20px;}" +
         // Chrome 156: controls that are not text show the arrow over their label, not the I-beam of auto over text.
-        "button,select,summary,progress,meter,input:is([type=button i],[type=submit i],[type=reset i],[type=checkbox i],[type=radio i],[type=range i],[type=image i],[type=file i]){cursor:default;}" +
+        "button,select,summary,progress,meter,input:is([type=button i],[type=submit i],[type=reset i],[type=checkbox i],[type=radio i],[type=range i],[type=color i],[type=image i],[type=file i]){cursor:default;}" +
         "progress{display:inline-block;box-sizing:border-box;inline-size:10em;block-size:1em;vertical-align:-0.2em;}" +
         "meter{display:inline-block;box-sizing:border-box;inline-size:5em;block-size:1em;vertical-align:-0.2em;}" +
         "fieldset{border-color:light-dark(#efefef,#bfbfbf);}" +
@@ -61,8 +62,8 @@ internal static class FormDefaults
         "button:enabled:active,input:is([type=button i],[type=submit i],[type=reset i]):enabled:active{background-color:light-dark(#f5f5f5,#616161);border-color:light-dark(#464646,#616161);}" +
         // Disabled controls. The dark values are what Chrome 156 paints (opaque faces; its computed styles carry translucent ones).
         "input:disabled,textarea:disabled,select:disabled{color:light-dark(#545454,#aaa);}" +
-        "input:disabled:not([type=checkbox i],[type=radio i],[type=range i],[type=button i],[type=submit i],[type=reset i]),textarea:disabled{background-color:light-dark(rgba(239,239,239,.3),#3b3b3b);border-color:light-dark(rgba(118,118,118,.3),#626262);}" +
-        "button:disabled,input:is([type=button i],[type=submit i],[type=reset i]):disabled{color:light-dark(rgba(16,16,16,.35),rgba(255,255,255,.3));background-color:light-dark(#eee,#363636);border-color:light-dark(rgba(118,118,118,.3),#363636);}" +
+        "input:disabled:not([type=checkbox i],[type=radio i],[type=range i],[type=button i],[type=submit i],[type=reset i],[type=color i]),textarea:disabled{background-color:light-dark(rgba(239,239,239,.3),#3b3b3b);border-color:light-dark(rgba(118,118,118,.3),#626262);}" +
+        "button:disabled,input:is([type=button i],[type=submit i],[type=reset i],[type=color i]):disabled{color:light-dark(rgba(16,16,16,.35),rgba(255,255,255,.3));background-color:light-dark(#eee,#363636);border-color:light-dark(rgba(118,118,118,.3),#363636);}" +
         "select:disabled{color:light-dark(rgba(16,16,16,.38),rgba(255,255,255,.38));background-color:light-dark(rgba(239,239,239,.3),#2e2e2e);border-color:light-dark(rgba(118,118,118,.3),#4a4a4a);}" +
         // A disabled list box keeps the field face (probe: white, #2e2e2e dark) with a fainter border.
         "select:is([multiple]:not([size=\"1\"]),[size]:not([size=\"0\"],[size=\"1\"])):disabled{background-color:light-dark(#fff,#2e2e2e);border-color:light-dark(#e2e2e2,#3b3b3b);}";

@@ -127,9 +127,21 @@ public sealed partial class Painter
             }
         }
 
-        PaintTextCore(f);
         Box b = _boxes.Make(box);
         ref readonly ComputedValues v = ref b.Values;
+        double caretX = 0, next = 0;
+        if (caret)
+        {
+            caretX = bb.X + g.LocalX(f, e.CaretOffset);
+            next = NextAdvance(g, f, e.CaretOffset, ref caretX, bb.X);
+            if (e.Caret.Shape == CaretShape.Block)
+            {
+                // The block lies behind the character it covers.
+                FillHostCaret(f, caretX, bb.Y, bb.Height, next, in v);
+            }
+        }
+
+        PaintTextCore(f);
         if (comp)
         {
             int cs = Math.Max(e.CompositionStart, start), ce = Math.Min(e.CompositionEnd, end);
@@ -141,9 +153,9 @@ public sealed partial class Painter
             }
         }
 
-        if (caret)
+        if (caret && e.Caret.Shape != CaretShape.Block)
         {
-            FillHostCaret(f, bb.X + g.LocalX(f, e.CaretOffset), bb.Y, bb.Height, in v);
+            FillHostCaret(f, caretX, bb.Y, bb.Height, next, in v);
         }
 
         return true;
@@ -167,31 +179,23 @@ public sealed partial class Painter
             // Between two elements with no text beside the caret: it stands at the edge of the element it touches, as tall as that element
             // when it is inline and one line when it is a block. An inline element broken over lines is measured by its first fragment.
             Rect eb = _tree.AbsoluteBorderBox(_tree.Make(f));
-            FillHostCaret(f, e.CaretEdge == 2 ? eb.Right : eb.X, eb.Y, v.Display.IsInlineLevel ? eb.Height : lh, in v);
+            FillHostCaret(f, e.CaretEdge == 2 ? eb.Right : eb.X, eb.Y, v.Display.IsInlineLevel ? eb.Height : lh, 0, in v);
             return;
         }
 
         var g = new TextGeometry(_tree, _hostEmptyNode, default, lh, true);
         if (g.TryContentRect(out Rect content))
         {
-            FillHostCaret(f, content.X, content.Y, lh, in v);
+            FillHostCaret(f, content.X, content.Y, lh, 0, in v);
         }
     }
 
-    private void FillHostCaret(int f, double x, double y, double h, in ComputedValues v)
+    private void FillHostCaret(int f, double x, double y, double h, double next, in ComputedValues v)
     {
-        PaintColor c = _hostEdit!.CaretColor;
-        if (c.IsTransparent)
+        CaretLook look = _hostEdit!.Caret;
+        if (!look.Hidden)
         {
-            c = new PaintColor(v.Color.R, v.Color.G, v.Color.B, v.Color.A);
+            FillCaretArea(ControlId(f, HostPart + 2), look, InsideClip(f, x), y, h, next, _hostEdit.CaretColor, in v);
         }
-
-        RectF r = SnapRect(x, y, 1, h);
-        if (r.Width < 1f)
-        {
-            r = new RectF(r.X, r.Y, 1f, r.Height);
-        }
-
-        _list.FillRect(ControlId(f, HostPart + 2), r, c);
     }
 }

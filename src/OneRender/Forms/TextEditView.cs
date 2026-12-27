@@ -56,6 +56,8 @@ public sealed class TextEditView
     /// <summary>The caret color, or transparent for the text's own color (<c>caret-color: auto</c>).</summary>
     public PaintColor CaretColor { get; internal set; }
 
+    internal CaretLook Caret { get; set; }
+
     /// <summary>The font line height used to place a caret in an empty field, in CSS px.</summary>
     public double LineHeight { get; internal set; }
 }

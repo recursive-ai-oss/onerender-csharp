@@ -109,25 +109,70 @@ public sealed partial class Painter
         TextGeometry g = EditGeometry(e.LineHeight > 0 ? e.LineHeight : box.Values.FontSize * 1.15);
         if (g.TryCaret(0, out double x, out double y, out double h))
         {
-            FillCaret(f, x, y, h, in box.Values);
+            FillCaret(f, x, y, h, 0, in box.Values);
         }
     }
 
-    private void FillCaret(int f, double x, double y, double h, in ComputedValues v)
+    private void FillCaret(int f, double x, double y, double h, double next, in ComputedValues v)
     {
-        PaintColor c = _edit!.CaretColor;
-        if (c.IsTransparent)
+        CaretLook look = _edit!.Caret;
+        if (!look.Hidden)
         {
-            c = new PaintColor(v.Color.R, v.Color.G, v.Color.B, v.Color.A);
+            FillCaretArea(ControlId(f, EditPart + 3), look, x, y, h, next, _edit.CaretColor, in v);
+        }
+    }
+
+    private void FillCaretArea(ItemId id, CaretLook look, double x, double y, double h, double next, PaintColor declared, in ComputedValues v)
+    {
+        Rect area = look.Area(x, y, h, next);
+        RectF r = SnapRect(area.X, area.Y, area.Width, area.Height);
+        if (r.Width < 1f || r.Height < 1f)
+        {
+            r = new RectF(r.X, r.Y, Math.Max(1f, r.Width), Math.Max(1f, r.Height));
         }
 
-        RectF r = SnapRect(x, y, 1, h);
-        if (r.Width < 1f)
+        _list.FillRect(id, r, look.Color(declared, in v));
+    }
+
+    // How far the character after the caret reaches, or zero at the end of the fragment; in right-to-left text it lies before the caret, so
+    // the caret's left edge moves to it.
+    private static double NextAdvance(TextGeometry g, int f, int offset, ref double x, double origin)
+    {
+        // A surrogate pair or a combining mark has no advance of its own, so look past a few code units.
+        for (int k = 1; k <= 3; k++)
         {
-            r = new RectF(r.X, r.Y, 1f, r.Height);
+            double to = origin + g.LocalX(f, offset + k);
+            if (Math.Abs(to - x) > 0.01)
+            {
+                double advance = Math.Abs(to - x);
+                x = Math.Min(x, to);
+                return advance;
+            }
         }
 
-        _list.FillRect(ControlId(f, EditPart + 3), r, c);
+        return 0;
+    }
+
+    // A caret at the end of a line that exactly fills a clipping box would lie wholly outside it: it is drawn 1 px inside (Chrome 156).
+    private double InsideClip(int f, double x)
+    {
+        for (Fragment at = _tree.Make(f).Parent; !at.IsNull; at = at.Parent)
+        {
+            int box = _tree.BoxOf(at.Index);
+            if (box < 0)
+            {
+                continue;
+            }
+
+            ref readonly ComputedValues v = ref _boxes.Make(box).Values;
+            if (v.OverflowX != OverflowKind.Visible)
+            {
+                double edge = _tree.AbsoluteBorderBox(at).Right - v.BorderRightWidth;
+                return x >= edge - 0.5 && x <= edge + 1 ? edge - 1 : x;
+            }
+        }
+
+        return x;
     }
 
     private void PaintEditedText(int f)
@@ -180,6 +225,20 @@ public sealed partial class Painter
             _list.FillRect(ControlId(f, EditPart + 2), selRect, e.SelectionBackground);
         }
 
+        // The caret is painted with the last fragment, on top of the text; a block lies behind the character it covers, so it is painted
+        // with the fragment that holds that character, before its glyphs.
+        bool block = e.Caret.Shape == CaretShape.Block;
+        double caretX = 0, caretY = 0, caretHeight = 0;
+        bool caret = e.CaretVisible && (g.NextFragment(f) < 0 || (block && e.CaretOffset >= start && e.CaretOffset < end))
+            && g.TryCaret(e.CaretOffset, out caretX, out caretY, out caretHeight);
+        double next = caret && e.Caret.Shape != CaretShape.Bar && e.CaretOffset >= start && e.CaretOffset < end
+            ? NextAdvance(g, f, e.CaretOffset, ref caretX, bb.X)
+            : 0;
+        if (caret && block)
+        {
+            FillCaret(f, caretX, caretY, caretHeight, next, in v);
+        }
+
         PaintTextCore(f);
         if (hasSel && !e.SelectionForeground.IsTransparent)
         {
@@ -212,9 +271,9 @@ public sealed partial class Painter
             }
         }
 
-        if (e.CaretVisible && g.NextFragment(f) < 0 && g.TryCaret(e.CaretOffset, out double x, out double y2, out double h))
+        if (caret && !block)
         {
-            FillCaret(f, x, y2, h, in v);
+            FillCaret(f, caretX, caretY, caretHeight, next, in v);
         }
 
         if (clipped)

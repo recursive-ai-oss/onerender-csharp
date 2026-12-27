@@ -38,6 +38,8 @@ public sealed class HostEditView
     /// <summary>The caret color, or transparent for the text's own color (<c>caret-color: auto</c>).</summary>
     public PaintColor CaretColor { get; internal set; }
 
+    internal Forms.CaretLook Caret { get; set; }
+
     /// <summary>The line height used for a caret in an empty element, in CSS px.</summary>
     public double LineHeight { get; internal set; }
 

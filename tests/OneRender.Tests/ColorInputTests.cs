@@ -24,6 +24,18 @@ public class ColorInputTests
     }
 
     [Theory]
+    [InlineData("background-color", "rgb(239, 239, 239)")]
+    [InlineData("border-top-width", "1px")]
+    [InlineData("border-top-style", "solid")]
+    [InlineData("border-top-color", "rgb(0, 0, 0)")]
+    [InlineData("cursor", "default")]
+    public void TheComputedStyleIsChromes(string property, string expected)
+    {
+        InteractivePage p = Ix.Page("<input id=i type=color>", 120, 60);
+        Assert.Equal(expected, p.GetResolvedValue(Ix.Id(p, "i"), property));
+    }
+
+    [Theory]
     [InlineData("<input type=color style='display:block;margin:0'>")]
     [InlineData("<input type=color value='#ff0000' style='display:block;margin:0'>")]
     [InlineData("<input type=color style='display:block;margin:0;appearance:none'>")]

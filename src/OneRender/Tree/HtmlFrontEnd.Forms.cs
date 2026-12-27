@@ -315,16 +315,6 @@ public sealed partial class HtmlFrontEnd
         }
 
         bool author = !_current.IsNull && _current.GetStyle(element) is { } authored && AppearanceDisabling.IsDeclaredByAuthor(authored);
-        if (!author && !element.Matches(DisabledSelector))
-        {
-            // Chrome's sheet gives a color input a 1 px black border on #efefef; the plain text-field look must not show through where the
-            // family sheet has not caught up.
-            v.BorderTopWidth = v.BorderRightWidth = v.BorderBottomWidth = v.BorderLeftWidth = 1;
-            v.BorderTopStyle = v.BorderRightStyle = v.BorderBottomStyle = v.BorderLeftStyle = BorderStyleKind.Solid;
-            v.BorderTopColor = v.BorderRightColor = v.BorderBottomColor = v.BorderLeftColor = new ColorValue(0, 0, 0, 1);
-            v.BackgroundColor = new ColorValue(239 / 255f, 239 / 255f, 239 / 255f, 1);
-        }
-
         // 50 x 27 outside, whatever the box-sizing; a width or height the author gave replaces it.
         bool borderBox = v.BoxSizing == BoxSizingKind.BorderBox;
         if (v.Width.IsAuto)
