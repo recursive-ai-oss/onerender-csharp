@@ -98,4 +98,55 @@ public class EditingCommandTests
         Assert.Equal("a<i>b</i>c", ed.GetHtml());
         Assert.True(p.QueryCommandState("italic"));
     }
+
+    // Random markup, random selections and every command in turn: whatever the tree, a command returns.
+    [Fact]
+    public void CommandsReturnOnRandomTrees()
+    {
+        string[] tags = ["b", "i", "span", "div", "p", "ol", "ul", "li", "blockquote", "table", "tr", "td", "br", "hr", "a", "font", "h1", "pre", "select", "option", "sub"];
+        string[] commands = ["bold", "italic", "underline", "strikeThrough", "superscript", "subscript", "foreColor", "hiliteColor", "fontName", "fontSize", "createLink", "unlink", "removeFormat", "justifyCenter", "justifyFull", "indent", "outdent", "insertOrderedList", "insertUnorderedList", "formatBlock", "insertHorizontalRule", "styleWithCSS"];
+        var random = new Random(20_240_601);
+        for (int round = 0; round < 400; round++)
+        {
+            var html = new System.Text.StringBuilder();
+            for (int i = random.Next(2, 24); i > 0; i--)
+            {
+                string tag = tags[random.Next(tags.Length)];
+                _ = random.Next(6) switch
+                {
+                    0 or 1 => html.Append('<').Append(tag).Append(random.Next(4) == 0 ? " style=\"font-weight: bold; margin: 0; text-align: right\">" : random.Next(8) == 0 ? " contenteditable=false>" : ">"),
+                    2 => html.Append("</").Append(tag).Append('>'),
+                    3 => html.Append(' '),
+                    _ => html.Append("ab c"),
+                };
+            }
+
+            (InteractivePage p, MutableNode ed) = Make(html.ToString());
+            var nodes = new List<MutableNode> { ed };
+            for (int i = 0; i < nodes.Count; i++)
+            {
+                for (MutableNode c = nodes[i].FirstChild; !c.IsNull; c = c.NextSibling)
+                {
+                    nodes.Add(c);
+                }
+            }
+
+            for (int step = 0; step < 4; step++)
+            {
+                MutableNode a = nodes[random.Next(nodes.Count)], b = nodes[random.Next(nodes.Count)];
+                if (!a.IsConnected || !b.IsConnected)
+                {
+                    continue;
+                }
+
+                int Offset(MutableNode n) => n.FirstChild.IsNull ? (n.Kind == RecursiveAI.OneHtml.NodeKind.Text ? random.Next(n.DataLength + 1) : 0) : random.Next(2);
+                p.SetBaseAndExtent(p.NodeOf(a), Offset(a), p.NodeOf(b), Offset(b));
+                string command = commands[random.Next(commands.Length)];
+                p.ExecCommand(command, command == "formatBlock" ? "h2" : "3");
+                p.QueryCommandState(command);
+                p.QueryCommandValue(command);
+                p.QueryCommandIndeterm(command);
+            }
+        }
+    }
 }

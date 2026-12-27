@@ -499,7 +499,7 @@ internal sealed partial class EditingCommands
             Wrap([node], s => IsSimpleModifiable(s) && Equivalent(command, SpecifiedValue(command, s), value) && Loosely(command, EffectiveValue(command, s), value));
         }
 
-        if (IsInvisible(node) || Loosely(command, EffectiveValue(command, node), value))
+        if (node.Parent.IsNull || IsInvisible(node) || Loosely(command, EffectiveValue(command, node), value))
         {
             return;
         }
@@ -578,6 +578,11 @@ internal sealed partial class EditingCommands
         }
 
         InsertBefore(parent, node);
+        if (parent.Parent.IsNull)
+        {
+            return;
+        }
+
         if (Property(command) is { } property && value != "xxx-large" && !Loosely(command, EffectiveValue(command, parent), value))
         {
             SetProperty(parent, property, command is "forecolor" or "backcolor" or "hilitecolor" ? CssColorText(value) : value);

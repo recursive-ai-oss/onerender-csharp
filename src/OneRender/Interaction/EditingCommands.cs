@@ -322,11 +322,30 @@ internal sealed partial class EditingCommands
 
     private MutableNode Create(string name) => _doc.CreateElement(name);
 
-    private static void Remove(MutableNode n) => n.Parent.RemoveChild(n);
+    // Tidying a line can remove a break another step still holds, so these do nothing for a node already taken out.
+    private static void Remove(MutableNode n)
+    {
+        if (!n.Parent.IsNull)
+        {
+            n.Parent.RemoveChild(n);
+        }
+    }
 
-    private static void InsertBefore(MutableNode n, MutableNode reference) => reference.Parent.InsertBefore(n, reference);
+    private static void InsertBefore(MutableNode n, MutableNode reference)
+    {
+        if (!reference.Parent.IsNull)
+        {
+            reference.Parent.InsertBefore(n, reference);
+        }
+    }
 
-    private static void InsertAfter(MutableNode n, MutableNode reference) => Insert(reference.Parent, n, reference.NextSibling);
+    private static void InsertAfter(MutableNode n, MutableNode reference)
+    {
+        if (!reference.Parent.IsNull)
+        {
+            Insert(reference.Parent, n, reference.NextSibling);
+        }
+    }
 
     private static void Insert(MutableNode parent, MutableNode n, MutableNode before)
     {
@@ -346,7 +365,7 @@ internal sealed partial class EditingCommands
         DomPoint start = Start, end = End;
         MutableNode oldParent = node.Parent;
         int oldIndex = oldParent.IsNull ? -1 : IndexOf(node);
-        if (before.Equals(node))
+        if (before.Equals(node) || parent.IsNull || IsInclusiveAncestor(node, parent))
         {
             return;
         }
