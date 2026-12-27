@@ -77,7 +77,31 @@ public class AnchorPositioningTests
         Assert.Equal("--a, --b", ComputedValueText.Get(PropertyId.AnchorName, in v));
         Assert.Equal("flip-block, --x", ComputedValueText.Get(PropertyId.PositionTryFallbacks, in v));
         Assert.Equal("no-overflow", ComputedValueText.Get(PropertyId.PositionVisibility, in v));
-        Assert.Equal("top span-all", ComputedValueText.Get(PropertyId.PositionArea, in v));
+        Assert.Equal("top", ComputedValueText.Get(PropertyId.PositionArea, in v));
+    }
+
+    [Theory]
+    [InlineData("bottom left", "left bottom")]
+    [InlineData("span-all x-end", "x-end")]
+    [InlineData("span-right span-all", "span-right")]
+    [InlineData("inline-end block-start", "start end")]
+    [InlineData("self-block-end self-inline-end", "self-end")]
+    [InlineData("block-start span-all", "block-start")]
+    [InlineData("center inline-start", "center start")]
+    [InlineData("block-end center", "end center")]
+    [InlineData("start span-all", "block-start")]
+    [InlineData("span-all self-end", "self-inline-end")]
+    [InlineData("start start", "start")]
+    [InlineData("end start", "end start")]
+    [InlineData("center top", "center top")]
+    [InlineData("left center", "left center")]
+    [InlineData("center span-all", "center span-all")]
+    [InlineData("span-all span-all", "span-all")]
+    public void APositionAreaReadsBackInItsShortestForm(string written, string computed)
+    {
+        PositioningTests.Lay l = PositioningTests.Run("<div id=t style='position:absolute;position-area:" + written + "'></div>");
+        ComputedValues v = l.P.Boxes.PrincipalBox(l.P.Styled.FindBySource(l.P.Document.GetElementById("t").Index)).Values;
+        Assert.Equal(computed, ComputedValueText.Get(PropertyId.PositionArea, in v));
     }
 
     [Fact]
