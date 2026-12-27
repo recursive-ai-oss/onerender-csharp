@@ -97,6 +97,7 @@ public sealed partial class ImageStore : IImageSource, IImageResolver, IResource
             _files.Remove(absolute);
         }
 
+        _embedded.Clear();
         ForgetIn(_byAddress, address, absolute);
         ForgetIn(_storedByAddress, address, absolute);
         Report();
@@ -519,7 +520,8 @@ public sealed partial class ImageStore : IImageSource, IImageResolver, IResource
         {
             try
             {
-                OneImage.Image img = storedOrientation ? OneImage.Image.Load(bytes, new OneImage.LoadOptions { AutoOrient = false }) : OneImage.Image.Load(bytes);
+                bool asStored = storedOrientation || HasLateOrientation(bytes);
+                OneImage.Image img = asStored ? OneImage.Image.Load(bytes, new OneImage.LoadOptions { AutoOrient = false }) : OneImage.Image.Load(bytes);
                 if (img.FrameCount > 1)
                 {
                     animation = new Animation(img);
@@ -551,7 +553,7 @@ public sealed partial class ImageStore : IImageSource, IImageResolver, IResource
 
             if (still is not null)
             {
-                _sources[index] = StillSource(index, still, bytes!, storedOrientation);
+                _sources[index] = StillSource(index, still, bytes!, storedOrientation || HasLateOrientation(bytes!));
             }
 
             if (animation is not null)

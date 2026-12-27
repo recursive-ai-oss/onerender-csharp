@@ -765,6 +765,14 @@ public sealed partial class BlockLayoutEngine
                 // Box Alignment 3 §9: centered in its static position rectangle, the box has room for twice the distance from the rectangle's
                 // center to the nearer edge of the containing block, and an orthogonal box's lines (its height) fit that room.
                 double islandBasis = cbh;
+                if (v.Height.Kind == LengthKind.Auto && v.OwnFrame != FlowFrame.HorizontalTb)
+                {
+                    // CSS Position 3 §5.3: a vertical box's lines fit the inset-modified containing block (the flow root takes its own
+                    // margins off the room it is given).
+                    double fromStatic = double.IsNaN(top) && double.IsNaN(bottom) && !a.StaticInArea && !a.HasArea ? Math.Max(0, a.StaticBottom ? cby + cbh - (py + a.StaticTop) : py + a.StaticTop - cby) : 0;
+                    islandBasis = Math.Max(0, cbh - fromStatic - (double.IsNaN(top) ? 0 : top) - (double.IsNaN(bottom) ? 0 : bottom));
+                }
+
                 if (a.HasArea && !a.StaticInArea && !a.HasGridArea && a.FracY == 0.5 && double.IsNaN(top) && double.IsNaN(bottom) && !double.IsNaN(a.AreaH))
                 {
                     double cy = py + a.AreaY + (a.AreaH / 2) - cby;

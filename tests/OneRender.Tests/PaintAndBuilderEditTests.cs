@@ -71,6 +71,16 @@ public class PaintAndBuilderEditTests
         Assert.Equal((255, 255, 255), Px(img, 10, 15));
     }
 
+    [Fact]
+    public void TheRestOfThePictureShowsAroundTheViewBoxWhereTheBoxHasRoom()
+    {
+        const string picture = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20'%3E%3Crect width='20' height='10' fill='red'/%3E%3Crect y='10' width='20' height='10' fill='blue'/%3E%3C/svg%3E";
+        RgbaImage img = HtmlRender.ToImage("<body style='margin:0'><img style='display:block;width:20px;height:20px;object-fit:none;object-view-box:inset(50% 0 0 0)' src=\"" + picture + "\">", new HtmlRenderOptions { Width = 40, Height = 40 });
+        Assert.Equal((255, 0, 0), Px(img, 10, 2));
+        Assert.Equal((0, 0, 255), Px(img, 10, 10));
+        Assert.Equal((255, 255, 255), Px(img, 10, 18));
+    }
+
     // CSS Backgrounds 3 section 7.1.1: the spread gives a box without area a shadow with one.
     [Fact]
     public void ABoxWithoutAreaCastsItsSpreadShadow()

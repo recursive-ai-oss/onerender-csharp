@@ -14,17 +14,23 @@ public sealed partial class Painter
 
     private readonly StringBuilder _refText = new();
 
-    // The definition a url(#id) names, or null.
+    // The definition a url(#id) or url(file.svg#id) names, or null.
     private SvgDef? FindSvgDef(int f, string? url, byte kind)
     {
         StyledTree? tree = _boxes.Make(_tree.BoxOf(f)).Node.Tree;
-        if (tree is null || url is not { Length: > 1 } || url[0] != '#')
+        int hash = url?.IndexOf('#', StringComparison.Ordinal) ?? -1;
+        if (tree is null || hash < 0 || hash == url!.Length - 1)
         {
             return null;
         }
 
-        ReadOnlySpan<char> key = url.AsSpan(1);
-        foreach (SvgDef d in tree.SvgDefs)
+        ReadOnlySpan<char> key = url.AsSpan(hash + 1);
+        if ((hash == 0 ? tree.SvgDefs : tree.ReferencedSvg?.Invoke(url)?.SvgDefs) is not { } defs)
+        {
+            return null;
+        }
+
+        foreach (SvgDef d in defs)
         {
             if (d.Kind == kind && key.SequenceEqual(d.Id))
             {
@@ -74,7 +80,7 @@ public sealed partial class Painter
     // Draws the definition `target` over `box` into the current mask layer: a rectangle filled black (a clip path) or white (a mask),
     // referencing the definition, so what is drawn has the coverage the definition gives. `box` is the reference box (the object
     // bounding box, and the origin of user space); `maskType` overrides the mask's own mask-type (Masking 1 §6.8).
-    private bool EmitSvgReference(int f, in ComputedValues v, SvgDef target, RectF box, string? maskType, ItemId id)
+    private bool EmitSvgReference(int f, in ComputedValues v, SvgDef target, string url, RectF box, string? maskType, ItemId id)
     {
         StyledTree? tree = _boxes.Make(_tree.BoxOf(f)).Node.Tree;
         if (tree is null || box.IsEmpty)
@@ -92,7 +98,8 @@ public sealed partial class Painter
         sb.Clear();
         sb.Append("<svg xmlns=\"http://www.w3.org/2000/svg\" xmlns:xlink=\"http://www.w3.org/1999/xlink\" viewBox=\"")
             .Append(N(region.X)).Append(' ').Append(N(region.Y)).Append(' ').Append(N(region.Width)).Append(' ').Append(N(region.Height)).Append("\"><defs>");
-        foreach (SvgDef d in tree.SvgDefs)
+        List<SvgDef> beside = url[0] == '#' ? tree.SvgDefs : tree.ReferencedSvg!(url)!.SvgDefs;
+        foreach (SvgDef d in beside)
         {
             sb.Append(ReferenceEquals(d, target) && maskType is not null ? WithStyle(d.Markup, "mask-type:" + maskType) : d.Markup);
         }
@@ -160,7 +167,7 @@ public sealed partial class Painter
             if (c is '"' or '\'')
             {
                 quote = c;
-                if (j >= 7 && markup.AsSpan(j - 7, 7).SequenceEqual("style=\"") || (j >= 7 && markup.AsSpan(j - 7, 7).SequenceEqual("style='")))
+                if (j >= 7 && markup.AsSpan(j - 7, 7).SequenceEqual(" style="))
                 {
                     styleClose = -2;
                 }
@@ -186,7 +193,7 @@ public sealed partial class Painter
     }
 
     // clip-path: url(#id) to a clip path the flattened form cannot represent: the clip is a mask layer of the SVG renderer's coverage.
-    private bool PushClipViaSvg(int f, SvgDef def, in BoxGeometry g, in ComputedValues v, ItemId id)
+    private bool PushClipViaSvg(int f, SvgDef def, string url, in BoxGeometry g, in ComputedValues v, ItemId id)
     {
         if (_scopes >= MaxScopes - 3)
         {
@@ -198,7 +205,7 @@ public sealed partial class Painter
         _scopes++;
         _list.PushMaskLayer(Id2(f, PartMaskLayer, 0), MaskLayerMode.Alpha, MaskCompositeOp.Add);
         _scopes++;
-        bool ok = EmitSvgReference(f, in v, def, box, null, Id2(f, PartSvg, 1));
+        bool ok = EmitSvgReference(f, in v, def, url, box, null, Id2(f, PartSvg, 1));
         _list.PopMaskLayer();
         _scopes--;
         if (!ok)

@@ -6,6 +6,15 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- `RecursiveAI.OneRender.Image` draws the files that `image` and `feImage` elements of an inline `svg` name, asked for through the image store like the files of `img` elements; only `data:` addresses were drawn. A filter in an opacity or isolated group with nothing else in it is drawn too.
+- `clip-path`, `mask-image` and `filter` on a box follow `url(file.svg#id)` to a definition in another SVG file of the page's origin, read through `IResourceResolver.TryGetSvg` as `use` files are.
+- The background and mask images of an inline box broken across lines are those of the box as one long line, under `box-decoration-break: slice` (CSS Break 4 section 5.4); each line used to start them again.
+- `mask-mode: alpha` or `luminance` on a mask that references an inline `svg` `<mask>` no longer drops the mask's picture.
+- A video sized from its poster takes the size of the poster turned upright by its EXIF orientation, as it is drawn.
+- A `background-attachment: local` background is clipped as part of the scrollable area: a `content-box` one runs on with the content up to the padding edge, and a `border-box` one stays inside the borders (CSS Backgrounds 3 section 3.5).
+- A box shadow of a box broken across lines, columns or pages is sliced as that of the whole box: nothing of it is missing at a break, and a line's piece has no shadow past the break (CSS Break 4 section 5.4).
+- A `border-radius` whose inner curve is longer than the padding or content box is cut by that box, not scaled down, and inner curves are derived from the shortened outer radii (CSS Backgrounds 3 sections 5.2 and 5.5).
+- `background-attachment: fixed` under a transform behaves as `scroll` (CSS Transforms 1), and a PNG orientation recorded after the image data is ignored (CSS Images 3).
 - A change of style sheets on a page with many shadow trees, and starting many animations, take much less time: the rules of `@keyframes` and `@counter-style` are no longer joined into one text per name, and the sheets are searched once per animation name rather than once per element.
 - `RecursiveAI.OneRender.Image` uses OneImage 1.16.0.
 - The packaged fonts are held in memory once for both page text and SVG text, not once for each: a process that has drawn SVG text, inline and in an SVG image, holds about 15 MB less with the default fonts, and about 110 MB less with the CJK and emoji packages.
@@ -147,7 +156,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - Multi-column layout: columns nested inside balanced columns are cut into rows as tall as the balanced outer columns.
 - Multi-column layout: a grid or flex container broken across balanced columns is laid out for the height the columns end up with.
 - Multi-column layout: content that overflows a fixed-height block before a `column-span: all` element is balanced into the columns above it, and positioned boxes after a spanner no longer make the last columns taller than needed.
-- Multi-column layout: a top margin of the first element that is longer than a column is cut at the column break, and the content starts in the next column.
+- Multi-column layout: a top margin of the first element that is longer than a column is cut at the column break, and the content starts in the next column. Vertical items that share a column baseline use the over and under sides of their lines, share a group by the side they line up on, and a tall bottom-aligned box grows a vertical line toward its over side; items that do not stretch wrap at the height of fixed rows, as do positioned vertical boxes between two insets.
 - Multi-column layout: a column flex item with `flex-basis: content` grows with what a column break pushes down inside it, whatever its `height` says.
 - Layout faults against the CSS specifications: margins of a cleared box and of a box with a taller minimum height, tables and formatting contexts beside floats, floats with negative margin widths, absolute and empty collapsing tables, percentage-sized images after an ancestor gets a height, lines holding only box edges, collapsed spaces after text that cannot wrap, and flex lines that end at the container edge.
 - A flex container whose writing mode crosses its flex container's, sized from its content, is no longer left out of the page.

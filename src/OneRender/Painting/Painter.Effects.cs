@@ -445,7 +445,11 @@ public sealed partial class Painter
         }
         else if (!TryDataFilter(url, out def))
         {
-            return false;
+            int hash = url.IndexOf('#', StringComparison.Ordinal);
+            if (hash < 0 || tree.ReferencedSvg?.Invoke(url) is not { } file || !file.FilterDefs.TryGetValue(url[(hash + 1)..], out def))
+            {
+                return false;
+            }
         }
 
         BoxGeometry g = GeometryOf(f, in v);
@@ -946,13 +950,15 @@ public sealed partial class Painter
     {
         string? url = cp.Url;
         Tree.StyledTree? tree = _boxes.Make(_tree.BoxOf(f)).Node.Tree;
-        string key = url is { Length: > 1 } && url[0] == '#' ? url.Substring(1) : string.Empty;
-        if (FindSvgDef(f, url, 1) is { } svgDef && (svgDef.Complex || tree is null || !tree.ClipPaths.ContainsKey(key)))
+        int hash = url?.IndexOf('#', StringComparison.Ordinal) ?? -1;
+        string key = hash >= 0 ? url!.Substring(hash + 1) : string.Empty;
+        Dictionary<string, Tree.ClipPathDef>? clips = hash == 0 ? tree?.ClipPaths : hash > 0 ? tree?.ReferencedSvg?.Invoke(url!)?.ClipPaths : null;
+        if (FindSvgDef(f, url, 1) is { } svgDef && (svgDef.Complex || clips is null || !clips.ContainsKey(key)))
         {
-            return PushClipViaSvg(f, svgDef, in g, in _boxes.Make(_tree.BoxOf(f)).Values, id);
+            return PushClipViaSvg(f, svgDef, url!, in g, in _boxes.Make(_tree.BoxOf(f)).Values, id);
         }
 
-        if (tree is null || key.Length == 0 || !tree.ClipPaths.TryGetValue(key, out Tree.ClipPathDef? def))
+        if (clips is null || key.Length == 0 || !clips.TryGetValue(key, out Tree.ClipPathDef? def))
         {
             Diagnostics.Add(DiagnosticKind.Unsupported, "clip-path: url() must name a <clipPath> in an inline svg of this document; it is ignored");
             return false;
@@ -1053,7 +1059,7 @@ public sealed partial class Painter
 
             MaskModeKind mode = mask.Modes[i % mask.Modes.Length];
             MaskCompositeKind comp = mask.Composites[i % mask.Composites.Length];
-            if (image.Kind == ImageSourceKind.Url && image.Url is { Length: > 0 } u && u[0] == '#')
+            if (image.Kind == ImageSourceKind.Url && image.Url is { Length: > 0 } u && u.Contains('#', StringComparison.Ordinal) && !u.StartsWith("data:", StringComparison.Ordinal))
             {
                 // Masking 1 §6.3: a <mask> element is its own mask layer; position, size, repeat, origin-clip are the element's own, and
                 // mask-mode, when not match-source, overrides the element's mask-type.
@@ -1063,14 +1069,18 @@ public sealed partial class Painter
                     ClipBoxOf(originKind is BackgroundBoxKind.NoClip ? BackgroundBoxKind.BorderBox : originKind, f, in v, in g, out RectF originBox, out _);
                     _list.PushMaskLayer(Id2(f, PartMaskLayer, i), MaskLayerMode.Alpha, (MaskCompositeOp)(int)comp);
                     _scopes++;
-                    EmitSvgReference(f, in v, maskDef, originBox, mode == MaskModeKind.Alpha ? "alpha" : mode == MaskModeKind.Luminance ? "luminance" : null, Id2(f, PartSvg, 2 + i));
+                    EmitSvgReference(f, in v, maskDef, u, originBox, mode == MaskModeKind.Alpha ? "alpha" : mode == MaskModeKind.Luminance ? "luminance" : null, Id2(f, PartSvg, 2 + i));
                     _list.PopMaskLayer();
                     _scopes--;
                     continue;
                 }
 
-                // Masking 1 §6.3: a reference that is not a mask element counts as an image layer of transparent black.
-                Diagnostics.Add(DiagnosticKind.Unsupported, "mask-image: url(#id) does not name a <mask> of an inline svg of this document");
+                // Masking 1 §6.3: a reference that is not a mask element counts as an image layer of transparent black; a file whose
+                // fragment names something else is the image it is.
+                if (u[0] == '#')
+                {
+                    Diagnostics.Add(DiagnosticKind.Unsupported, "mask-image: url(#id) does not name a <mask> of an inline svg of this document");
+                }
             }
 
             _list.PushMaskLayer(Id2(f, PartMaskLayer, i), mode == MaskModeKind.Luminance ? MaskLayerMode.Luminance : MaskLayerMode.Alpha, (MaskCompositeOp)(int)comp);
@@ -1088,12 +1098,22 @@ public sealed partial class Painter
     // HTML Standard §15.4.4 / SVG 2: the svg element is a replaced element; its content box is the viewport of the document.
     private readonly Dictionary<(string Markup, float Width, float Height), string> _svgOverflowCache = new();
 
+    // Documents marked for a backend to take the JPEG files they name as stored (image-orientation: none), made once per document.
+    private readonly System.Runtime.CompilerServices.ConditionalWeakTable<string, string> _svgAsStored = new();
+
+    internal const string StoredOrientationMark = "<!--image-orientation:none-->";
+
     private void PaintSvg(int f, Box box, in ComputedValues v, in BoxGeometry g)
     {
         string? markup = box.Node.PaintSource ?? box.Node.ReplacedSource;
         if (markup is not null && _fonts is TextFontProvider { Catalog.HasBlocked: true } text)
         {
             markup = text.Catalog.HideBlockedSvgText(markup);
+        }
+
+        if (markup is not null && v.ImageOrientationNone && markup.Contains("<image ", StringComparison.Ordinal))
+        {
+            markup = _svgAsStored.GetValue(markup, static m => m + StoredOrientationMark);
         }
 
         RectF cr = g.Content;

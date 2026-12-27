@@ -209,6 +209,75 @@ public sealed partial class Painter
                 Shrink(o.BottomRightX, r), Shrink(o.BottomRightY, b),
                 Shrink(o.BottomLeftX, l), Shrink(o.BottomLeftY, b));
 
+    // An inner edge's radius may be longer than the inner box's side (Backgrounds 3 §5.2 shortens only the outer curves to fit, §5.5). The
+    // curve then runs on past the box and is cut by it; a rounded rectangle with those radii would be scaled down instead.
+    private static bool RadiiOverflow(in RectF r, in CornerRadii c) =>
+        c.TopLeftX + c.TopRightX > r.Width + 0.01f || c.BottomLeftX + c.BottomRightX > r.Width + 0.01f
+        || c.TopLeftY + c.BottomLeftY > r.Height + 0.01f || c.TopRightY + c.BottomRightY > r.Height + 0.01f;
+
+    // One clip per rounded corner, each on a rectangle long enough to hold its curve. The caller fills or clips to r itself.
+    private int PushCornerClips(int f, int salt, in RectF r, in CornerRadii c)
+    {
+        _list.PushClipRect(Id2(f, 4, salt), r);
+        int pushed = 1;
+        for (int corner = 0; corner < 4; corner++)
+        {
+            (float x, float y) = corner switch
+            {
+                0 => (c.TopLeftX, c.TopLeftY),
+                1 => (c.TopRightX, c.TopRightY),
+                2 => (c.BottomRightX, c.BottomRightY),
+                _ => (c.BottomLeftX, c.BottomLeftY),
+            };
+            if (!(x > 0f && y > 0f))
+            {
+                continue;
+            }
+
+            float w = Math.Max(r.Width, x), h = Math.Max(r.Height, y);
+            var rect = new RectF(corner is 1 or 2 ? r.Right - w : r.X, corner >= 2 ? r.Bottom - h : r.Y, w, h);
+            CornerRadii one = corner switch
+            {
+                0 => new CornerRadii(x, y, 0, 0, 0, 0, 0, 0),
+                1 => new CornerRadii(0, 0, x, y, 0, 0, 0, 0),
+                2 => new CornerRadii(0, 0, 0, 0, x, y, 0, 0),
+                _ => new CornerRadii(0, 0, 0, 0, 0, 0, x, y),
+            };
+            _list.PushClipRoundedRect(Id2(f, 4, salt + pushed), rect, one);
+            pushed++;
+        }
+
+        _scopes += pushed;
+        return pushed;
+    }
+
+    private void PopCornerClips(int count)
+    {
+        for (int i = 0; i < count; i++)
+        {
+            _list.PopClip();
+            _scopes--;
+        }
+    }
+
+    // A box of the element's own stretched over its scrollable area.
+    private static RectF Scrollable(in RectF r, in ScrollRange range) =>
+        new(r.X + C(range.MinX), r.Y, r.Width + C(range.MaxX - range.MinX), r.Height + C(range.MaxY));
+
+    private void PushLocalClip(ItemId id, in RectF r, in CornerRadii radii)
+    {
+        if (radii.IsZero)
+        {
+            _list.PushClipRect(id, r);
+        }
+        else
+        {
+            _list.PushClipRoundedRect(id, r, radii);
+        }
+
+        _scopes++;
+    }
+
     // ------------------------------------------------------------------ the box
 
     private void PaintBoxDecorationCore(int f)
@@ -472,30 +541,10 @@ public sealed partial class Painter
             return;
         }
 
-        // CSS Break 3 §5.4 (box-decoration-break: slice): the shadow is drawn as if the box were whole, so it is not painted across the
-        // edge of a fragment that faces a break.
-        FragmentTraits traits = (FragmentTraits)_tree.TraitsOf(f);
-        bool clipBreak = (traits & (FragmentTraits.BlockContinuesBefore | FragmentTraits.BlockContinuesAfter)) != 0;
-        if (clipBreak)
+        int open = ShadowOpenSides(f, in v);
+        if (open != 0)
         {
-            const float Far = 1e6f;
-            bool contBefore = (traits & FragmentTraits.BlockContinuesBefore) != 0, contAfter = (traits & FragmentTraits.BlockContinuesAfter) != 0;
-            if (v.OwnFrame == FlowFrame.HorizontalTb)
-            {
-                float top = contBefore ? g.Border.Y : -Far;
-                float bottom = contAfter ? g.Border.Y + g.Border.Height : Far;
-                _list.PushClipRect(Id2(f, 30, 0), new RectF(-Far, top, 2 * Far, bottom - top));
-            }
-            else
-            {
-                // The block axis is horizontal: blocks stack from the right in vertical-rl, so a fragment's block start is its right edge.
-                bool rl = v.OwnFrame == FlowFrame.VerticalRl;
-                float left = (rl ? contAfter : contBefore) ? g.Border.X : -Far;
-                float right = (rl ? contBefore : contAfter) ? g.Border.X + g.Border.Width : Far;
-                _list.PushClipRect(Id2(f, 30, 0), new RectF(left, -Far, right - left, 2 * Far));
-            }
-
-            _scopes++;
+            PushShadowSliceClip(Id2(f, 30, 0), open, in g.Border);
         }
 
         bool covered = !g.BorderRadii.IsZero && g.Border.Width > 0 && g.Border.Height > 0 && v.BackgroundColor.A >= 1f && !v.BackgroundColor.IsCurrentColor && !v.BackgroundColor.IsFunctionOfCurrentColor
@@ -526,13 +575,15 @@ public sealed partial class Painter
 
             // A sharp shadow under an opaque rounded background needs no hole: cut at the box's edge as well as covered by it, the two
             // antialiased edges would let the page show through along the curve.
+            // The piece is drawn as part of a box that runs on past its open sides, so nothing of the shadow is missing at a break.
+            RectF box = ExtendOpen(in g.Border, open, s);
             if (covered && !(s.Blur > 0))
             {
                 float spread = C(s.Spread);
-                RectF r = new(g.Border.X + C(s.OffsetX) - spread, g.Border.Y + C(s.OffsetY) - spread, g.Border.Width + (2 * spread), g.Border.Height + (2 * spread));
+                RectF r = new(box.X + C(s.OffsetX) - spread, box.Y + C(s.OffsetY) - spread, box.Width + (2 * spread), box.Height + (2 * spread));
                 if (!r.IsEmpty)
                 {
-                    CornerRadii radii = spread >= 0 ? g.BorderRadii.Outset(spread, g.Border.Width, g.Border.Height)
+                    CornerRadii radii = spread >= 0 ? g.BorderRadii.Outset(spread, box.Width, box.Height)
                         : new CornerRadii(
                             Grow(g.BorderRadii.TopLeftX, spread, 0), Grow(g.BorderRadii.TopLeftY, spread, 0), Grow(g.BorderRadii.TopRightX, spread, 0), Grow(g.BorderRadii.TopRightY, spread, 0),
                             Grow(g.BorderRadii.BottomRightX, spread, 0), Grow(g.BorderRadii.BottomRightY, spread, 0), Grow(g.BorderRadii.BottomLeftX, spread, 0), Grow(g.BorderRadii.BottomLeftY, spread, 0));
@@ -542,10 +593,10 @@ public sealed partial class Painter
                 continue;
             }
 
-            _list.DrawBoxShadow(Id2(f, 2, i), g.Border, g.BorderRadii, c, C(s.OffsetX), C(s.OffsetY), C(Math.Max(0, s.Blur)), C(s.Spread), false);
+            _list.DrawBoxShadow(Id2(f, 2, i), box, g.BorderRadii, c, C(s.OffsetX), C(s.OffsetY), C(Math.Max(0, s.Blur)), C(s.Spread), false);
         }
 
-        if (clipBreak)
+        if (open != 0)
         {
             _list.PopClip();
             _scopes--;
@@ -560,6 +611,12 @@ public sealed partial class Painter
         }
 
         ShadowList shadows = v.BoxShadow;
+        int open = shadows.Count == 0 ? 0 : ShadowOpenSides(f, in v);
+        if (open != 0)
+        {
+            PushShadowSliceClip(Id2(f, 30, 1), open, in g.Padding);
+        }
+
         for (int i = shadows.Count - 1; i >= 0; i--)
         {
             ShadowSpec s = shadows.Items[i];
@@ -580,8 +637,59 @@ public sealed partial class Painter
                 continue;
             }
 
-            _list.DrawBoxShadow(Id2(f, 3, i), g.Padding, g.PaddingRadii, c, C(s.OffsetX), C(s.OffsetY), C(Math.Max(0, s.Blur)), C(s.Spread), true);
+            _list.DrawBoxShadow(Id2(f, 3, i), ExtendOpen(in g.Padding, open, s), g.PaddingRadii, c, C(s.OffsetX), C(s.OffsetY), C(Math.Max(0, s.Blur)), C(s.Spread), true);
         }
+
+        if (open != 0)
+        {
+            _list.PopClip();
+            _scopes--;
+        }
+    }
+
+    // CSS Break 4 §5.4: under box-decoration-break: slice the shadow is that of the whole box, cut where the box was broken: the page
+    // sides of this piece that face a break (bit 1 left, 2 right, 4 top, 8 bottom).
+    private int ShadowOpenSides(int f, in ComputedValues v)
+    {
+        if (v.BoxDecorationBreak == BoxDecorationBreakKind.Clone)
+        {
+            return 0;
+        }
+
+        FragmentTraits traits = (FragmentTraits)_tree.TraitsOf(f);
+        int open = OpenSides(in v, traits);
+        bool before = (traits & FragmentTraits.BlockContinuesBefore) != 0, after = (traits & FragmentTraits.BlockContinuesAfter) != 0;
+        if (v.OwnFrame == FlowFrame.HorizontalTb)
+        {
+            return open | (before ? 4 : 0) | (after ? 8 : 0);
+        }
+
+        // Blocks stack from the right in vertical-rl, so a fragment's block start is its right edge.
+        bool rl = v.OwnFrame == FlowFrame.VerticalRl;
+        return open | (before ? (rl ? 2 : 1) : 0) | (after ? (rl ? 1 : 2) : 0);
+    }
+
+    private void PushShadowSliceClip(ItemId id, int open, in RectF r)
+    {
+        const float Far = 1e6f;
+        float left = (open & 1) != 0 ? r.X : -Far, right = (open & 2) != 0 ? r.Right : Far;
+        float top = (open & 4) != 0 ? r.Y : -Far, bottom = (open & 8) != 0 ? r.Bottom : Far;
+        _list.PushClipRect(id, new RectF(left, top, right - left, bottom - top));
+        _scopes++;
+    }
+
+    // Far enough past each open side that neither the shadow's edge there nor its blur reaches back into the piece.
+    private static RectF ExtendOpen(in RectF r, int open, ShadowSpec s)
+    {
+        if (open == 0)
+        {
+            return r;
+        }
+
+        float by = C(Math.Abs(s.OffsetX) + Math.Abs(s.OffsetY) + (2 * Math.Max(0, s.Blur)) + Math.Abs(s.Spread) + 1);
+        float left = r.X - ((open & 1) != 0 ? by : 0), top = r.Y - ((open & 4) != 0 ? by : 0);
+        float right = r.Right + ((open & 2) != 0 ? by : 0), bottom = r.Bottom + ((open & 8) != 0 ? by : 0);
+        return new RectF(left, top, right - left, bottom - top);
     }
 
     // ------------------------------------------------------------------ backgrounds
@@ -618,6 +726,22 @@ public sealed partial class Painter
                 // Only an opaque fill needs it: a translucent one under an opaque border shows nothing of the difference.
                 AvoidBleed(colorClip, f, in v, in g, ref cr, in crad);
             }
+            // The content box of a local background is that of the scrollable area: it runs on with the content, up to the padding edge.
+            bool localColor = colorClip == BackgroundBoxKind.ContentBox && (_flags[f] & FlagScrollable) != 0 && _scopes + 8 < MaxScopes
+                && bg.Attachments[(bg.LayerCount - 1) % bg.Attachments.Length] == BackgroundAttachmentKind.Local;
+            if (localColor)
+            {
+                ScrollRange range = ScrollRange.Of(_tree, f, in v);
+                localColor = range.CanScroll;
+                if (localColor)
+                {
+                    PushLocalClip(Id2(f, PartLocalClip, 0x4000), g.Padding, g.PaddingRadii);
+                    PushScrollTransform(f, Id2(f, PartLocalClip, 0xC000), in v);
+                    cr = Scrollable(in cr, in range);
+                    crad = CornerRadii.Zero;
+                }
+            }
+
             PaintColor c = ToColor(v.BackgroundColor, cur);
             bool textMask = colorClip == BackgroundBoxKind.Text && _scopes + 4 < MaxScopes && PushTextMask(f, MaxLayers, in v, in g, false);
             bool ring = colorClip is BackgroundBoxKind.BorderArea or BackgroundBoxKind.BorderAreaText && _scopes + 4 < MaxScopes;
@@ -658,6 +782,12 @@ public sealed partial class Painter
                 {
                     _list.FillRect(Id(f, 0), cr, c);
                 }
+                else if (RadiiOverflow(in cr, in crad) && _scopes + 8 < MaxScopes)
+                {
+                    int corners = PushCornerClips(f, 0x4000, in cr, in crad);
+                    _list.FillRect(Id(f, 0), cr, c);
+                    PopCornerClips(corners);
+                }
                 else
                 {
                     _list.FillRoundedRect(Id(f, 0), cr, crad, c);
@@ -678,6 +808,13 @@ public sealed partial class Painter
             if (textMask)
             {
                 PopTextMask();
+            }
+
+            if (localColor)
+            {
+                _list.PopTransform();
+                _list.PopClip();
+                _scopes -= 2;
             }
         }
 
@@ -903,6 +1040,9 @@ public sealed partial class Painter
 
     // CSS Break 3 section 5.4 (box-decoration-break: slice): the fragments of a box are laid end to end along the block axis as if there
     // had been no break, and background layers are positioned in that whole area, so each fragment shows its own part of it.
+    private const FragmentTraits SlicedTraits =
+        FragmentTraits.BlockContinuesBefore | FragmentTraits.BlockContinuesAfter | FragmentTraits.ContinuesBefore | FragmentTraits.ContinuesAfter;
+
     // CSS Break 3 section 5.4 with Masking 1 section 5: under box-decoration-break: slice a clip is that of the box as if it were whole,
     // so a fragment takes its part of it: a length in a shape is measured from the box's edges, not from each fragment's.
     private RectF WholeBoxOf(int f, in ComputedValues v, BackgroundBoxKind kind, RectF piece) =>
@@ -920,8 +1060,14 @@ public sealed partial class Painter
             return origin;
         }
 
-        bool vertical = v.OwnFrame != FlowFrame.HorizontalTb;
-        bool reverse = v.OwnFrame == FlowFrame.VerticalRl;
+        // Pieces cut by a column or page break follow each other along the block axis; the pieces of an inline box broken across lines
+        // along the inline axis. `vertical` says that they follow each other from left to right or right to left.
+        bool lines = ((FragmentTraits)_tree.TraitsOf(f) & (FragmentTraits.BlockContinuesBefore | FragmentTraits.BlockContinuesAfter)) == 0;
+        bool upright = v.OwnFrame != FlowFrame.HorizontalTb;
+        bool vertical = upright != lines;
+        bool reverse = lines
+            ? (v.Direction == DirectionKind.Rtl) != (v.OwnFrame == FlowFrame.SidewaysLr)
+            : v.OwnFrame == FlowFrame.VerticalRl;
         double before = 0, total = 0;
         bool seen = false;
         int guard = 0;
@@ -965,7 +1111,9 @@ public sealed partial class Painter
 
         if (!vertical)
         {
-            return new RectF(origin.X, origin.Y - C(before), origin.Width, C(total));
+            return lines && reverse
+                ? new RectF(origin.X, origin.Bottom + C(before) - C(total), origin.Width, C(total))
+                : new RectF(origin.X, origin.Y - C(before), origin.Width, C(total));
         }
 
         return reverse
@@ -1047,6 +1195,12 @@ public sealed partial class Painter
         }
         else
         {
+            // CSS Backgrounds 3 section 3.5: a local background is fixed to the scrollable area, which ends at the padding edge.
+            if (clipKind == BackgroundBoxKind.BorderBox && attach == BackgroundAttachmentKind.Local && (_flags[f] & FlagClips) != 0)
+            {
+                clipKind = BackgroundBoxKind.PaddingBox;
+            }
+
             ClipBoxOf(clipKind, f, in v, in g, out clipRect, out clipRadii);
             AvoidBleed(clipKind, f, in v, in g, ref clipRect, in clipRadii);
         }
@@ -1062,12 +1216,13 @@ public sealed partial class Painter
         }
 
         ClipBoxOf(originKind == BackgroundBoxKind.Text ? BackgroundBoxKind.PaddingBox : originKind, f, in v, in g, out RectF origin, out _);
-        bool fixedToViewport = attach == BackgroundAttachmentKind.Fixed && _vw > 0 && _vh > 0;
+        // CSS Transforms 1 §3: under a transform of its own or an ancestor's, a fixed background behaves as scroll.
+        bool fixedToViewport = attach == BackgroundAttachmentKind.Fixed && _vw > 0 && _vh > 0 && (canvas || !IsTransformed(f));
         if (fixedToViewport)
         {
             origin = new RectF(0, 0, C(_vw), C(_vh));
         }
-        else if (!canvas && attach != BackgroundAttachmentKind.Fixed && ((FragmentTraits)_tree.TraitsOf(f) & (FragmentTraits.BlockContinuesBefore | FragmentTraits.BlockContinuesAfter)) != 0
+        else if (!canvas && attach != BackgroundAttachmentKind.Fixed && ((FragmentTraits)_tree.TraitsOf(f) & SlicedTraits) != 0
             && v.BoxDecorationBreak != BoxDecorationBreakKind.Clone)
         {
             origin = SlicedOrigin(f, in v, originKind == BackgroundBoxKind.Text ? BackgroundBoxKind.PaddingBox : originKind, origin);
@@ -1091,8 +1246,11 @@ public sealed partial class Painter
             if (sr.CanScroll)
             {
                 local = true;
-                origin = new RectF(origin.X + C(sr.MinX), origin.Y, origin.Width + C(sr.MaxX - sr.MinX), origin.Height + C(sr.MaxY));
-                clipRect = RectF.Union(clipRect, origin);
+                // What shows ends at the padding edge; the painting area itself scrolls with the content.
+                outerClip = g.Padding;
+                outerRadii = g.PaddingRadii;
+                origin = Scrollable(in origin, in sr);
+                clipRect = RectF.Union(Scrollable(in clipRect, in sr), origin);
                 clipRadii = CornerRadii.Zero;
             }
         }
@@ -1202,18 +1360,10 @@ public sealed partial class Painter
             pushedBorderMask = true;
         }
         bool pushedLocalClip = false, pushedLocalScroll = false;
+        int cornerClips = 0;
         if (local)
         {
-            if (outerRadii.IsZero)
-            {
-                _list.PushClipRect(Id2(f, PartLocalClip, i), outerClip);
-            }
-            else
-            {
-                _list.PushClipRoundedRect(Id2(f, PartLocalClip, i), outerClip, outerRadii);
-            }
-
-            _scopes++;
+            PushLocalClip(Id2(f, PartLocalClip, i), outerClip, outerRadii);
             pushedLocalClip = true;
             if ((_flags[f] & FlagScrollable) != 0)
             {
@@ -1226,6 +1376,10 @@ public sealed partial class Painter
         {
             PushBorderRingClip(Id2(f, 4, i), in g);
             pushedClip = true;
+        }
+        else if (roundedClip && !shapedClip && RadiiOverflow(in clipRect, in clipRadii) && _scopes + 8 < MaxScopes)
+        {
+            cornerClips = PushCornerClips(f, 0x5000 + (i << 2), in clipRect, in clipRadii);
         }
         else if (roundedClip)
         {
@@ -1368,6 +1522,8 @@ public sealed partial class Painter
             _list.PopClip();
             _scopes--;
         }
+
+        PopCornerClips(cornerClips);
 
         if (pushedLocalScroll)
         {
