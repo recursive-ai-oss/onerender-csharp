@@ -1,3 +1,4 @@
+using OneRender.Interaction;
 using OneRender.Style;
 using OneRender.Tree;
 using RecursiveAI.OneHtml.Css;
@@ -380,54 +381,58 @@ internal sealed partial class AnimationController
             return;
         }
 
-        var names = new List<string>();
+        var frames = new List<CustomFrame>(blocks.Count);
         foreach (KeyframeCustomProperties.Block block in blocks)
         {
-            foreach (KeyValuePair<string, string> kv in block.Values)
-            {
-                if (!names.Contains(kv.Key))
-                {
-                    names.Add(kv.Key);
-                }
-            }
+            frames.Add(new CustomFrame(block.Offset, block.Timing is null ? null : StyleComputer.ParseEasing(block.Timing), inst.Composite, block.Values));
         }
 
-        names.Sort(StringComparer.Ordinal);
-        var tracks = new CustomTrack[names.Count];
-        var offsets = new List<double>();
-        var values = new List<string?>();
-        var easings = new List<EasingFunction?>();
-        for (int n = 0; n < names.Count; n++)
+        inst.CustomTracks = CustomTracksOf(frames);
+    }
+
+    // One keyframe's custom properties, from a @keyframes block or from a script keyframe.
+    private readonly record struct CustomFrame(double Offset, EasingFunction? Easing, AnimationComposite Composite, IEnumerable<KeyValuePair<string, string>> Values);
+
+    // One track per property name, in name order, with the implicit 0% and 100% keyframes filled in. The frames are in offset order.
+    private CustomTrack[] CustomTracksOf(List<CustomFrame> frames)
+    {
+        var byName = new SortedDictionary<string, (List<double> Offsets, List<string?> Values, List<EasingFunction?> Easings, List<AnimationComposite> Composites)>(StringComparer.Ordinal);
+        foreach (CustomFrame frame in frames)
         {
-            offsets.Clear();
-            values.Clear();
-            easings.Clear();
-            foreach (KeyframeCustomProperties.Block block in blocks)
+            foreach (KeyValuePair<string, string> kv in frame.Values)
             {
-                string? text = null;
-                foreach (KeyValuePair<string, string> kv in block.Values)
+                if (!byName.TryGetValue(kv.Key, out var lists))
                 {
-                    if (string.Equals(kv.Key, names[n], StringComparison.Ordinal))
-                    {
-                        text = kv.Value;
-                    }
+                    byName.Add(kv.Key, lists = ([], [], [], []));
                 }
 
-                if (text is null)
+                // The last declaration of a name in a keyframe wins.
+                if (lists.Offsets.Count > 0 && lists.Offsets[^1] == frame.Offset)
                 {
+                    lists.Values[^1] = kv.Value;
+                    lists.Easings[^1] = frame.Easing;
+                    lists.Composites[^1] = frame.Composite;
                     continue;
                 }
 
-                offsets.Add(block.Offset);
-                values.Add(text);
-                easings.Add(block.Timing is null ? null : StyleComputer.ParseEasing(block.Timing));
+                lists.Offsets.Add(frame.Offset);
+                lists.Values.Add(kv.Value);
+                lists.Easings.Add(frame.Easing);
+                lists.Composites.Add(frame.Composite);
             }
+        }
 
+        var tracks = new CustomTrack[byName.Count];
+        int n = 0;
+        foreach ((string name, var lists) in byName)
+        {
+            (List<double> offsets, List<string?> values, List<EasingFunction?> easings, List<AnimationComposite> composites) = lists;
             if (offsets[0] != 0)
             {
                 offsets.Insert(0, 0);
                 values.Insert(0, null);
                 easings.Insert(0, null);
+                composites.Insert(0, AnimationComposite.Replace);
             }
 
             if (offsets[^1] != 1)
@@ -435,13 +440,82 @@ internal sealed partial class AnimationController
                 offsets.Add(1);
                 values.Add(null);
                 easings.Add(null);
+                composites.Add(AnimationComposite.Replace);
             }
 
-            Registry().TryGetValue(names[n], out CustomRegistration reg);
-            tracks[n] = new CustomTrack { Name = names[n], Offsets = offsets.ToArray(), Values = values.ToArray(), Easings = easings.ToArray(), Syntax = reg.Syntax };
+            Registry().TryGetValue(name, out CustomRegistration reg);
+            tracks[n++] = new CustomTrack
+            {
+                Name = name, Offsets = offsets.ToArray(), Values = values.ToArray(), Easings = easings.ToArray(), Composites = composites.ToArray(),
+                Syntax = reg.Syntax, Computed = new string?[values.Count],
+            };
         }
 
-        inst.CustomTracks = tracks;
+        return tracks;
+    }
+
+    // The computed value of a keyframe's text on the element (CSS Properties and Values API 1 section 5.3: var() is substituted, relative
+    // units and colours are made absolute). Kept unless it reads another property, whose value can change while the animation runs.
+    private string ComputedKeyframeValue(ElementEffects e, CustomTrack track, int index, RecursiveAI.OneHtml.Node node)
+    {
+        string raw = track.Values[index]!;
+        if (track.Computed[index] is { } kept)
+        {
+            return kept;
+        }
+
+        bool reads = raw.Contains("var(", StringComparison.OrdinalIgnoreCase);
+        bool typed = track.Syntax is { IsUniversal: false };
+        if (node.IsNull || !(reads || typed))
+        {
+            return raw;
+        }
+
+        var overrides = new RecursiveAI.OneHtml.Css.CustomPropertyOverrides();
+        if (reads && e.CustomNow is { } running)
+        {
+            foreach (KeyValuePair<string, string> kv in running)
+            {
+                if (kv.Key[0] == '-')
+                {
+                    overrides.Set(node, kv.Key, kv.Value, RecursiveAI.OneHtml.Css.CustomPropertyOverrideOrigin.Animation);
+                }
+            }
+        }
+
+        overrides.Set(node, track.Name, raw, RecursiveAI.OneHtml.Css.CustomPropertyOverrideOrigin.Animation);
+        string result = _styles.GetStyle(node, overrides).TryGetCustomProperty(track.Name, out string computed) ? computed : string.Empty;
+        if (!reads)
+        {
+            track.Computed[index] = result;
+        }
+
+        return result;
+    }
+
+    // The value one keyframe stands for: the underlying value for an implicit keyframe, else the keyframe's own, added to or accumulated
+    // on the underlying value as its composite operation says (Web Animations 1 section 5.4.4).
+    private string KeyframeText(ElementEffects e, CustomTrack track, int index, RecursiveAI.OneHtml.Node node, string underlying)
+    {
+        if (track.Values[index] is not { } text)
+        {
+            return underlying;
+        }
+
+        if (track.Name[0] != '-')
+        {
+            return text; // an SVG property: the drawing computes and interpolates it
+        }
+
+        string value = ComputedKeyframeValue(e, track, index, node);
+        AnimationComposite op = track.Composites[index];
+        if (op == AnimationComposite.Replace || track.Syntax is null)
+        {
+            return value;
+        }
+
+        return CustomPropertyValues.Add(
+            CustomPropertyValues.Parse(track.Syntax, underlying), CustomPropertyValues.Parse(track.Syntax, value), op == AnimationComposite.Accumulate) ?? value;
     }
 
     private void SampleCustomTrack(ElementEffects e, AnimationInstance a, CustomTrack track, in EffectSample s)
@@ -458,8 +532,25 @@ internal sealed partial class AnimationController
         double o0 = offsets[i], o1 = offsets[i + 1];
         double local = o1 > o0 ? (p - o0) / (o1 - o0) : 1;
         double eased = (track.Easings[i] ?? a.Easing).Evaluate(local, s.BeforeFlag);
-        string own = _tree is { } tree && e.NodeIndex >= 0 ? ValueOf(tree.CustomOf(e.NodeIndex), track.Name) : string.Empty;
-        string from = track.Values[i] ?? own, to = track.Values[i + 1] ?? own;
+        RecursiveAI.OneHtml.Node node = default;
+        if (_tree is { } tree && e.NodeIndex >= 0 && !_styles.IsNull && tree.SourceIndexOf(e.NodeIndex) is >= 0 and var source)
+        {
+            node = _styles.Document.GetNode(source);
+            node = node.IsElement ? node : default;
+        }
+
+        // What the effects below this one left, else the element's own value.
+        string? own = null;
+        if (e.CustomNow is null || !e.CustomNow.TryGetValue(track.Name, out own))
+        {
+            own = _tree is { } t && e.NodeIndex >= 0 ? ValueOf(t.CustomOf(e.NodeIndex), track.Name) : string.Empty;
+            if (own.Length == 0 && track.Name[0] == '-' && !node.IsNull && _styles.GetStyle(node).TryGetCustomProperty(track.Name, out string initial))
+            {
+                own = initial; // a registered property's initial value
+            }
+        }
+
+        string from = KeyframeText(e, track, i, node, own), to = KeyframeText(e, track, i + 1, node, own);
         string result;
         CustomValue? fv = track.Syntax is null ? null : CustomPropertyValues.Parse(track.Syntax, from);
         CustomValue? tv = track.Syntax is null ? null : CustomPropertyValues.Parse(track.Syntax, to);
