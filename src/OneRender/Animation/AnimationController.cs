@@ -171,6 +171,20 @@ internal sealed partial class AnimationController : IStyleHolder
     /// <summary>The number of animations and transitions that still change over time.</summary>
     public int LiveElementCount => _active.Count;
 
+    /// <summary>True when a queued event is for a node of <paramref name="document"/>.</summary>
+    public bool HasEventsFor(Document document)
+    {
+        for (int i = 0; i < _eventCount; i++)
+        {
+            if (!_events[i].Target.IsNull && ReferenceEquals(_events[i].Target.Document, document))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     /// <summary>The events queued since the last <see cref="PendingEvents"/>, in dispatch order.</summary>
     public ReadOnlySpan<PendingMotionEvent> PendingEvents => new(_events, 0, _eventCount);
 

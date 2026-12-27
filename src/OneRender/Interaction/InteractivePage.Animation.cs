@@ -47,7 +47,7 @@ public sealed partial class InteractivePage
     public double AnimationTime => _motionNow;
 
     /// <summary>True while a transition or animation still changes over time; the host should keep calling <see cref="Advance"/> every frame.</summary>
-    public bool IsAnimating => _page.Motion is { HasLiveEffects: true } or { HasPendingWork: true } || _smoothCount > 0 || FramesAnimating || ImagesAnimating;
+    public bool IsAnimating => _page.Motion is { HasLiveEffects: true } or { HasPendingWork: true } or { PendingEvents.IsEmpty: false } || _smoothCount > 0 || FramesAnimating || ImagesAnimating;
 
     /// <summary>
     /// Moves CSS transitions and animations to <paramref name="nowMs"/> and brings the page up to date. The engine reads no clock: the host
@@ -598,6 +598,7 @@ public sealed partial class InteractivePage
 
         pending.CopyTo(_eventBatch);
         motion.ClearEvents();
+        int held = _eventSnapshots.Count;
         PendingMotionEvent[] batch = _eventBatch;
         _eventBatch = [];
         Document doc = _page.Document;
@@ -653,5 +654,8 @@ public sealed partial class InteractivePage
         }
 
         _eventBatch = batch;
+
+        // What a listener flushed meanwhile is for the next dispatch.
+        _eventSnapshots.RemoveRange(0, held);
     }
 }

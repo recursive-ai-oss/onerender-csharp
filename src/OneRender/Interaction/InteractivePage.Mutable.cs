@@ -489,8 +489,19 @@ public sealed partial class InteractivePage
             }
         }
 
+        foreach (WorkingSnapshot old in _eventSnapshots)
+        {
+            if (ReferenceEquals(old.Document, node.Document))
+            {
+                result = old.ToMutable(node);
+                return true;
+            }
+        }
+
         return false;
     }
+
+    private readonly List<WorkingSnapshot> _eventSnapshots = [];
 
     private InputOutcome FlushMutation(CancellationToken ct)
     {
@@ -810,6 +821,12 @@ public sealed partial class InteractivePage
         SettleContainers(ct);
         _generation++;
         outcome |= InputOutcome.Relaid;
+
+        // Events for elements this flush removed wait for a frame: the numbering that still names them is kept until then.
+        if (_page.Motion?.HasEventsFor(from.Document) == true)
+        {
+            _eventSnapshots.Add(from);
+        }
         _holdSnapEvents = true;
         try
         {

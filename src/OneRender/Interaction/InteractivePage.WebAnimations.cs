@@ -735,13 +735,12 @@ public sealed partial class InteractivePage
                         continue;
                     }
 
-                    // CSS Animations 2 section 4: the easing in its serialized form, and the composite operation the keyframe runs with.
+                    // CSS Animations 2 section 4: the easing in its serialized form.
                     var k = new AnimationKeyframe
                     {
                         Offset = frame.Offset,
                         ComputedOffset = frame.Offset,
                         Easing = StyleComputer.ParseEasing(frame.TimingFunction)?.Text ?? frame.TimingFunction,
-                        Composite = AnimationController.ParseComposite(frame.Composition ?? css.Composition),
                     };
                     foreach (KeyframeValue v in frame.Values)
                     {

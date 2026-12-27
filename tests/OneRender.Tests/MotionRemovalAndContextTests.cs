@@ -50,6 +50,29 @@ public class MotionRemovalAndContextTests
     }
 
     [Fact]
+    public void AnEventOfARemovedElementOutlivesLaterFlushes()
+    {
+        InteractivePage p = Make(out MutableDocument doc);
+        MutableNode a = doc.GetElementById("a");
+        List<string> log = [];
+        p.Events.AddEventListener(EventTarget.Of(p.Page.Document.GetElementById("a")), "animationcancel", e => log.Add(e.Type));
+        p.Advance(0);
+        a.SetAttribute("class", "n");
+        p.Advance(10);
+        a.Remove();
+        p.GetResolvedValue(doc.GetElementById("w"), "width");
+        for (int i = 0; i < 3; i++)
+        {
+            doc.GetElementById("w").AppendChild(doc.CreateElement("span"));
+            p.GetResolvedValue(doc.GetElementById("w"), "width");
+        }
+
+        Assert.True(p.IsAnimating);
+        p.Advance(100);
+        Assert.Equal(["animationcancel"], log);
+    }
+
+    [Fact]
     public void AnInheritKeyframeFollowsTheParent()
     {
         InteractivePage p = Make(out MutableDocument doc);

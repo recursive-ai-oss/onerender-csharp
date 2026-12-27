@@ -236,7 +236,7 @@ internal sealed partial class AnimationController
     /// (the keyframes OneHtml adds at 0% and 100%, or an explicit value equal to it) stays "the underlying value" and is read from the
     /// element's base style at each tick (CSS Animations 1 §4.2).
     /// </summary>
-    internal static AnimationComposite ParseComposite(string? text) =>
+    private static AnimationComposite ParseComposite(string? text) =>
         text is null ? AnimationComposite.Replace
         : text.Equals("add", StringComparison.OrdinalIgnoreCase) ? AnimationComposite.Add
         : text.Equals("accumulate", StringComparison.OrdinalIgnoreCase) ? AnimationComposite.Accumulate
