@@ -1305,6 +1305,12 @@ public sealed partial class Painter
             return;
         }
 
+        // A paint() image has no natural size, so the tile is its concrete object size, and the bitmap is made for it.
+        if (image.Kind == ImageSourceKind.Paint && !TryPaintImage(f, image, tw, th, in v, out info))
+        {
+            return;
+        }
+
         // Positions: space spreads whole tiles over the area (Backgrounds 3 §3.4); other axes position by background-position.
         double gapX = 0, gapY = 0;
         double x0 = origin.X + pos.X.Resolve(origin.Width - tw);
@@ -1406,7 +1412,7 @@ public sealed partial class Painter
             _scopes++;
             pushedClip = true;
         }
-        else if (fixedToViewport || imageFilter is not null || (nx == 1 && ny == 1 && image.Kind is ImageSourceKind.Url or ImageSourceKind.CrossFade))
+        else if (fixedToViewport || imageFilter is not null || (nx == 1 && ny == 1 && image.Kind is ImageSourceKind.Url or ImageSourceKind.Paint or ImageSourceKind.CrossFade))
         {
             _list.PushClipRect(Id2(f, 4, i), clipRect);
             _scopes++;
@@ -1431,7 +1437,7 @@ public sealed partial class Painter
         }
 
         ImageSampling sampling = SamplingOf(in v);
-        if (image.Kind == ImageSourceKind.Url)
+        if (image.Kind is ImageSourceKind.Url or ImageSourceKind.Paint)
         {
             var tile = new RectF(C(firstX), C(firstY), C(tw), C(th));
             if (nx == 1 && ny == 1)

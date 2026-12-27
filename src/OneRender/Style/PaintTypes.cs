@@ -19,6 +19,9 @@ public enum ImageSourceKind : byte
 
     /// <summary>A <c>cross-fade()</c> image: a weighted average of images and colors (CSS Images 4 §2.6).</summary>
     CrossFade,
+
+    /// <summary><c>paint()</c>: drawn by the host's paint worklet (CSS Painting API 1).</summary>
+    Paint,
 }
 
 /// <summary>The shape of a gradient (CSS Images 3 §3).</summary>
@@ -203,11 +206,20 @@ public sealed class GradientSpec : IEquatable<GradientSpec>
     public override int GetHashCode() => HashCode.Combine(Kind, Repeating, Stops.Length, Angle, Circle, Extent);
 }
 
+/// <summary>The name and arguments of a <c>paint()</c> image; the arguments are their text as written, split at top-level commas.</summary>
+internal sealed record PaintFunction(string Name, string[] Arguments)
+{
+    public bool Equals(PaintFunction? other) => other is not null && Name == other.Name && Arguments.AsSpan().SequenceEqual(other.Arguments);
+
+    public override int GetHashCode() => HashCode.Combine(Name, Arguments.Length);
+}
+
 /// <summary>A computed <c>&lt;image&gt;</c>: nothing, a host-resolved address or a gradient. Immutable.</summary>
 public sealed class ImageSpec : IEquatable<ImageSpec>
 {
-    private ImageSpec(ImageSourceKind kind, string? url, GradientSpec? gradient, ImageSpec? inner = null, FilterSpec? filter = null, double resolution = 1, ImageSetItem[]? set = null, CrossFadeItem[]? fade = null)
+    private ImageSpec(ImageSourceKind kind, string? url, GradientSpec? gradient, ImageSpec? inner = null, FilterSpec? filter = null, double resolution = 1, ImageSetItem[]? set = null, CrossFadeItem[]? fade = null, PaintFunction? paint = null)
     {
+        Painted = paint;
         Set = set;
         FadeItems = fade;
         Resolution = resolution;
@@ -230,6 +242,11 @@ public sealed class ImageSpec : IEquatable<ImageSpec>
     /// <summary>The gradient, or null.</summary>
     public GradientSpec? Gradient { get; }
 
+    /// <summary>The function of a <see cref="ImageSourceKind.Paint"/> image, or null.</summary>
+    internal PaintFunction? Painted { get; }
+
+    internal static ImageSpec FromPaint(PaintFunction paint) => new(ImageSourceKind.Paint, null, null, paint: paint);
+
     /// <summary>The image a <see cref="ImageSourceKind.Filter"/> image filters, or null.</summary>
     internal ImageSpec? FilterInner { get; }
 
@@ -247,10 +264,10 @@ public sealed class ImageSpec : IEquatable<ImageSpec>
             return this;
         }
 
-        return new ImageSpec(Kind, Url, Gradient?.Scaled(f), FilterInner?.Scaled(f), FilterOps?.Scaled(f), Resolution, Set, FadeItems);
+        return new ImageSpec(Kind, Url, Gradient?.Scaled(f), FilterInner?.Scaled(f), FilterOps?.Scaled(f), Resolution, Set, FadeItems, Painted);
     }
 
-    internal static ImageSpec FromSet(ImageSpec chosen, double resolution, ImageSetItem[] set) => new(chosen.Kind, chosen.Url, chosen.Gradient, chosen.FilterInner, chosen.FilterOps, chosen.Kind == ImageSourceKind.Url ? resolution : 1, set, chosen.FadeItems);
+    internal static ImageSpec FromSet(ImageSpec chosen, double resolution, ImageSetItem[] set) => new(chosen.Kind, chosen.Url, chosen.Gradient, chosen.FilterInner, chosen.FilterOps, chosen.Kind == ImageSourceKind.Url ? resolution : 1, set, chosen.FadeItems, chosen.Painted);
 
     /// <summary>The arguments of a <see cref="ImageSourceKind.CrossFade"/> image with their computed percentages, or null.</summary>
     internal CrossFadeItem[]? FadeItems { get; }
@@ -269,7 +286,7 @@ public sealed class ImageSpec : IEquatable<ImageSpec>
     /// <inheritdoc/>
     public bool Equals(ImageSpec? other) =>
         other is not null && Kind == other.Kind && string.Equals(Url, other.Url, StringComparison.Ordinal) && Resolution == other.Resolution && Equals(Gradient, other.Gradient)
-        && Equals(FilterInner, other.FilterInner) && Equals(FilterOps, other.FilterOps) && SameSet(Set, other.Set) && SameFade(FadeItems, other.FadeItems);
+        && Equals(FilterInner, other.FilterInner) && Equals(FilterOps, other.FilterOps) && SameSet(Set, other.Set) && SameFade(FadeItems, other.FadeItems) && Equals(Painted, other.Painted);
 
     private static bool SameFade(CrossFadeItem[]? a, CrossFadeItem[]? b)
     {

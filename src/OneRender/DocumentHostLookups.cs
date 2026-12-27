@@ -58,6 +58,12 @@ internal sealed class DocumentHostLookups(string? baseUrl, IImageSource? images,
         return !nested && images is not null && images.TryGetCanvas(element, out image);
     }
 
+    public bool TryGetPaintImage(in PaintImageRequest request, out ImageInfo image)
+    {
+        image = default;
+        return !nested && images is not null && images.TryGetPaintImage(in request, out image);
+    }
+
     public bool AdvanceAnimatedImages(double nowMs, bool paused, out double nextMs)
     {
         nextMs = double.PositiveInfinity;

@@ -271,6 +271,8 @@ public sealed class LivePage
             return new FlushResult(work, reused);
         }
 
+        // A value a paint worklet read may have changed with nothing else to show for it.
+        _paintInFull |= _painter.PaintInputsChanged();
         FlushWork pending = _paintWork;
         try
         {
@@ -306,6 +308,14 @@ public sealed class LivePage
     /// <param name="image">The handle whose pixels changed.</param>
     /// <returns>The number of display items that draw the handle.</returns>
     public int InvalidateImage(ImageHandle image) => Display.InvalidateImage(image);
+
+    /// <summary>Has the next <see cref="Paint"/> paint everything, so that every <c>paint()</c> image is asked for again.</summary>
+    public void InvalidatePaintImages()
+    {
+        _paintPending = true;
+        _paintInFull = true;
+        _generation++;
+    }
 
     /// <summary>What the painter draws over the text control being edited (see <see cref="Interaction.LiveTextEditor"/>); null when none. Set by the editor, read at every paint. While it is set every flush paints the whole list.</summary>
     public Forms.TextEditView? Editing { get; set; }

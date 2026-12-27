@@ -95,6 +95,19 @@ public interface IImageSource
     }
 
     /// <summary>
+    /// Draws a <c>paint()</c> image (CSS Painting API 1). The host runs the paint worklet's <c>paint()</c> for the size, draws into a bitmap of its
+    /// own and returns it as any other image. Called while the page is painted: the host must not flush, lay out or edit the page from here.
+    /// </summary>
+    /// <param name="request">The function, the size to draw and the styles of the box being painted.</param>
+    /// <param name="image">The bitmap: its handle, and its size in its own pixels, which may be any resolution; it is scaled to the area.</param>
+    /// <returns>False when there is nothing to draw, as for a name no worklet registered or arguments it does not take; the default returns false.</returns>
+    bool TryGetPaintImage(in PaintImageRequest request, out ImageInfo image)
+    {
+        image = default;
+        return false;
+    }
+
+    /// <summary>
     /// Moves animated images (GIF, animated WebP) to the time of the frame the host is about to draw. Each frame an animated image shows
     /// has a handle of its own, so a changed frame is an ordinary change of the display list: the page paints again and the new handle is
     /// drawn, nothing is laid out. Called by the page's <c>Advance</c>.
