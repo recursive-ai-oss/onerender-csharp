@@ -687,6 +687,13 @@ internal sealed class HostDom
             return;
         }
 
+        if (ImageBefore(p) is { IsNull: false } image)
+        {
+            // An image put into a run of spaces keeps what follows it as it was; only the run it now ends is written afresh.
+            SpacesEndingAt(image.PreviousSibling);
+            return;
+        }
+
         MutableNode here = IsText(p.Node) ? p.Node : default;
         if (here.IsNull)
         {
@@ -886,6 +893,45 @@ internal sealed class HostDom
             }
 
             c = c.PreviousSibling;
+        }
+    }
+
+    private static MutableNode ImageBefore(DomPoint p)
+    {
+        MutableNode before = !IsText(p.Node) ? (p.Offset > 0 ? ChildAt(p.Node, p.Offset - 1) : default) : p.Offset == 0 ? p.Node.PreviousSibling : default;
+        return !before.IsNull && IsElement(before) && before.LocalName == "img" ? before : default;
+    }
+
+    // Alternates no-break space and space in the run that ends a text, ending in a no-break space.
+    private void SpacesEndingAt(MutableNode text)
+    {
+        if (text.IsNull || !IsText(text) || PreservesSpaces(text.Parent))
+        {
+            return;
+        }
+
+        string d = text.Data;
+        int s = d.Length;
+        while (s > 0 && IsSpace(d[s - 1]))
+        {
+            s--;
+        }
+
+        int n = d.Length - s;
+        if (n == 0 || d.AsSpan(s).IndexOf('\u00A0') < 0)
+        {
+            return;
+        }
+
+        var run = new char[n];
+        for (int k = 0; k < n; k++)
+        {
+            run[k] = k % 2 == 0 || k == n - 1 ? '\u00A0' : ' ';
+        }
+
+        if (!d.AsSpan(s).SequenceEqual(run))
+        {
+            text.ReplaceData(s, n, new string(run));
         }
     }
 

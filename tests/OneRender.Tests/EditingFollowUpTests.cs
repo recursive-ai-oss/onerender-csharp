@@ -429,6 +429,19 @@ public class EditingCommandEdgeTests
         Assert.Equal("<div>a</div>", ed.GetHtml());
     }
 
+    [Theory]
+    [InlineData("insertImage", "x.png")]
+    [InlineData("insertHTML", "<img src=\"x.png\">")]
+    public void AnImageInARunOfSpacesLeavesWhatFollowsIt(string command, string value)
+    {
+        (MutableDocument md, InteractivePage p) = Make("<div id=ed contenteditable>a&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;b</div>");
+        MutableNode ed = md.GetElementById("ed");
+        p.Focus(ed, FocusReason.Script);
+        p.SetBaseAndExtent(p.NodeOf(ed.FirstChild), 4, p.NodeOf(ed.FirstChild), 4);
+        p.ExecCommand(command, value);
+        Assert.Equal("a&nbsp; &nbsp;<img src=\"x.png\">&nbsp;&nbsp;&nbsp;b", ed.GetHtml());
+    }
+
     [Fact]
     public void CtrlCCopiesASelectionThatIsNotEditable()
     {
