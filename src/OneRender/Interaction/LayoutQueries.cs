@@ -85,6 +85,8 @@ public sealed partial class LayoutQueries
         {
             live.Flush();
         }
+
+        _owner?.SyncAnchorScroll();
     }
 
     private double ViewportWidth => _html?.Options.ViewportWidth ?? _live!.ViewportWidth;

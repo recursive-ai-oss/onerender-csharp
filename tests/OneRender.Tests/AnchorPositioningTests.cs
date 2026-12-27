@@ -58,6 +58,21 @@ public class AnchorPositioningTests
         Assert.True((l.Frag("t").Traits & FragmentTraits.Hidden) != 0);
     }
 
+    // A box whose writing mode crosses the containing block's, centered on its anchor with one inset given: its lines fit what the
+    // inset leaves (CSS Anchor Positioning 1 §4.2, CSS Position 3 §5.3).
+    [Theory]
+    [InlineData("horizontal-tb", "vertical-rl", "align-self:anchor-center;right:anchor(left);width:20px;top:20px", 20, 80)]
+    [InlineData("vertical-rl", "horizontal-tb", "justify-self:anchor-center;top:anchor(bottom);height:20px;left:20px", 80, 20)]
+    public void AnOrthogonalAnchorCenteredBoxFitsBetweenItsInsets(string containing, string own, string style, double width, double height)
+    {
+        PositioningTests.Lay l = PositioningTests.Run(
+            "<div style='position:relative;width:100px;height:100px;writing-mode:" + containing + "'>" +
+            "<div style='anchor-name:--a;position:absolute;left:40px;top:40px;width:50px;height:50px'></div>" +
+            "<div id=t style='position:absolute;position-anchor:--a;writing-mode:" + own + ";" + style + "'>aaaa aaaa aaaa aaaa aaaa aaaa aaaa aaaa</div></div>");
+        Rect box = l["t"];
+        Assert.Equal(containing == "horizontal-tb" ? height : width, containing == "horizontal-tb" ? box.Height : box.Width);
+    }
+
     [Fact]
     public void APopoverIsAnchoredToItsInvoker()
     {
@@ -77,7 +92,31 @@ public class AnchorPositioningTests
         Assert.Equal("--a, --b", ComputedValueText.Get(PropertyId.AnchorName, in v));
         Assert.Equal("flip-block, --x", ComputedValueText.Get(PropertyId.PositionTryFallbacks, in v));
         Assert.Equal("no-overflow", ComputedValueText.Get(PropertyId.PositionVisibility, in v));
-        Assert.Equal("top span-all", ComputedValueText.Get(PropertyId.PositionArea, in v));
+        Assert.Equal("top", ComputedValueText.Get(PropertyId.PositionArea, in v));
+    }
+
+    [Theory]
+    [InlineData("bottom left", "left bottom")]
+    [InlineData("span-all x-end", "x-end")]
+    [InlineData("span-right span-all", "span-right")]
+    [InlineData("inline-end block-start", "start end")]
+    [InlineData("self-block-end self-inline-end", "self-end")]
+    [InlineData("block-start span-all", "block-start")]
+    [InlineData("center inline-start", "center start")]
+    [InlineData("block-end center", "end center")]
+    [InlineData("start span-all", "block-start")]
+    [InlineData("span-all self-end", "self-inline-end")]
+    [InlineData("start start", "start")]
+    [InlineData("end start", "end start")]
+    [InlineData("center top", "center top")]
+    [InlineData("left center", "left center")]
+    [InlineData("center span-all", "center span-all")]
+    [InlineData("span-all span-all", "span-all")]
+    public void APositionAreaReadsBackInItsShortestForm(string written, string computed)
+    {
+        PositioningTests.Lay l = PositioningTests.Run("<div id=t style='position:absolute;position-area:" + written + "'></div>");
+        ComputedValues v = l.P.Boxes.PrincipalBox(l.P.Styled.FindBySource(l.P.Document.GetElementById("t").Index)).Values;
+        Assert.Equal(computed, ComputedValueText.Get(PropertyId.PositionArea, in v));
     }
 
     [Fact]

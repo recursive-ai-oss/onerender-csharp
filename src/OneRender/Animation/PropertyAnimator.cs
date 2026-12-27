@@ -389,7 +389,8 @@ internal static partial class PropertyAnimator
             case Kind.Px:
                 return GetPx(in a, id).Equals(GetPx(in b, id));
             case Kind.Length:
-                return GetLength(in a, id).Equals(GetLength(in b, id)) && (id != PropertyId.FlexBasis || a.FlexBasisContent == b.FlexBasisContent);
+                return GetLength(in a, id).Equals(GetLength(in b, id)) && (id != PropertyId.FlexBasis || a.FlexBasisContent == b.FlexBasisContent)
+                    && SameAnchorExpr(in a, in b, id);
             case Kind.Color:
                 return GetColor(in a, id).Equals(GetColor(in b, id)) && ColorAuto(in a, id) == ColorAuto(in b, id);
             case Kind.Transform:
@@ -441,6 +442,12 @@ internal static partial class PropertyAnimator
                 }
 
                 Length la = GetLength(in a, id), lb = GetLength(in b, id);
+                AnchorExpr? ea = AnchorExprOf(in a, id), eb = AnchorExprOf(in b, id);
+                if (ea is not null || eb is not null)
+                {
+                    return AnchorSideInterpolable(ea, la) && AnchorSideInterpolable(eb, lb);
+                }
+
                 if (id == PropertyId.TabSize)
                 {
                     // CSS Text 3 tab-size: a number of spaces or a length; the two interpolate only with their own kind.
@@ -557,6 +564,12 @@ internal static partial class PropertyAnimator
 
             case Kind.Length:
             {
+                if (AnchorExprOf(in from, id) is not null || AnchorExprOf(in to, id) is not null)
+                {
+                    InterpolateAnchorExpr(id, in from, in to, progress, ref result);
+                    return true;
+                }
+
                 Length la = GetLength(in from, id), lb = GetLength(in to, id);
                 SetLength(ref result, id, LerpLength(la.Kind == LengthKind.Normal ? Length.Zero : la, lb.Kind == LengthKind.Normal ? Length.Zero : lb, progress, NonNegative(id)));
                 if (id == PropertyId.FlexBasis)

@@ -67,16 +67,22 @@ A box that has a default anchor and whose containing block is a scroll container
 
 ## Default scroll shift
 
-A box aligned to its default anchor in an axis (a `position-area`, `anchor-center`, or an `anchor()` on that anchor in one of its insets there) follows the anchor when a scroll container that holds the anchor but not the box is scrolled (§3.5), and a fixed box follows the viewport's scroll too. Layout records the anchor box and the axes on the fragment; painting applies the shift as a translation scope patched by `PatchScroll`, and hit testing adds the same shift to its chain, so scrolling needs no relayout and no allocation.
+Layout measures a box's default anchor where scrolling and sticky positioning currently show it, so the position area, the fallback choice and `position-visibility` answer to the current scroll. The scroll offsets counted are those of scroll containers that move the anchor and not the box, the offsets of sticky boxes on the way, and for a fixed box the viewport's scroll (§3.5). The fragment records the anchor box, the axes the box is aligned to it in (a `position-area`, `anchor-center`, or an `anchor()` on that anchor in one of its insets there) and the displacement used.
+
+Scrolling after layout translates the box in those axes by the change in displacement: painting patches it with `PatchScroll` and hit testing adds the same shift, without layout or allocation. An interactive page lays out the boxes whose displacement changed again at the next flush or layout query, so that what depends on the anchor's place is decided afresh.
 
 ## Descendants that inherit from an option
 
 A descendant that sets a property to `inherit` takes the value of its parent (Cascade 5 §7.3), which under a fallback option is the option's value. While an option is tried, boxes below the anchored box that say `inherit` for a property the option's `@position-try` rule sets get styles carrying the option's value; the styles are put back when the trial ends.
+
+## Animation
+
+A length with `anchor()` or `anchor-size()` has no value before layout, so an animation between two such values (or one and a length or percentage) keeps both sides as one expression, (1 - p) of the first plus p of the second, which layout evaluates against the anchors. A side nested more than 32 deep by repeated interruptions changes discretely.
 
 ## Known gaps
 
 - A positioned box whose anchor sits inside an orthogonal flow root between them is measured in the wrong frame; such boxes are not anchored.
 - `flip-start` and the logical names inside `@position-try` rules (`inset-block-start`, ...) are written for horizontal-tb.
 - Anchors inside multi-column content (§2): a box whose containing block is inside the container sees the anchor unfragmented, in the stacked layout the columns are cut from. A box whose containing block is the container itself or lies outside it sees the bounding rectangle of the anchor's fragments in the cut tree. The columns are only cut after the whole layout, so when such a reference is found the pass is repeated once with the anchors measured in the cut tree; a transformed anchor is transformed fragment by fragment about each fragment's own box. Nested containers are not handled: only the nearest container is considered. `anchor-name` on `::marker` is ignored.
-- Animation of anchor-dependent lengths is not done. The tree of a name comes from its element, not from the style sheet that declared it.
+- A transition starts when the written value changes; a change in what an unchanged `anchor()` resolves to (another anchor under the same name) starts none. The tree of a name comes from its element, not from the style sheet that declared it.
 - Only the properties a `@position-try` rule sets are re-inherited; a position-area or flip option changes no such property.

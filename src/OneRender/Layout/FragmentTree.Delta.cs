@@ -218,7 +218,7 @@ public sealed partial class FragmentTree
     private bool SameValues(FragmentTree o, int i, int j, out bool overflowOnly)
     {
         overflowOnly = false;
-        if (_w[i] != o._w[j] || _h[i] != o._h[j] || _traits[i] != o._traits[j] || _anchorBox[i] != o._anchorBox[j] || _anchorAxes[i] != o._anchorAxes[j] || _fragmentainer[i] != o._fragmentainer[j]
+        if (_w[i] != o._w[j] || _h[i] != o._h[j] || _traits[i] != o._traits[j] || _anchorBox[i] != o._anchorBox[j] || _anchorAxes[i] != o._anchorAxes[j] || _anchorDx[i] != o._anchorDx[j] || _anchorDy[i] != o._anchorDy[j] || _fragmentainer[i] != o._fragmentainer[j]
             || _textStart[i] != o._textStart[j] || _textLength[i] != o._textLength[j]
             || !BorderOf(i).Equals(o.BorderOf(j)) || !PaddingOf(i).Equals(o.PaddingOf(j)))
         {

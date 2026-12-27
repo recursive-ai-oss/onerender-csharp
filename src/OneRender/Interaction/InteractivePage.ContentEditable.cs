@@ -169,8 +169,18 @@ public sealed partial class InteractivePage
             return _focused.IsNull || !FocusRules.IsTextEntry(_focused);
         }
 
-        return !_focused.IsNull && IsInclusiveAncestor(host, _focused);
+        if (!_focused.IsNull && IsInclusiveAncestor(host, _focused))
+        {
+            return true;
+        }
+
+        // A command acts on the selection whether or not its host has focus (execCommand draft, "active range"),
+        // unless the focus is in a text control, which the command is then about.
+        return _scriptCommand > 0 && (_focused.IsNull || !FocusRules.IsTextEntry(_focused));
     }
+
+    // Above zero while execCommand or one of its queries is running.
+    private int _scriptCommand;
 
     private Node SnapNode(MutableNode m) => !m.IsNull && _snap is not null && _snap.Contains(m) ? _snap.ToNode(m) : default;
 
@@ -248,6 +258,12 @@ public sealed partial class InteractivePage
 
         Node host = HostOf(_selFocus);
         if (host.IsNull || !HostOf(_selAnchor).Equals(host) || !HostAcceptsKeys(host))
+        {
+            return false;
+        }
+
+        // A selection that reaches into a select's options edits nothing: they are not editable content.
+        if (_scriptCommand > 0 && (InSelect(_selAnchor) || InSelect(_selFocus)))
         {
             return false;
         }
@@ -352,8 +368,13 @@ public sealed partial class InteractivePage
             return Flush(ct);
         }
 
+        DropStaleOverrides();
         HostHistoryEntry? history = BeginHostHistory(host, inputType);
         DomPoint caret = edit(c.Dom, c.Start, c.End);
+        if (inputType == "insertText" && data is { Length: > 0 } && _editing.Any && !c.Dom.Plain)
+        {
+            caret = ApplyTypingOverrides(host, caret, data.Length, ct);
+        }
         if (!caret.Node.IsNull && caret.Node.Parent is { IsNull: false })
         {
             c.Dom.NormalizeSpacesAround(caret);
@@ -504,7 +525,7 @@ public sealed partial class InteractivePage
                     return true;
                 case "b" or "i" or "u" when !shift:
                     TryFormatKey(shortcut, out TextFormat format);
-                    outcome = HostFormatEdit(format, t, ct);
+                    outcome = HostCommand(format.ToString().ToLowerInvariant(), string.Empty, t, out _, ct);
                     return true;
                 case "z":
                     outcome = HostHistoryStep(shift, t, ct);
