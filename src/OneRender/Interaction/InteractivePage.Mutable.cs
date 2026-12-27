@@ -810,11 +810,6 @@ public sealed partial class InteractivePage
         SettleContainers(ct);
         _generation++;
         outcome |= InputOutcome.Relaid;
-        if (_page.Motion is { } motion)
-        {
-            DispatchMotionEvents(motion);
-        }
-
         _holdSnapEvents = true;
         try
         {

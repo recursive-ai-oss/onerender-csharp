@@ -118,9 +118,11 @@ internal static class ScriptEffects
                 else if (LogicalProperties.IsLogical(v.Key))
                 {
                     f.Written ??= NotCustom(k);
+                    f.ContextBound |= AnimationController.DependsOnContext(v.Key, v.Value);
                 }
                 else
                 {
+                    f.ContextBound |= AnimationController.DependsOnContext(v.Key, v.Value);
                     f.Declaration.TrySet(v.Key, Declared(v.Key, v.Value));
                 }
             }

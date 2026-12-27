@@ -211,11 +211,6 @@ public sealed partial class InteractivePage
             SettleContainers(cancellationToken);
             _generation++;
             outcome |= InputOutcome.Relaid;
-            if (_page.Motion is { } motion)
-            {
-                DispatchMotionEvents(motion);
-            }
-
             ResnapAll(0);
             outcome |= ClampScrollPositions();
             RefreshHover();

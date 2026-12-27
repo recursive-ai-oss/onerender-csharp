@@ -89,7 +89,7 @@ internal sealed partial class AnimationController
 
                 e.Animations.Add(inst);
             }
-            else if (((inst.CountsTree && Recount(tree, node, inst)) || keyframesMayDiffer || inst.ContainerW != after.ContainerW || inst.ContainerH != after.ContainerH)
+            else if (((inst.CountsTree && Recount(tree, node, inst)) || keyframesMayDiffer || inst.ContextBound || inst.ContainerW != after.ContainerW || inst.ContainerH != after.ContainerH)
                 && inst.ScriptFrames.Length == 0 && CascadeStyleOf(tree, node) is { } current
                 && _styles.GetAnimationKeyframes(current) is { } again && i < again.Count && again[i] is { Keyframes.Count: > 0 } substituted)
             {
@@ -190,6 +190,19 @@ internal sealed partial class AnimationController
         return c != 0 ? c : x.Order.CompareTo(y.Order);
     };
 
+    // CSS Cascade 5 §7 (the CSS-wide keywords), CSS Fonts 4 §2 (bolder, lighter, larger, smaller and relative font sizes) and CSS Color 4
+    // (currentcolor): the values whose computed form is taken from elsewhere. A match inside a longer word only computes the value again.
+    internal static bool DependsOnContext(string property, string value) =>
+        value.Contains("inherit", StringComparison.OrdinalIgnoreCase)
+        || value.Contains("unset", StringComparison.OrdinalIgnoreCase)
+        || value.Contains("revert", StringComparison.OrdinalIgnoreCase)
+        || value.Contains("currentcolor", StringComparison.OrdinalIgnoreCase)
+        || value.Contains("bolder", StringComparison.OrdinalIgnoreCase)
+        || value.Contains("lighter", StringComparison.OrdinalIgnoreCase)
+        || value.Contains("larger", StringComparison.OrdinalIgnoreCase)
+        || value.Contains("smaller", StringComparison.OrdinalIgnoreCase)
+        || (property is "font-size" or "fontSize" && (value.Contains('%') || value.Contains("em", StringComparison.OrdinalIgnoreCase)));
+
     private static bool HasTimingEffect(AnimationInstance inst) => inst.Duration > 0 || inst.Delay != 0;
 
     private static T Pick<T>(T[] list, int index) => list[index % list.Length];
@@ -223,7 +236,7 @@ internal sealed partial class AnimationController
     /// (the keyframes OneHtml adds at 0% and 100%, or an explicit value equal to it) stays "the underlying value" and is read from the
     /// element's base style at each tick (CSS Animations 1 §4.2).
     /// </summary>
-    private static AnimationComposite ParseComposite(string? text) =>
+    internal static AnimationComposite ParseComposite(string? text) =>
         text is null ? AnimationComposite.Replace
         : text.Equals("add", StringComparison.OrdinalIgnoreCase) ? AnimationComposite.Add
         : text.Equals("accumulate", StringComparison.OrdinalIgnoreCase) ? AnimationComposite.Accumulate
@@ -244,6 +257,7 @@ internal sealed partial class AnimationController
         ComponentValueList fontSize = CssTree.ParseComponentValueList(CssText.Px(after.FontSize / zoom), cancellationToken: cancellationToken).Values;
         ComponentValueList lineHeight = CssTree.ParseComponentValueList(after.LineHeight.Scaled(1 / zoom).ToCss(), cancellationToken: cancellationToken).Values;
         var source = new KeyframeSource();
+        inst.ContextBound = false;
         IReadOnlyList<ResolvedKeyframe> frames = resolved.Keyframes;
         int count = Math.Min(frames.Count, MaxKeyframes);
         var values = new ComputedValues[count];
@@ -291,6 +305,7 @@ internal sealed partial class AnimationController
                 }
 
                 string text = Counted(v.Value, inst);
+                inst.ContextBound |= !frame.IsImplicit && DependsOnContext(name, v.Value);
                 if (frame.IsImplicit || (!v.InvalidAtComputedValueTime && text.Equals(cascade.GetComputedValue(name), StringComparison.Ordinal)))
                 {
                     // The element's own value: read from the base style when sampled.
@@ -546,7 +561,8 @@ internal sealed partial class AnimationController
             return;
         }
 
-        for (int p = 0; p < Properties.Count; p++)
+        // CSS Transitions 2 section 4: the transitions one style change starts are ordered by property name, and so are their events.
+        foreach (int p in ByName)
         {
             if (_propStamp[p] != _propStampValue)
             {
@@ -614,6 +630,20 @@ internal sealed partial class AnimationController
 
             ConsiderTransition(table, e, id, in before, in after, durationMs, delayMs, easing, allowDiscrete, now);
         }
+    }
+
+    private static readonly int[] ByName = PropertiesByName();
+
+    private static int[] PropertiesByName()
+    {
+        int[] order = new int[Properties.Count];
+        for (int i = 0; i < order.Length; i++)
+        {
+            order[i] = i;
+        }
+
+        Array.Sort(order, static (x, y) => string.CompareOrdinal(Properties.NameOf((PropertyId)x), Properties.NameOf((PropertyId)y)));
+        return order;
     }
 
     private static bool DiffersOnlyInTransitions(StyleTable table, ElementEffects e, in ComputedValues before, in ComputedValues after)

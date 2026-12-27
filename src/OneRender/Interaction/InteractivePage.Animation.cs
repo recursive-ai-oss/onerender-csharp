@@ -611,7 +611,7 @@ public sealed partial class InteractivePage
             }
 
             // An event of a generated box goes to the element it belongs to, with the box named in pseudoElement (CSS Animations 1 §4.2).
-            Node target = doc.GetNode(pseudo ? AnimationKeys.ElementOf(p.Key) : p.Key);
+            Node target = p.Target.IsNull ? doc.GetNode(pseudo ? AnimationKeys.ElementOf(p.Key) : p.Key) : p.Target;
             string pseudoName = !pseudo ? string.Empty : AnimationKeys.IsAfter(p.Key) ? "::after" : "::before";
             if (target.IsNull)
             {
