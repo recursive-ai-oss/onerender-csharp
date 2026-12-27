@@ -16,10 +16,49 @@ public sealed partial class DisplayList
     internal ImageHandle? SvgImageAt(int k) => _handles[k] == NoPicture ? null : new ImageHandle(_handles[k]);
 
     // Whether the item at i shows a picture of the host's: an image, or an inline svg that names one.
-    internal bool NamesImage(int i) => _items[i].Kind == ItemKind.Image || (_items[i].Kind == ItemKind.SvgImage && _items[i].E > 0);
+    internal bool NamesImage(int i) => _items[i].Kind == ItemKind.Image || (_items[i].Kind == ItemKind.SvgImage && _items[i].E > 0)
+        || FilterPictures(i, null, 0);
 
-    private bool Draws(in ItemRecord r, int image) =>
-        r.Kind == ItemKind.Image ? r.A == image : r.Kind == ItemKind.SvgImage && r.E > 0 && _handles.AsSpan(r.D, r.E).Contains(image);
+    internal static ImageHandle? PictureOf(float high, float low)
+    {
+        int value = ((int)high << 16) | (int)low;
+        return value == NoPicture ? null : new ImageHandle(value);
+    }
+
+    // Whether a url step of the filter chain at i carries a picture entry (the one of handle wanted when that is given); into takes the
+    // handles.
+    private bool FilterPictures(int i, List<int>? into, int wanted, bool any = true)
+    {
+        if (_items[i].Kind is not (ItemKind.PushFilter or ItemKind.BackdropFilter))
+        {
+            return false;
+        }
+
+        var item = new DisplayItem(this, i);
+        bool found = false;
+        for (int op = 0; op < item.FilterOpCount; op++)
+        {
+            int count = item.GetFilterImageCount(op);
+            for (int k = 0; k < count; k++)
+            {
+                if (item.GetFilterImage(op, k) is { } handle && (any || handle.Value == wanted))
+                {
+                    found = true;
+                    into?.Add(handle.Value);
+                }
+            }
+        }
+
+        return found;
+    }
+
+    private bool Draws(int i, int image)
+    {
+        ref ItemRecord r = ref _items[i];
+        return r.Kind == ItemKind.Image ? r.A == image
+            : r.Kind == ItemKind.SvgImage ? r.E > 0 && _handles.AsSpan(r.D, r.E).Contains(image)
+            : FilterPictures(i, null, image, any: false);
+    }
 
     // ---------------------------------------------------------------- adding items
 

@@ -171,6 +171,15 @@ internal static partial class PropertyAnimator
                 return;
             }
 
+            case Kind.ClipPath:
+                if (!ClipPathsAddable(underlying.ClipPath, effect.ClipPath))
+                {
+                    break;
+                }
+
+                result.ClipPath = MixClipPaths(underlying.ClipPath, effect.ClipPath, 0, add: true);
+                return;
+
             case Kind.Transform:
             {
                 TransformSpec a = TransformOf(in underlying, id), b = TransformOf(in effect, id);

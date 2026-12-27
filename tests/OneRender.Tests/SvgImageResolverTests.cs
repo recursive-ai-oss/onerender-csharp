@@ -80,4 +80,59 @@ public class SvgImageResolverTests
         Assert.NotEqual(plain, list[1].SvgKey);
         Assert.Equal(1, list.InvalidateImage(new ImageHandle(7), null));
     }
+
+    private static (DisplayList List, ImageStore Store) Painted(string html)
+    {
+        var store = new ImageStore(_ => Green, "http://a/");
+        InteractivePage page = Ix.Page(html, 50, 50, "");
+        var list = new DisplayList();
+        var paint = new PaintOptions(50, 50) { Images = store };
+        new Painter().Paint(page.Page.Fragments, list, in paint);
+        return (list, store);
+    }
+
+    [Fact]
+    public void APictureInAReferencedFilterIsDrawnThroughTheResolver()
+    {
+        var (list, store) = Painted("<!DOCTYPE html><body style='margin:0'><div style='width:50px;height:50px;background:red;filter:url(#f)'></div>"
+            + "<svg width=0 height=0><filter id=f x=0 y=0 width=100% height=100%><feImage href='g.png' preserveAspectRatio=none /></filter></svg>");
+        Assert.Equal(7, list.RequiredMinor);
+        RgbaImage drawn = DisplayListRasterizer.Render(list, 50, 50, new RasterOptions { Images = new Wrapper(store) });
+        int at = ((25 * drawn.Width) + 25) * 4;
+        Assert.True(drawn.Pixels[at] < 64 && drawn.Pixels[at + 1] > 96);
+    }
+
+    [Fact]
+    public void ABackdropFilterRunsTheFilterItNames()
+    {
+        var (list, _) = Painted("<!DOCTYPE html><body style='margin:0;background:#f0f'><div style='width:50px;height:50px;backdrop-filter:url(#f)'></div>"
+            + "<svg width=0 height=0><filter id=f color-interpolation-filters=sRGB><feColorMatrix type=matrix values='-1 0 0 0 1 0 -1 0 0 1 0 0 -1 0 1 0 0 0 1 0'/></filter></svg>");
+        Assert.Equal(7, list.RequiredMinor);
+        RgbaImage drawn = DisplayListRasterizer.Render(list, 50, 50, new RasterOptions());
+        int at = ((25 * drawn.Width) + 25) * 4;
+        Assert.True(drawn.Pixels[at] < 64 && drawn.Pixels[at + 1] > 192 && drawn.Pixels[at + 2] < 64);
+    }
+
+    [Fact]
+    public void AFilterStepCarriesItsPictureEntriesAndOnlyThenNeedsTheNewMinor()
+    {
+        var list = new DisplayList();
+        var reference = new FilterReference("<filter id=\"f\"/>", new RectF(0, 0, 5, 5), 0, 0, 5, 5);
+        FilterOp[] ops = [new FilterOp(FilterOpKind.Url, 0), new FilterOp(FilterOpKind.Url, 1)];
+        list.PushFilter(new ItemId(1), ops, [reference, reference with { Pictures = new ImageHandle?[] { null } }]);
+        list.PopFilter();
+        Assert.Equal(4, list.RequiredMinor);
+        ImageHandle?[] pictures = [null, new ImageHandle(-70000)];
+        list.PushFilter(new ItemId(2), ops, [reference with { Pictures = pictures }, reference with { Pictures = new ImageHandle?[] { new ImageHandle(9) } }]);
+        list.PopFilter();
+        Assert.Equal(7, list.RequiredMinor);
+        Assert.Equal(2, list[2].GetFilterImageCount(0));
+        Assert.Null(list[2].GetFilterImage(0, 0));
+        Assert.Equal(new ImageHandle(-70000), list[2].GetFilterImage(0, 1));
+        Assert.Equal(new ImageHandle(9), list[2].GetFilterImage(1, 0));
+        Assert.NotNull(list[2].GetFilterReference(1, out RectF region, out _, out _, out _, out _));
+        Assert.Equal(new RectF(0, 0, 5, 5), region);
+        Assert.Equal(1, list.InvalidateImage(new ImageHandle(-70000), null));
+        Assert.Equal(0, list.InvalidateImage(new ImageHandle(8), null));
+    }
 }

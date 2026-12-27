@@ -62,7 +62,7 @@ internal static class DisplayListCopier
                     target.SvgImage(it.Id, it.Rect, it.SvgMarkup ?? string.Empty, it.SvgColor, pictures);
                     break;
                 case ItemKind.BackdropFilter:
-                    target.BackdropFilter(it.Id, it.Rect, it.Radii, Ops(in it), it.BackdropThrough);
+                    BackdropFilter(target, in it);
                     break;
                 case ItemKind.PushClipRect:
                     target.PushClipRect(it.Id, it.Rect);
@@ -117,6 +117,20 @@ internal static class DisplayListCopier
     private static void PushFilter(DisplayList target, in DisplayItem it, Vector2 moved)
     {
         FilterOp[] ops = Ops(in it);
+        FilterReference[]? references = References(in it, ops, moved);
+        target.PushFilter(it.Id, ops, references);
+    }
+
+    private static void BackdropFilter(DisplayList target, in DisplayItem it)
+    {
+        FilterOp[] ops = Ops(in it);
+        FilterReference[]? references = References(in it, ops, default);
+        target.BackdropFilter(it.Id, it.Rect, it.Radii, ops, it.BackdropThrough, references);
+    }
+
+    // The references of the url steps of a chain, which ops then name by index.
+    private static FilterReference[]? References(in DisplayItem it, FilterOp[] ops, Vector2 moved)
+    {
         List<FilterReference>? references = null;
         for (int i = 0; i < ops.Length; i++)
         {
@@ -124,12 +138,18 @@ internal static class DisplayListCopier
                 && it.GetFilterReference(i, out RectF region, out float x, out float y, out float width, out float height) is { } markup)
             {
                 var there = new RectF(region.X + moved.X, region.Y + moved.Y, region.Width, region.Height);
-                (references ??= []).Add(new FilterReference(markup, there, x, y, width, height));
+                var pictures = new ImageHandle?[it.GetFilterImageCount(i)];
+                for (int k = 0; k < pictures.Length; k++)
+                {
+                    pictures[k] = it.GetFilterImage(i, k);
+                }
+
+                (references ??= []).Add(new FilterReference(markup, there, x, y, width, height) { Pictures = pictures });
                 ops[i] = ops[i] with { A = references.Count - 1 };
             }
         }
 
-        target.PushFilter(it.Id, ops, references?.ToArray());
+        return references?.ToArray();
     }
 
     private static FilterOp[] Ops(in DisplayItem it)

@@ -77,6 +77,13 @@ public sealed partial class Painter
                 continue;
             }
 
+            // A filter's picture cannot be swapped in place: the list is painted again.
+            if (item.Kind is ItemKind.PushFilter or ItemKind.BackdropFilter && SwapsFilterPicture(in item))
+            {
+                _journalValid = false;
+                return false;
+            }
+
             if (item.Kind != ItemKind.Image || !_frameSwaps.TryGetValue(item.Image.Value, out ImageHandle next))
             {
                 continue;
@@ -105,6 +112,23 @@ public sealed partial class Painter
         }
 
         return true;
+    }
+
+    private bool SwapsFilterPicture(in DisplayItem item)
+    {
+        for (int op = 0; op < item.FilterOpCount; op++)
+        {
+            int count = item.GetFilterImageCount(op);
+            for (int i = 0; i < count; i++)
+            {
+                if (item.GetFilterImage(op, i) is { } handle && _frameSwaps.ContainsKey(handle.Value))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
 
     private ImageHandle?[] _svgFrames = new ImageHandle?[4];
