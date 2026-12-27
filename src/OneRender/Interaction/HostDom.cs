@@ -1276,6 +1276,7 @@ internal sealed class HostDom
         }
 
         MutableNode blockA = BlockOf(a.Node), blockB = BlockOf(b.Node);
+        bool hadText = !FirstTextIn(blockA).IsNull;
         MutableNode ta = TopChild(common, a.Node), tb = TopChild(common, b.Node);
         MutableNode first = !ta.IsNull ? ta.NextSibling : ChildAt(common, a.Offset);
         MutableNode stop = !tb.IsNull ? tb : ChildAt(common, b.Offset);
@@ -1311,7 +1312,7 @@ internal sealed class HostDom
         bool merge = !keepsBlock && !blockA.Equals(blockB) && IsInclusiveAncestor(Host, blockB) && !blockB.Parent.IsNull && !IsTablePart(blockA)
             && !IsTablePart(blockB);
         // A block deleted from its start, with the range going on past every later block, goes with its content.
-        bool emptiesBlock = !blockA.Equals(Host) && blockB.Equals(Host) && a.Offset == 0 && AtLineStart(a) && !FirstTextIn(blockA).IsNull;
+        bool emptiesBlock = !blockA.Equals(Host) && blockB.Equals(Host) && a.Offset == 0 && AtLineStart(a) && hadText;
         MutableNode lineStart = blockB.Equals(common) ? (!tb.IsNull ? tb : stop) : blockB.FirstChild;
 
         // An empty text node left where the range ended goes away.
