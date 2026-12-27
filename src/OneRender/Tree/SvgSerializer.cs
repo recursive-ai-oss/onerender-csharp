@@ -303,7 +303,7 @@ internal static class SvgSerializer
                     foreach ((string name, string value) in geometry)
                     {
                         sb.Append(' ').Append(name).Append("=\"");
-                        Escape(sb, value, true);
+                        Escape(sb, (cascaded is null ? null : lengths?.Lower(value, cascaded.FontSizePx)) ?? value, true);
                         sb.Append('"');
                     }
                 }
@@ -605,7 +605,9 @@ internal static class SvgSerializer
 
     private static bool GeometryApplies(string name, string tag) => name switch
     {
-        "x" or "y" or "width" or "height" => tag is "rect" or "image" or "foreignObject" or "svg" or "use",
+        "x" or "y" => tag is "rect" or "image" or "foreignObject" or "svg" or "use",
+        // The size of a nested svg, and of what a use shows, comes from attributes alone, as browsers have it.
+        "width" or "height" => tag is "rect" or "image" or "foreignObject",
         "rx" or "ry" => tag is "rect" or "ellipse",
         "cx" or "cy" => tag is "circle" or "ellipse",
         _ => tag == "circle", // r
