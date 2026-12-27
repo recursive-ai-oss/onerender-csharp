@@ -13,6 +13,7 @@ internal static class AnchorScroll
 {
     private const int MaxSteps = 4096;
     private const int MaxSticky = 16;
+    private const int MaxChain = 8;
 
     /// <param name="tree">The laid-out fragments.</param>
     /// <param name="scroll">The scroll positions.</param>
@@ -27,7 +28,10 @@ internal static class AnchorScroll
     /// <param name="layingOut">Whether the tree is still being laid out.</param>
     /// <param name="turned">Whether the tree being laid out holds a vertical writing mode's flow frame, whose axes are not the page's.</param>
     /// <returns>Whether anything that scrolls or sticks lies between the two, so the displacement can change without a layout.</returns>
-    public static bool Of(FragmentTree tree, ScrollState scroll, int anchor, int containing, bool fixedBox, int vpSource, double vw, double vh, out double dx, out double dy, bool layingOut = false, bool turned = false)
+    public static bool Of(FragmentTree tree, ScrollState scroll, int anchor, int containing, bool fixedBox, int vpSource, double vw, double vh, out double dx, out double dy, bool layingOut = false, bool turned = false) =>
+        Of(tree, scroll, anchor, containing, fixedBox, vpSource, vw, vh, out dx, out dy, layingOut, turned, chain: 0);
+
+    private static bool Of(FragmentTree tree, ScrollState scroll, int anchor, int containing, bool fixedBox, int vpSource, double vw, double vh, out double dx, out double dy, bool layingOut, bool turned, int chain)
     {
         dx = dy = 0;
         bool depends = false;
@@ -80,6 +84,22 @@ internal static class AnchorScroll
                 if (TransformGeometry.Compute(in v, in area, in area, out System.Numerics.Matrix4x4 m))
                 {
                     (dx, dy) = ((m.M11 * dx) + (m.M21 * dy), (m.M12 * dx) + (m.M22 * dy));
+                }
+            }
+
+            // An anchor that itself follows its default anchor (or sits in a box that does) has moved by its own default scroll shift.
+            // The chain of such anchors is as long as a page cares to make it, so only its first links are followed.
+            if (chain < MaxChain && tree.AnyScrollShift && tree.ScrollShiftBoxOf(f) >= 0 && v.Position is PositionKind.Absolute or PositionKind.Fixed)
+            {
+                int next = tree.FirstFragmentOfBox(tree.ScrollShiftBoxOf(f));
+                if (next >= 0)
+                {
+                    int held = ContainingBlockOf(tree, f, v.Position);
+                    depends |= Of(tree, scroll, next, held, v.Position == PositionKind.Fixed && held < 0, vpSource, vw, vh, out double sx, out double sy, layingOut, turned, chain + 1);
+                    (double usedX, double usedY) = tree.ScrollShiftUsedOf(f);
+                    int axes = tree.ScrollShiftAxesOf(f);
+                    dx += (axes & 1) != 0 ? sx - usedX : 0;
+                    dy += (axes & 2) != 0 ? sy - usedY : 0;
                 }
             }
         }
