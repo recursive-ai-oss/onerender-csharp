@@ -1069,10 +1069,10 @@ public sealed partial class FontCatalog
             string address = src.Modifiers is { } m && Resolver is { } host && !src.Value.StartsWith("data:", StringComparison.OrdinalIgnoreCase)
                 ? host.AddressWithModifiers(rule.BaseUrl is null ? src.Value : ResourceAddress.Resolve(rule.BaseUrl, src.Value), m)
                 : src.Value;
-            byte[]? file = src.Value.StartsWith("data:", StringComparison.OrdinalIgnoreCase)
-                ? DecodeDataUrl(src.Value, Limits.MaxInputBytes)
+            byte[]? file = address.StartsWith("data:", StringComparison.OrdinalIgnoreCase)
+                ? DecodeDataUrl(address, Limits.MaxInputBytes)
                 : Resolver?.LoadFont(address, rule.BaseUrl);
-            if (file is null && !src.Value.StartsWith("data:", StringComparison.OrdinalIgnoreCase) && Resolver?.IsPending(address, rule.BaseUrl) == true)
+            if (file is null && !address.StartsWith("data:", StringComparison.OrdinalIgnoreCase) && Resolver?.IsPending(address, rule.BaseUrl) == true)
             {
                 // The sources are tried in order, so the ones after this one wait with it.
                 entry.Waiting = true;
