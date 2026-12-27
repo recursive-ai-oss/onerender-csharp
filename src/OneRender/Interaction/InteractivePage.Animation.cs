@@ -46,7 +46,7 @@ public sealed partial class InteractivePage
     /// </summary>
     public double AnimationTime => _motionNow;
 
-    /// <summary>True while a transition or animation still changes over time; the host should keep calling <see cref="Advance"/> every frame.</summary>
+    /// <summary>True while a transition or animation still changes over time, or has events that the next <see cref="Advance"/> dispatches; the host should keep calling it every frame.</summary>
     public bool IsAnimating => _page.Motion is { HasLiveEffects: true } or { HasPendingWork: true } or { PendingEvents.IsEmpty: false } || _smoothCount > 0 || FramesAnimating || ImagesAnimating;
 
     /// <summary>
@@ -57,7 +57,7 @@ public sealed partial class InteractivePage
     /// <remarks>
     /// <para>
     /// Events (<c>transitionrun</c>, <c>animationstart</c>, ...) are dispatched through <see cref="Events"/> before the method returns, in the
-    /// order of the times they were scheduled for. Animated values change the page like this:
+    /// order of the times they were scheduled for; a style change made between frames only queues them. Animated values change the page like this:
     /// </para>
     /// <list type="bullet">
     /// <item><description>Only <c>transform</c>, the individual transform properties or <c>opacity</c> changed: the result has
