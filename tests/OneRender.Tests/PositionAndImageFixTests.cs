@@ -81,6 +81,17 @@ public class PositionAndImageFixTests
         Assert.Equal(Render(a).Pixels, Render(b).Pixels);
     }
 
+    [Fact]
+    public void AnImageSetInContentTakesItsResolutionIntoTheNaturalSize()
+    {
+        byte[] bytes = Jpeg(16, 1);
+        RgbaImage img = HtmlRender.ToImage(
+            Head + "<style>div::before{content:image-set(url(a.jpg) 0.5x)}</style><div style='line-height:0'></div>",
+            new HtmlRenderOptions { Width = 40, Height = 40, Resources = _ => bytes });
+        Assert.True(Px(img, 28, 28).B > 200);
+        Assert.Equal((255, 255, 255), Px(img, 36, 20));
+    }
+
     private static byte[] Jpeg(int height = 16, byte orientation = 2)
     {
         var px = new Rgba32[16 * height];
