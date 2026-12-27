@@ -1438,14 +1438,15 @@ public sealed partial class BlockLayoutEngine
     /// <summary>The length a percentage block size of an item resolves against: fixed rows, or the area registered once the rows were sized (Grid 2 §6.2).</summary>
     private bool AreaRowsOf(GridLevel L, int ii, out double length)
     {
-        if (FixedRowsOf(L, ii, out length) || FlexRowsOf(L, ii, 0, out length))
+        // The registered area comes first: rows with different lengths as their minimum and maximum are only known once sized.
+        int box = L.Item[ii].Box;
+        length = box < _gridRowLength.Length ? _gridRowLength[box] : double.NaN;
+        if (double.IsFinite(length))
         {
             return true;
         }
 
-        int box = L.Item[ii].Box;
-        length = box < _gridRowLength.Length ? _gridRowLength[box] : double.NaN;
-        return double.IsFinite(length);
+        return FixedRowsOf(L, ii, out length) || FlexRowsOf(L, ii, 0, out length);
     }
 
     private static double NaturalRatioOf(Box b, in ComputedValues v)
