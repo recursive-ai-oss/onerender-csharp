@@ -1281,6 +1281,11 @@ internal sealed partial class InlineWorker
             GlyphCluster cl = cls[rtl ? k - 1 - i : i];
             byte fl = _cf[el.Start + cl.TextStart];
             w += ClusterAdvance(in el, in cl, fl);
+            if (i == ca)
+            {
+                w += LineStartKern(e, i); // a piece that starts inside its element starts its line
+            }
+
             if (Expands(in el, in cl, justify, between))
             {
                 seps++;

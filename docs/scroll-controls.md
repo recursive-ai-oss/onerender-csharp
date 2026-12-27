@@ -8,9 +8,13 @@ keeps the state.
 - `::scroll-button(<direction>)`: one box per direction whose rule gives it `content`, in the order block-start, inline-start, inline-end, block-end, as
   siblings that follow the container (a root element's are its last children). The direction may be written physically or logically.
 - `::scroll-marker-group`: a sibling of the container, in front of it for `scroll-marker-group: before` and after its buttons for `after`. It inherits from
-  the container. Only a scroll container has one.
-- `::scroll-marker`: one box in the group for every element under the container (not inside another container that has a group) whose `::scroll-marker` has
-  content, in tree order. It inherits from its element. (`scroll-target-group: auto` is described below.)
+  the container. Only a scroll container has one. It exists styled or not, is block level and layout
+  contained, and is size contained unless it is absolutely or fixed positioned (section 3.1.4 recommends size containment; Chrome leaves it off an
+  out-of-flow group, which then fits its markers).
+- `::scroll-marker`: one box in the group for every element the container scrolls (not inside another container that has a group) whose `::scroll-marker`
+  has content, in tree order. A positioned box whose containing block lies outside the container, and what it holds, has none. It looks like a link by
+  default (`LinkText`, underlined, pointer cursor).
+  It inherits from its element. (`scroll-target-group: auto` is described below.)
 - Buttons have the look of a native button unless the author sets a border, background or other appearance-disabling property, as `input type=color` does.
 - A hit on a button, group or marker reports the element it was made for (`HitResult.Element`), so `:hover` on the container holds while the pointer is on its
   buttons.
@@ -21,7 +25,7 @@ keeps the state.
 not a scroll container), and the elements that are the current scroll target of their group match `:target-current`. The current target is the first target, in
 tree order, of which at least half of the smaller of its own size and the scrollport shows along the scrolling axis; failing that the most visible one. Chrome 156
 changes the current marker at offsets 40, 120 and 200 with 80 px targets in a 100 px port, and at 15, 185, 255, 355 and 435 with targets of 30, 200, 50, 120 and 60 px.
-A change restyles only the buttons and markers whose state changed, in place (no page rebuild; the page object stays), unless the state changes what a part generates (its `content` or `display`), when the page is built again. The states are brought up to date in the same call as the scroll, whatever scrolled (a key, a click, the wheel, `ScrollTo`, `ScrollIntoView`), and an input call that changed them reports `Relaid`.
+A change restyles only the buttons and markers whose state changed, in place (no page rebuild; the page object stays), unless the state changes what a part generates (its `content` or `display`), when the page is built again. The states are brought up to date in the same call as the scroll, whatever scrolled (a key, a click, the wheel, `ScrollTo`, `ScrollIntoView`), and an input call that changed them reports `Relaid`. A `Flush` that built or restyled a live page brings them up to date too.
 
 ## scroll-target-group: auto
 
@@ -38,6 +42,8 @@ An element with `scroll-target-group: auto` is a marker group whose links are th
 
 `InteractivePage.GetScrollControls(element)` returns the parts a container generates, with the roles Chrome 155 exposes in each mode of `scroll-marker-group`: buttons as `button` (named by their content, `Disabled` when the container cannot scroll that way); with `links` (the default) the group as `navigation` and the markers as `link`, with no selected state; with `tabs` the group as `tablist`, the markers as `tab` (`Current` is the selected one) and each marker's scroll origin as a `tabpanel` (`ElementRole`), of which Chrome lists only the current one under the container (`ElementHidden` on the others). The parts come in the order Chrome lists them (the group first for `before`, last for `after`), with their viewport bounds and focus. `PerformScrollControl` does what a client's press does.
 
+In `tabs` mode a marker that is clicked keeps the focus (the focused element is the container), the left, right, up and down arrow keys move to the next or previous marker of the group, around its ends, and activate it (forward follows the container's writing mode and direction), Tab stops only at the current marker (else the first), and when the current marker changes while the focus is on the old one the focus goes with it (CSS Overflow 5 sections 3.1.6 and 3.1.8). In `links` mode a click leaves nothing focused and sequential navigation goes on from the marker's element (section 3.1.9); a marker activated from the keyboard keeps the focus, as in Chrome. A press on a marker selects no text and clears the selection. A marker brings its element to the start of the container, except along an axis on which the element has a `scroll-snap-align`, which is then how it is aligned (Chrome; section 3.1.9 says start).
+
 ## Column markers (`::column::scroll-marker`)
 
 A multicol scroll container whose `::column::scroll-marker` has content and that has a marker group gets one marker for each column fragment (overflow columns included) in its group, after the markers of the elements inside it; the group role, the markers' role and the tab stops are the same. Only the layout knows how many columns there are, so the page is laid out with the count it last measured (none the first time) and built again when the count differs; a container that is resized, or whose content changes, follows. The markers inherit from `::column` when a rule styles it, else from the container.
@@ -50,7 +56,3 @@ A multicol scroll container whose `::column::scroll-marker` has content and that
 ## Current scroll target
 
 A marker that is activated (click, Enter, `PerformScrollControl`) or, for an element's marker, focused, is the current marker of its group until its container is scrolled any other way (CSS Overflow 5 section 2.1), as Chrome shows after tabbing through the markers.
-
-## Not done
-
-- Chrome 155 gives `::scroll-marker-group` `contain: size` (the recommended user agent rule), so a group with an automatic height collapses to its borders; here it still sizes to its markers.

@@ -151,7 +151,7 @@ public sealed partial class BlockLayoutEngine
                 L.Columns[j].Percent = double.NaN;
             }
 
-            L.GridMin = L.GridMax = 0;
+            L.GridMin = L.GridMax = L.GridMaxPlain = 0;
             return;
         }
 
@@ -272,6 +272,7 @@ public sealed partial class BlockLayoutEngine
 
         L.GridMin = sumMin + spacing;
         L.GridMax = Math.Max(L.GridMin, maxCols + spacing);
+        L.GridMaxPlain = Math.Max(L.GridMin, sumMax + spacing);
     }
 
     /// <summary>CSS2 §17.5.2.1: widths from the column elements and the first row; the rest share what is left (done in <see cref="AssignColumnWidths"/>).</summary>
@@ -296,7 +297,7 @@ public sealed partial class BlockLayoutEngine
 
         double spacing = visible > 0 ? L.SpacingH * (visible + 1) : 0;
         L.GridMin = sum + spacing;
-        L.GridMax = L.GridMin;
+        L.GridMax = L.GridMaxPlain = L.GridMin;
     }
 
     /// <summary>
@@ -621,6 +622,28 @@ public sealed partial class BlockLayoutEngine
         return false;
     }
 
+    /// <summary>The max-content width of a table's columns, percentages included (content box); 0 when tables nest too deeply.</summary>
+    private double TableOwnMaxContent(Box table)
+    {
+        TableLevel? L = AcquireTable();
+        if (L is null)
+        {
+            return 0;
+        }
+
+        try
+        {
+            BuildTable(L, table);
+            PrepareTableBorders(L, table, double.NaN);
+            AnalyzeColumns(L, table, double.NaN);
+            return L.GridMax;
+        }
+        finally
+        {
+            ReleaseTable();
+        }
+    }
+
     private bool TableIntrinsicSizes(Box table, out double min, out double max)
     {
         min = max = 0;
@@ -636,7 +659,8 @@ public sealed partial class BlockLayoutEngine
             PrepareTableBorders(L, table, double.NaN);
             AnalyzeColumns(L, table, double.NaN);
             min = L.GridMin;
-            max = L.GridMax;
+            // A table in a cell does not pass what its percentage columns ask for on to the outer column (observed in Chrome).
+            max = InsideTableCell(table) ? L.GridMaxPlain : L.GridMax;
             double ph = L.Bl + L.Br + L.Pl + L.Pr;
             for (int i = 0; i < L.CaptionCount; i++)
             {

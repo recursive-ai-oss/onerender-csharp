@@ -25,6 +25,7 @@ internal sealed partial class Fragmenter
         _pageRoot = root;
         _pageCt = ct;
         _repeatLimit = double.PositiveInfinity;
+        _avoidLimit = double.PositiveInfinity;
         Collect(tree, root, 0, FragmentationKind.Page, false, ct);
         Finish();
     }
@@ -50,14 +51,17 @@ internal sealed partial class Fragmenter
         _nameCursors.Clear();
 
         // The lowest page decides, so that no page gets a group that is more than a quarter of it.
-        double minH = double.PositiveInfinity;
+        double minH = double.PositiveInfinity, maxH = 0;
         for (int i = 0; i < sizes.Length; i++)
         {
             minH = Math.Min(minH, sizes[i]);
+            maxH = Math.Max(maxH, sizes[i]);
         }
 
         _repeatLimit = minH / 4;
-        if (_tallestRepeated > _repeatLimit + Eps || _shortestNotRepeated <= _repeatLimit + Eps)
+        _avoidLimit = maxH;
+        if (_tallestRepeated > _repeatLimit + Eps || _shortestNotRepeated <= _repeatLimit + Eps
+            || _tallestKept > _avoidLimit + Eps || _shortestTooTall <= _avoidLimit + Eps)
         {
             Collect(_t, _pageRoot, 0, FragmentationKind.Page, false, _pageCt);
             Finish();
@@ -71,12 +75,6 @@ internal sealed partial class Fragmenter
         if (_planN == _plans.Length)
         {
             Array.Resize(ref _plans, _planN * 2);
-        }
-
-        double maxH = 1;
-        for (int i = 0; i < sizes.Length; i++)
-        {
-            maxH = Math.Max(maxH, sizes[i]);
         }
 
         var plan = new PlanRecord
@@ -93,7 +91,7 @@ internal sealed partial class Fragmenter
             SpanStart = _spanN,
             SpanCount = 0,
         };
-        var row = new RowRecord { FkStart = _pN, ColBase = 0, H = maxH, OutY = 0 };
+        var row = new RowRecord { FkStart = _pN, ColBase = 0, H = Math.Max(1, maxH), OutY = 0 };
         truncated = false;
         if (RowHasChildren(0) || _oofEnd > 0)
         {

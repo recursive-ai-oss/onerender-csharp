@@ -33,6 +33,24 @@ public class BidiOverrideLinesTests
         Assert.True(c.X > d.X);
     }
 
+    [Theory]
+    [InlineData("normal")]
+    [InlineData("pre-wrap")]
+    public void NoKernPairSpansALineBreakInAReversedRun(string whiteSpace)
+    {
+        // CSS Text 3 section 5.1: the space a line ends at does not pair with the next line's text. Liberation Serif kerns "L ", and in
+        // painted order the first L of a reversed word stands before the space that precedes it in the text.
+        const string Style = "font:100px/120px 'Liberation Serif';text-align:left";
+        // The span holds the space and the word in one run; its box ends where its longer line, the word, ends (a preserved space
+        // hangs past the left edge of the first line).
+        var (p, f) = Lay($"<div class=t style=\"{Style};white-space:{whiteSpace};width:300px\"><span id=broken>M LLLL</span></div>"
+            + $"<div class=t style=\"{Style};white-space:{whiteSpace};width:900px\"><span id=alone>LLLL</span></div>");
+        Assert.True(f.TryGetBorderBox(p.Document.GetElementById("broken"), out Rect broken));
+        Assert.True(f.TryGetBorderBox(p.Document.GetElementById("alone"), out Rect alone));
+        Assert.True(broken.Height > 120);
+        Assert.InRange(broken.X + broken.Width, alone.Width - 0.1, alone.Width + 0.1);
+    }
+
     [Fact]
     public void ASpaceHangingAtTheLeftOfAReversedLineStaysOutsideTheLeftAlignedContent()
     {

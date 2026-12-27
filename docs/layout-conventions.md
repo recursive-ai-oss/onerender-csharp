@@ -368,3 +368,11 @@ CSS Sizing 4 section 5.2.1, with these choices:
 - A limit that falls among a box's bottom padding and border moves both to the next column, and the piece before ends at the content's end
   (observed in Chrome 156, for block and grid containers and empty boxes).
 - A break between the box's own lines or children is preferred to this one.
+
+## `stretch` sizes and block `align-content`
+
+- A `stretch` cross size of a flex item fills its flex line, as `align-self: stretch` does with an auto size; while the line is measured it
+  counts as the size against a definite container (observed in Chrome 156, CSS Sizing 4 section 4.2).
+- `align-content` of a block container keeps content that is taller than the box at the start unless the value says `unsafe`. Inside
+  columns it applies only to a box that `break-inside: avoid` keeps in one column (observed in Chrome 156).
+- A table inside a cell does not pass what its percentage columns ask for on to the outer column, but its own width follows them.

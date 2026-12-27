@@ -7,6 +7,17 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 ### Changed
 
 - Animations: `element.animate()` animates custom properties; many more properties interpolate and compose (add, accumulate), grid tracks change one by one, and interpolated paths keep their commands.
+- In text shaped right to left, a letter that starts a line no longer keeps the kerning of its pair with the space the line broke at.
+- On pages, `break-inside: avoid` boxes too tall for a page no longer stop the content inside them from being kept whole or cut where the page ends (they still start a new page first), floats move to the next page, and an `overflow: hidden` box of automatic height breaks like any block.
+- The canvas background of a paged document is painted in the page areas only, not in the page margins.
+- The static position of a positioned box in a table cell follows the cell's vertical alignment.
+- Percentage columns of a table inside a cell no longer widen the outer table's column.
+- A positioned box whose insets leave less than no room gets an empty room at its stronger inset (CSS Position 3 section 4.1).
+- `align-content` on a block inside columns applies; `last baseline` falls back to the end; content taller than its box stays at the start unless the alignment is `unsafe`.
+- `stretch` sizes: a box on a line keeps both block margins; `min-width` and `max-width: stretch` of a positioned box respect its insets; a flex item's stretch cross size fills its line.
+- A positioned child of a grid that is its containing block, with no placement, is placed against the padding box; an area ending at a grid line ends before the gap (CSS Grid 2 section 9).
+- Scroll markers and their group: the group exists whether or not a rule styles it and is size contained, markers look like links by default, boxes the container does not scroll get no marker, and a live page shows the current marker before it is first scrolled.
+- Scroll markers in `tabs` mode keep the focus when clicked, move with the arrow keys, are one tab stop and keep the focus on the current marker; a click in `links` mode leaves nothing focused; a press on a marker clears the selection; a marker follows its element's `scroll-snap-align`.
 - The pictures of inline SVG `image` and `feImage` elements are drawn when the rasterizer's image resolver is not an `ImageStore`, such as a host's wrapper of one.
 - `transform-box: fill-box` and `stroke-box` on a CSS box act as `content-box` and `border-box`, and inline SVG text is drawn with `@font-face` files that only the SVG names, also when the host sets no `SvgFontCatalog`.
 - A column break that would fall among a box's bottom padding and border falls before them, at the end of its content.

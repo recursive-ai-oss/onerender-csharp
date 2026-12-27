@@ -653,7 +653,7 @@ internal sealed partial class Fragmenter
 
         _monoH = 0;
         _nestMode = false;
-        cost = res.Overflow ? 3 : res.MaxLevel;
+        cost = res.Overflow ? 4 : res.MaxLevel;
         // Content that does not fit a whole outer column, cut or not.
         _nestedDidNotFit |= res.Overflow || res.MaxExtent > rest + Eps;
     }

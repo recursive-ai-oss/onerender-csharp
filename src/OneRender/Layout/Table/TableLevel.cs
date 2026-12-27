@@ -147,6 +147,9 @@ internal sealed class TableLevel
     // Column totals of the last analysis: the grid's content-box widths without caption influence.
     public double GridMin;
     public double GridMax;
+
+    /// <summary><see cref="GridMax"/> without what percentage columns ask for.</summary>
+    public double GridMaxPlain;
     public bool LimitReported;
 
     public void Reset()

@@ -515,6 +515,15 @@ public sealed partial class BlockLayoutEngine
             // automatic minimum, which Flexbox §4.5 clamps).
             it.Flags |= MinKeywordFlag;
         }
+        it.Flags &= ~CrossStretchFlag;
+        if ((row ? iv.Height : iv.Width).Kind == LengthKind.Stretch && (it.AutoMask & 12) == 0 && (fx.Wrap || double.IsNaN(crossS)))
+        {
+            // CSS Sizing 4 §4.2: a stretch cross size fills the item's flex line, as align-self: stretch does with an auto one (observed in
+            // Chrome). Against a definite container it still counts as that size while the line is measured.
+            it.Align = AlignKind.Stretch;
+            it.Flags |= CrossStretchFlag;
+        }
+
         if (it.Align == AlignKind.Stretch && double.IsNaN(crossS) && (row ? iv.Height : iv.Width) is var cross
             && !(row ? iv.HeightIsIntrinsic : iv.WidthIsIntrinsic)
             && (cross.Kind is LengthKind.Percent or LengthKind.Calc || (cross.IsIntrinsicKeyword && cross.Kind != LengthKind.Stretch)))
