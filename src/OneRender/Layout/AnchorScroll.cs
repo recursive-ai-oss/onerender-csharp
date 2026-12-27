@@ -88,9 +88,11 @@ internal static class AnchorScroll
 
         // Outermost first, so a sticky box inside another is measured where the outer one has carried it.
         double bx = 0, by = 0;
+        Span<double> stuckX = stackalloc double[stickies], stuckY = stackalloc double[stickies];
         for (int i = stickies - 1; i >= 0; i--)
         {
-            Sticky(tree, scroll, sticky[i], vpSource, vw, vh, ref bx, ref by);
+            Sticky(tree, scroll, sticky[i], vpSource, vw, vh, sticky[(i + 1)..stickies], stuckX[(i + 1)..], stuckY[(i + 1)..], ref bx, ref by);
+            (stuckX[i], stuckY[i]) = (bx, by);
         }
 
         dx += bx;
@@ -195,7 +197,8 @@ internal static class AnchorScroll
     }
 
     // The sticky offset of fragment f (CSS Position 3 §3.4), added to what the sticky boxes around it have moved (bx, by).
-    private static void Sticky(FragmentTree tree, ScrollState scroll, int f, int vpSource, double vw, double vh, ref double bx, ref double by)
+    private static void Sticky(FragmentTree tree, ScrollState scroll, int f, int vpSource, double vw, double vh,
+        ReadOnlySpan<int> outer, ReadOnlySpan<double> outerX, ReadOnlySpan<double> outerY, ref double bx, ref double by)
     {
         int p = StickyPositioning.ContainingBlockOf(tree, f);
         if (p < 0)
@@ -236,9 +239,23 @@ internal static class AnchorScroll
         Origin(tree, f, out double x, out double y);
         Rect bb = tree.BorderBoxOf(f);
         StickyPositioning.ReversedAxes(in boxes.Make(tree.BoxOf(p)).Values, out bool endX, out bool endY);
+        // The containing block has moved only by what the sticky boxes from it outward moved: the innermost of them says how far.
+        double cbx = 0, cby = 0;
+        for (int i = 0; i < outer.Length && cbx == 0 && cby == 0; i++)
+        {
+            for (int q = p, n = 0; q >= 0 && n < MaxSteps; q = tree.ParentOf(q), n++)
+            {
+                if (q == outer[i])
+                {
+                    (cbx, cby) = (outerX[i], outerY[i]);
+                    break;
+                }
+            }
+        }
+
         StickyPositioning.Offset(
             new Rect(x + bx, y + by, bb.Width, bb.Height), Margin(v.MarginTop, cbW), Margin(v.MarginRight, cbW), Margin(v.MarginBottom, cbW), Margin(v.MarginLeft, cbW),
-            new Rect(px + bx + pBorder.Left + pPad.Left + fromX, py + by + pBorder.Top + pPad.Top + fromY, cbRectW, cbH), port, sx, sy,
+            new Rect(px + cbx + pBorder.Left + pPad.Left + fromX, py + cby + pBorder.Top + pPad.Top + fromY, cbRectW, cbH), port, sx, sy,
             Inset(v.Top, port.Height), Inset(v.Right, port.Width), Inset(v.Bottom, port.Height), Inset(v.Left, port.Width), out double ox, out double oy, endX, endY);
         bx += ox;
         by += oy;

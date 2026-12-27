@@ -274,6 +274,13 @@ public sealed partial class InteractivePage
 
         bool any = false;
         Rect cur = only ?? default;
+        // A focused sticky box that is stuck is brought to the place layout gave it, not left where it sticks (CSS Position 3 section 3.4).
+        double stuckX = 0, stuckY = 0;
+        if (only is null && _page.Boxes.Make(_page.Fragments.Make(f).Box.Index).Values.Position == PositionKind.Sticky)
+        {
+            _hits.StickyShiftOf(f, out stuckX, out stuckY);
+        }
+
         for (int s = only is null ? _hits.ContainingOf(f) : f; s >= 0; s = _hits.ContainingOf(s))
         {
             if (!_hits.IsScrollContainer(s) || !_hits.RangeOf(s).CanScroll)
@@ -281,7 +288,7 @@ public sealed partial class InteractivePage
                 continue;
             }
 
-            Rect target = only is null ? ScrollRectOf(element) : cur;
+            Rect target = only is null ? ScrollRectOf(element).Translate(-stuckX, -stuckY) : cur;
             Fragment sf = _page.Fragments.Make(s);
             Rect abs = _hits.AbsoluteBox(s);
             Insets b = sf.Border;
@@ -322,12 +329,14 @@ public sealed partial class InteractivePage
 
         if (_hits.ViewportRange.CanScroll && !_hits.IsFixedToViewport(f))
         {
-            Rect target = only is null ? ScrollRectOf(element) : cur;
+            Rect target = only is null ? ScrollRectOf(element).Translate(-stuckX, -stuckY) : cur;
             ViewportOffset(out double vx, out double vy);
             byte vpBars = _page.Boxes.ViewportBars;
             (double barWidth, double barHeight) = ScrollbarBits.ViewportSize(_page.Boxes);
-            double dx = NearestDelta(target.X, target.Right, 0, _options.ViewportWidth - ((vpBars & ScrollbarBits.Vertical) != 0 ? barWidth : 0));
-            double dy = NearestDelta(target.Y, target.Bottom, 0, _options.ViewportHeight - ((vpBars & ScrollbarBits.Horizontal) != 0 ? barHeight : 0));
+            double portW = _options.ViewportWidth - ((vpBars & ScrollbarBits.Vertical) != 0 ? barWidth : 0);
+            double portH = _options.ViewportHeight - ((vpBars & ScrollbarBits.Horizontal) != 0 ? barHeight : 0);
+            double dx = stuckX != 0 ? RevealDelta(target.X, target.Right, 0, portW) : NearestDelta(target.X, target.Right, 0, portW);
+            double dy = stuckY != 0 ? RevealDelta(target.Y, target.Bottom, 0, portH) : NearestDelta(target.Y, target.Bottom, 0, portH);
             if ((dx != 0 || dy != 0) && ScrollViewportRaw(vx + dx, vy + dy))
             {
                 any = true;

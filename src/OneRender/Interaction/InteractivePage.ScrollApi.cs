@@ -278,6 +278,12 @@ public sealed partial class InteractivePage
         // A box that sticky positioning holds away from its laid-out place is already where the scroll container wants it: its scroll-padding
         // is not asked to move it again (CSS Position 3 section 3.4.1).
         _hits.StickyShiftOf(f, out double stuckX, out double stuckY);
+        // Focus and scrollIntoViewIfNeeded ask whether the box is in view where layout put it: a focused sticky box that is stuck scrolls back.
+        if (options.OnlyIfNeeded && _page.Boxes.Make(_page.Fragments.Make(f).Box.Index).Values.Position == PositionKind.Sticky)
+        {
+            target = target.Translate(-stuckX, -stuckY);
+        }
+
         bool any = false;
         bool done = false;
         for (int s = _hits.ContainingOf(f); s >= 0 && !done; s = _hits.ContainingOf(s))
