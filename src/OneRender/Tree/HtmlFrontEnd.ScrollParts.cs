@@ -62,14 +62,14 @@ public sealed partial class HtmlFrontEnd
         return false;
     }
 
-    // CSS Overflow 5 section 3.4: a scroll button is a button, so with the user agent's border and background it has the native button look
-    // (the same as an input type=color), disabled or not; an author border, background or other appearance-disabling property gives the plain box.
+    // CSS Overflow 5 section 3.2: a scroll button is styled and laid out as a button element, so with the user agent's border and background it
+    // has the native button look, disabled or not; an author border, background or other appearance-disabling property gives the plain box.
     private StyleId ScrollButtonLook(StyleId style, ComputedStyle cs, Node owner, PseudoElementKind kind, StyleSource styles)
     {
         StyleTable table = _tree.Styles;
         ComputedValues v = table[style];
         bool author = AppearanceDisabling.IsDeclaredByAuthor(cs);
-        v.Control = ControlKind.ButtonInput;
+        v.Control = ControlKind.Button;
         v.AppearanceDisabled = author;
         v.NativeFrame = v.Appearance != AppearanceKind.None && !author;
         v.ControlState = styles.IsScrollButtonDisabled(owner, kind) ? ControlStates.Disabled : ControlStates.None;

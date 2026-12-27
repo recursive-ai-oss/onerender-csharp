@@ -288,6 +288,7 @@ public sealed partial class InteractivePage
             }
 
             any |= AlignInBox(viewport: false, s, ref target, block, inline, in options, stuckX != 0, stuckY != 0);
+            NoteScrollTarget(NodeOfFragment(s), element);
             // What an outer box has to show is the part of the element the scroller can show, with the element's scroll-margin around that
             // part (CSS Scroll Snap 1 §3.1): an element hanging out of the scrollport's start edge is aligned from that edge, not from where it ends.
             target = ClipToScrollport(target, _queries.ScrollportOf(s), mL, mT, mR, mB);
@@ -298,6 +299,7 @@ public sealed partial class InteractivePage
         if (!done && _hits.ViewportRange.CanScroll && _hits.ViewportScrollMoves(f))
         {
             any |= AlignInBox(viewport: true, -1, ref target, block, inline, in options, stuckX != 0, stuckY != 0);
+            NoteScrollTarget(_page.Document.DocumentElement, element);
         }
 
         return any;
