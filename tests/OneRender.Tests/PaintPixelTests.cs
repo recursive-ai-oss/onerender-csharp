@@ -85,6 +85,18 @@ public class PaintPixelTests
 
     // ---------------------------------------------------------------- backgrounds
 
+    [Theory]
+    [InlineData("background:blue content-box local")]
+    [InlineData("background:linear-gradient(blue,blue) content-box local")]
+    public void ALocalContentBoxBackgroundRunsOnWithTheScrollableArea(string background)
+    {
+        // Not scrolled: the content box of the scrollable area ends below the box, so the fill reaches the padding edge; above it
+        // stays the padding.
+        RgbaImage img = Render("<div style='overflow:hidden;width:20px;height:20px;padding:10px;" + background + "'><div style='height:100px'></div></div>");
+        Near(White, img, 20, 5);
+        Near(Blue, img, 20, 38);
+    }
+
     [Fact]
     public void ASlicedBoxShadowRunsToTheBreakOnBothSidesOfIt()
     {

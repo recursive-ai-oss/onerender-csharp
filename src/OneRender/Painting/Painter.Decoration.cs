@@ -260,6 +260,24 @@ public sealed partial class Painter
         }
     }
 
+    // A box of the element's own stretched over its scrollable area.
+    private static RectF Scrollable(in RectF r, in ScrollRange range) =>
+        new(r.X + C(range.MinX), r.Y, r.Width + C(range.MaxX - range.MinX), r.Height + C(range.MaxY));
+
+    private void PushLocalClip(ItemId id, in RectF r, in CornerRadii radii)
+    {
+        if (radii.IsZero)
+        {
+            _list.PushClipRect(id, r);
+        }
+        else
+        {
+            _list.PushClipRoundedRect(id, r, radii);
+        }
+
+        _scopes++;
+    }
+
     // ------------------------------------------------------------------ the box
 
     private void PaintBoxDecorationCore(int f)
@@ -708,6 +726,22 @@ public sealed partial class Painter
                 // Only an opaque fill needs it: a translucent one under an opaque border shows nothing of the difference.
                 AvoidBleed(colorClip, f, in v, in g, ref cr, in crad);
             }
+            // The content box of a local background is that of the scrollable area: it runs on with the content, up to the padding edge.
+            bool localColor = colorClip == BackgroundBoxKind.ContentBox && (_flags[f] & FlagScrollable) != 0 && _scopes + 8 < MaxScopes
+                && bg.Attachments[(bg.LayerCount - 1) % bg.Attachments.Length] == BackgroundAttachmentKind.Local;
+            if (localColor)
+            {
+                ScrollRange range = ScrollRange.Of(_tree, f, in v);
+                localColor = range.CanScroll;
+                if (localColor)
+                {
+                    PushLocalClip(Id2(f, PartLocalClip, 0x4000), g.Padding, g.PaddingRadii);
+                    PushScrollTransform(f, Id2(f, PartLocalClip, 0xC000), in v);
+                    cr = Scrollable(in cr, in range);
+                    crad = CornerRadii.Zero;
+                }
+            }
+
             PaintColor c = ToColor(v.BackgroundColor, cur);
             bool textMask = colorClip == BackgroundBoxKind.Text && _scopes + 4 < MaxScopes && PushTextMask(f, MaxLayers, in v, in g, false);
             bool ring = colorClip is BackgroundBoxKind.BorderArea or BackgroundBoxKind.BorderAreaText && _scopes + 4 < MaxScopes;
@@ -774,6 +808,13 @@ public sealed partial class Painter
             if (textMask)
             {
                 PopTextMask();
+            }
+
+            if (localColor)
+            {
+                _list.PopTransform();
+                _list.PopClip();
+                _scopes -= 2;
             }
         }
 
@@ -1143,6 +1184,12 @@ public sealed partial class Painter
         }
         else
         {
+            // CSS Backgrounds 3 section 3.5: a local background is fixed to the scrollable area, which ends at the padding edge.
+            if (clipKind == BackgroundBoxKind.BorderBox && attach == BackgroundAttachmentKind.Local && (_flags[f] & FlagClips) != 0)
+            {
+                clipKind = BackgroundBoxKind.PaddingBox;
+            }
+
             ClipBoxOf(clipKind, f, in v, in g, out clipRect, out clipRadii);
             AvoidBleed(clipKind, f, in v, in g, ref clipRect, in clipRadii);
         }
@@ -1188,8 +1235,11 @@ public sealed partial class Painter
             if (sr.CanScroll)
             {
                 local = true;
-                origin = new RectF(origin.X + C(sr.MinX), origin.Y, origin.Width + C(sr.MaxX - sr.MinX), origin.Height + C(sr.MaxY));
-                clipRect = RectF.Union(clipRect, origin);
+                // What shows ends at the padding edge; the painting area itself scrolls with the content.
+                outerClip = g.Padding;
+                outerRadii = g.PaddingRadii;
+                origin = Scrollable(in origin, in sr);
+                clipRect = RectF.Union(Scrollable(in clipRect, in sr), origin);
                 clipRadii = CornerRadii.Zero;
             }
         }
@@ -1302,16 +1352,7 @@ public sealed partial class Painter
         int cornerClips = 0;
         if (local)
         {
-            if (outerRadii.IsZero)
-            {
-                _list.PushClipRect(Id2(f, PartLocalClip, i), outerClip);
-            }
-            else
-            {
-                _list.PushClipRoundedRect(Id2(f, PartLocalClip, i), outerClip, outerRadii);
-            }
-
-            _scopes++;
+            PushLocalClip(Id2(f, PartLocalClip, i), outerClip, outerRadii);
             pushedLocalClip = true;
             if ((_flags[f] & FlagScrollable) != 0)
             {

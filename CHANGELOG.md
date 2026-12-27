@@ -6,6 +6,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- A `background-attachment: local` background is clipped as part of the scrollable area: a `content-box` one runs on with the content up to the padding edge, and a `border-box` one stays inside the borders (CSS Backgrounds 3 section 3.5).
 - A box shadow of a box broken across lines, columns or pages is sliced as that of the whole box: nothing of it is missing at a break, and a line's piece has no shadow past the break (CSS Break 4 section 5.4).
 - A `border-radius` whose inner curve is longer than the padding or content box is cut by that box, not scaled down, and inner curves are derived from the shortened outer radii (CSS Backgrounds 3 sections 5.2 and 5.5).
 - `background-attachment: fixed` under a transform behaves as `scroll` (CSS Transforms 1), and a PNG orientation recorded after the image data is ignored (CSS Images 3).
