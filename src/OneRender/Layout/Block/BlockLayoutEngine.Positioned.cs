@@ -1544,6 +1544,19 @@ public sealed partial class BlockLayoutEngine
                 continue;
             }
 
+            if (_boxes.Make(_out.BoxOf(target)) is { Values.IsMulticol: true, Context: FormattingContext.Block or FormattingContext.FlowRoot })
+            {
+                // What a multi-column container holds is still in the coordinates of the uncut strip here; applying the columns
+                // adds what the fragments reach (CSS Multi-column 1 §8).
+                _dirty[target] = 1;
+                if (abs)
+                {
+                    ObserveScrollbarsAfterAbsolutes(target);
+                }
+
+                continue;
+            }
+
             Rect t = _out.OverflowOf(target);
             double l = Math.Min(t.X, ov.X + dx), tp = Math.Min(t.Y, ov.Y + dy);
             double r = Math.Max(t.Right, ov.Right + dx), b = Math.Max(t.Bottom, ov.Bottom + dy);

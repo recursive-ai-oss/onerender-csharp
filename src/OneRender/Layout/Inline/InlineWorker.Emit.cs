@@ -1593,6 +1593,15 @@ internal sealed partial class InlineWorker
                 }
             }
 
+            double trim = 0, shift = 0;
+            if (_hasTrim && !hyphen && (trim = TrimOf(in el, in cl)) != 0)
+            {
+                // The blank half is before an opening mark and on both sides of a centred one.
+                int cls0 = _tr[el.Start + cl.TextStart] & TrClassMask;
+                shift = cls0 == TrOpen ? -trim : cls0 == TrMiddle ? -trim / 2 : 0;
+                ex -= trim;
+            }
+
             _clx[v - va] = cx;
             int srcOff = hyphen ? 0 : _src[el.Start + cl.TextStart];
             // The shaper's positions are floats counted from the start of the shaped text, so their rounding error grows with the distance and
@@ -1603,7 +1612,7 @@ internal sealed partial class InlineWorker
             {
                 int j = g - g0;
                 _gid[j] = ids[g];
-                _gx[j] = cx + inCluster + offs[g];
+                _gx[j] = cx + inCluster + offs[g] + shift;
                 inCluster += advs[g];
                 _gy[j] = gys[g] + yShift;
                 _gc[j] = srcOff;

@@ -1133,7 +1133,7 @@ internal sealed partial class Fragmenter
             return;
         }
 
-        if (box.Context == FormattingContext.Flex && cBot - cTop > Eps)
+        if (box.Context is FormattingContext.Flex or FormattingContext.Grid && cBot - cTop > Eps)
         {
             if (FlexUnfolded(c, out int ufIndex))
             {
@@ -1369,7 +1369,7 @@ internal sealed partial class Fragmenter
                 break;
             }
 
-            if (rowCells && box.Context == FormattingContext.Flex && FlexEdgeBits(x, first, out BreakBits edge))
+            if (rowCells && box.Context is FormattingContext.Flex or FormattingContext.Grid && FlexEdgeBits(x, first, out BreakBits edge))
             {
                 bits |= edge;
                 break;

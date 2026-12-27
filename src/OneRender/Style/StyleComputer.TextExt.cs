@@ -466,6 +466,8 @@ internal sealed partial class StyleComputer
 
             case PropertyId.TextAutospace:
                 return ParseAutospace(v);
+            case PropertyId.TextSpacingTrim:
+                return ParseSpacingTrim(v);
 
             case PropertyId.HangingPunctuation:
                 return ParseHangingPunctuation(v);
@@ -598,6 +600,21 @@ internal sealed partial class StyleComputer
         // insert or replace alone mean normal.
         _r.Ext.Autospace = (byte)(any ? 3 & ~on : 0);
         return true;
+    }
+
+    // CSS Text 4 section 8.6: text-spacing-trim, one keyword.
+    private bool ParseSpacingTrim(ComponentValueList v)
+    {
+        for (int i = 0; i < SpacingTrims.Names.Length; i++)
+        {
+            if (IsWord(v, SpacingTrims.Names[i]))
+            {
+                _r.Ext.SpacingTrim = (byte)i;
+                return true;
+            }
+        }
+
+        return false;
     }
 
     // CSS Inline 3 section 6.3: text-box-edge: auto | <text-edge>, where text-edge is [ text | cap | ex | ideographic | ideographic-ink ]

@@ -301,6 +301,12 @@ public sealed partial class BoxTree
 
         bool outOfFlow = v.IsOutOfFlow;
         BoxTraits flags = outOfFlow ? BoxTraits.OutOfFlow : BoxTraits.None;
+        if (d.Outside == OuterDisplay.Block && d.Inside is InnerDisplay.Flow or InnerDisplay.FlowRoot && !outOfFlow && InlinizedByRuby(parentBox))
+        {
+            // CSS Ruby 1 section 2: the in-flow content of ruby boxes is inlinized, all the way down.
+            d = new DisplayType(OuterDisplay.Inline, d.Inside, d.IsListItem);
+        }
+
         if (combinedCell)
         {
             flags |= BoxTraits.CombinedText;

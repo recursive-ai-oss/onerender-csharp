@@ -167,6 +167,13 @@ internal sealed partial class Fragmenter
             Rect r = _t.BorderBoxOf(node);
             double nodeTop = top + r.Y;
             bool childCb = cb, childClip = clip;
+            if (!clip && _kind == FragmentationKind.Column && sp > 0 && (FragmentKind)_t.KindOf(node) == FragmentKind.Column
+                && r.Bottom > _t.BorderBoxOf(_oofNode[sp - 1]).Height + Eps)
+            {
+                // A nested container whose positioned content made further rows reaches into the columns after its own.
+                _oofEnd = Math.Max(_oofEnd, nodeTop + r.Height);
+            }
+
             if ((FragmentKind)_t.KindOf(node) == FragmentKind.Box)
             {
                 Box b = _boxes.Make(_t.BoxOf(node));

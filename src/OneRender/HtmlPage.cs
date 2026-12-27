@@ -482,7 +482,7 @@ public sealed partial class HtmlPage : Animation.IReferenceBoxes
     // reference browser applies; rp is hidden as the HTML rendering section asks.
     private const string RubyDefaults = "rp { display: none; } rbc { display: ruby-base-container; } rtc { display: ruby-text-container; } rb { display: ruby-base; white-space: nowrap; } "
         + "ruby, rb, rt, rbc, rtc { unicode-bidi: isolate; } "
-        + "rtc, rt { font-variant-east-asian: ruby; text-emphasis: none; white-space: nowrap; line-height: 1; } "
+        + "rtc, rt { font-variant-east-asian: ruby; text-emphasis: none; white-space: nowrap; line-height: 1; text-indent: 0; } "
         + "rtc, :not(rtc) > rt { font-size: 50%; } ";
 
     /// <summary>Parses <paramref name="html"/>, cascades, builds the box tree and lays it out.</summary>
