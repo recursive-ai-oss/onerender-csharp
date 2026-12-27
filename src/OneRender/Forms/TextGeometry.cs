@@ -336,7 +336,8 @@ internal readonly struct TextGeometry
         for (int k = 0; k < xs.Length; k++)
         {
             int c = clusters[k];
-            if (c <= offset && (best < 0 || c >= clusters[best]))
+            // The first glyph of a cluster that has several (a letter that upper-cases to two) is where it starts.
+            if (c <= offset && (best < 0 || c > clusters[best]))
             {
                 best = k;
             }

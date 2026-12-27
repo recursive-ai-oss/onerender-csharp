@@ -18,7 +18,7 @@ public class ScriptCustomPropertyTests
 
     private static InteractivePage Page(string css = "")
     {
-        string html = Ix.Head.Replace("</style>", Registrations + css + "</style>", StringComparison.Ordinal) + "<div id=box></div></body></html>";
+        string html = Ix.Head.Replace("</style>", Registrations + css + "</style>", StringComparison.Ordinal) + "<div id=box data-n=42></div></body></html>";
         return InteractivePage.Create(html, new HtmlPageOptions(FontProviders.CreateDefault()) { ViewportWidth = 400, ViewportHeight = 300, AnimationTime = 0 });
     }
 
@@ -49,6 +49,17 @@ public class ScriptCustomPropertyTests
     public void ValuesInterpolateAndCompose(string name, AnimationComposite composite, string from, string to, string expected)
     {
         Assert.Equal(expected, At(Page("#box{font-size:16px}"), name, composite, from, to));
+    }
+
+    [Theory]
+    [InlineData("#box{animation:k 1000s linear paused;animation-composition:add}@keyframes k{from{--n:10}to{--n:10}}", "52")]
+    [InlineData("#box{animation:k 1000s linear paused}@keyframes k{from{--n:10;animation-composition:add}to{--n:10;animation-composition:add}}", "52")]
+    [InlineData("#box{animation:k 1000s linear paused}@keyframes k{from{--n:10}to{--n:10}}", "10")]
+    public void AStyleSheetAnimationComposesAsItsCompositionSays(string css, string expected)
+    {
+        InteractivePage p = Page("#box{--n:attr(data-n type(<number>))}" + css);
+        p.Advance(0);
+        Assert.Equal(expected, p.GetResolvedValue(Ix.Id(p, "box"), "--n"));
     }
 
     [Fact]

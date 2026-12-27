@@ -15,6 +15,9 @@ internal sealed class ScriptKeyframe
 
     /// <summary>The custom properties the keyframe sets, as written.</summary>
     public List<KeyValuePair<string, string>> Custom = [];
+
+    /// <summary>Every declaration as written, kept when one is flow-relative and so depends on the element's writing mode.</summary>
+    public List<KeyValuePair<string, string>>? Written;
 }
 
 internal sealed partial class AnimationController
@@ -619,6 +622,17 @@ internal sealed partial class AnimationController
         var declared = new bool[count * pc];
         for (int b = 0; b < count; b++)
         {
+            if (frames[b].Written is { } written)
+            {
+                var declaration = new StyleDeclaration();
+                foreach (KeyValuePair<string, string> v in written)
+                {
+                    declaration.TrySetFor(v.Key, v.Value, e.Base.WritingMode, e.Base.Direction == DirectionKind.Rtl);
+                }
+
+                frames[b].Declaration = declaration;
+            }
+
             source.Reset(frames[b].Declaration, fontSize, lineHeight);
             values[b] = table.ComputeDetached(source, parent, hasParent);
             for (int i = 0; i < pc; i++)

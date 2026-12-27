@@ -469,7 +469,7 @@ internal sealed partial class StyleComputer
         {
             target = new TransitionTarget(TransitionTargetKind.Property, id, name);
         }
-        else if (TransitionShorthands.IsShorthand(name))
+        else if (TransitionShorthands.IsShorthand(name) || LogicalProperties.IsLogical(name))
         {
             target = new TransitionTarget(TransitionTargetKind.Shorthand, default, name);
         }
@@ -815,7 +815,43 @@ internal static class TransitionShorthands
 
     public static bool IsShorthand(string name) => Map.ContainsKey(name);
 
-    public static bool TryExpand(string name, out PropertyId[] longhands) => Map.TryGetValue(name, out longhands!);
+    private static readonly Dictionary<(string, WritingModeKind, bool), PropertyId[]> Flow = BuildLogical();
+
+    /// <summary>The longhands of a shorthand or of a flow-relative name, the latter as they lie on an element with the given style.</summary>
+    public static bool TryExpand(string name, in ComputedValues values, out PropertyId[] longhands) =>
+        Map.TryGetValue(name, out longhands!) || Flow.TryGetValue((name, values.WritingMode, values.Direction == DirectionKind.Rtl), out longhands!);
+
+    private static Dictionary<(string, WritingModeKind, bool), PropertyId[]> BuildLogical()
+    {
+        var m = new Dictionary<(string, WritingModeKind, bool), PropertyId[]>();
+        var ids = new List<PropertyId>();
+        foreach (string name in LogicalProperties.Names())
+        {
+            for (WritingModeKind mode = WritingModeKind.HorizontalTb; mode <= WritingModeKind.SidewaysLr; mode++)
+            {
+                for (int d = 0; d < 2; d++)
+                {
+                    LogicalProperties.TryMap(name, mode, d == 1, out string[] physical, out _);
+                    ids.Clear();
+                    foreach (string p in physical)
+                    {
+                        if (Properties.TryGet(p, out PropertyId id))
+                        {
+                            ids.Add(id);
+                        }
+                        else if (Map.TryGetValue(p, out PropertyId[]? longs))
+                        {
+                            ids.AddRange(longs);
+                        }
+                    }
+
+                    m[(name, mode, d == 1)] = [.. ids];
+                }
+            }
+        }
+
+        return m;
+    }
 
     private static Dictionary<string, PropertyId[]> Build()
     {

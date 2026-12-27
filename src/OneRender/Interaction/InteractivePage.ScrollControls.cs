@@ -347,13 +347,23 @@ public sealed partial class InteractivePage
         }
 
         BoxScrollState(viewport, fragment, out double x, out double y, out ScrollRange r);
+        // CSS Overflow 5 section 3.2: a button is disabled when the box cannot scroll further its way. Under mandatory snapping it rests only
+        // on snap positions, so the outermost of those are the ends, not the edges of the scrollable overflow.
+        double minX = r.MinX, minY = r.MinY, maxX = r.MaxX, maxY = r.MaxY, slack = ScrollEdgeTolerance;
+        if (ScrollBoxValues(viewport, fragment).ScrollSnapStrictness == ScrollSnapStrictness.Mandatory)
+        {
+            SnapDestination(viewport, fragment, in r, true, true, ref minX, ref minY);
+            SnapDestination(viewport, fragment, in r, true, true, ref maxX, ref maxY);
+            slack = 1; // a scroll position is a whole pixel, a snap position need not be
+        }
+
         PseudoElementKind dir = PhysicalDirection(owner, kind);
         return dir switch
         {
-            PseudoElementKind.ScrollButtonUp => !(y > r.MinY + ScrollEdgeTolerance),
-            PseudoElementKind.ScrollButtonDown => !(y < r.MaxY - ScrollEdgeTolerance),
-            PseudoElementKind.ScrollButtonLeft => !(x > r.MinX + ScrollEdgeTolerance),
-            PseudoElementKind.ScrollButtonRight => !(x < r.MaxX - ScrollEdgeTolerance),
+            PseudoElementKind.ScrollButtonUp => !(y > minY + slack),
+            PseudoElementKind.ScrollButtonDown => !(y < maxY - slack),
+            PseudoElementKind.ScrollButtonLeft => !(x > minX + slack),
+            PseudoElementKind.ScrollButtonRight => !(x < maxX - slack),
             _ => true,
         };
     }

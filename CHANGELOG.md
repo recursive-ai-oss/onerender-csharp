@@ -4,10 +4,6 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
-### Added
-
-- Pages fire `scrollsnapchanging` and `scrollsnapchange` (`SnapEvent`) when the boxes a scroll container is snapped to change.
-
 ### Changed
 
 - `position: sticky` works for inline boxes, inside anonymous blocks, in scrollers that scroll one axis, in reversed scrollers and beside classic scrollbars; absolutely positioned boxes keep their place in tree order when painted and hit.
@@ -16,6 +12,9 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - SVG images up to 16384 px on an edge are drawn (before, 8192), so a `cover` background of a tall drawing shows; one drawn at its own ratio is no longer letterboxed by a pixel when its box is snapped to whole pixels.
 - Scroll anchoring keeps the viewport still for text and absolutely positioned content, prefers the focused text field, and leaves the position alone when a box enters or leaves the flow, when `overflow-anchor: none` arrives with the change and after an editing command. A relative scroll past the last snap area of a mandatory container stays on it.
 - Animations: `element.animate()` animates custom properties; many more properties interpolate and compose (add, accumulate), grid tracks change one by one, and interpolated paths keep their commands.
+- Animations: transitions and script keyframes take flow-relative names such as `padding-inline`, and an animated background list reads repeated to the number of images.
+- Animations: transform lists accumulate function by function, and lists that differ only after a common start interpolate that start function by function.
+- Animations: `translate`, `rotate` and `scale` add and accumulate into one value, rotations about different axes interpolate as rotations, and a transform that cannot be inverted does not interpolate through matrices.
 - Computed values are written as browsers write them: basic shapes (`rect()` and `xywh()` as `inset()`, `path()` with absolute commands), gradient directions and positions, the `rotate` axis, `linear()` easing and fixed grid `repeat()`s; `will-change` lists and `calc()` in font feature and variation settings are no longer dropped.
 - In text shaped right to left, a letter that starts a line no longer keeps the kerning of its pair with the space the line broke at.
 - On pages, `break-inside: avoid` boxes too tall for a page no longer stop the content inside them from being kept whole or cut where the page ends (they still start a new page first), floats move to the next page, and an `overflow: hidden` box of automatic height breaks like any block.
@@ -30,6 +29,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - Scroll markers in `tabs` mode keep the focus when clicked, move with the arrow keys, are one tab stop and keep the focus on the current marker; a click in `links` mode leaves nothing focused; a press on a marker clears the selection; a marker follows its element's `scroll-snap-align`.
 - The current scroll marker is chosen from the positions that would bring each target into view (CSS Overflow 5 section 3.1.8), so targets far apart and two-dimensional scrollers work, and `scrollIntoView` and fragment scrolls make their element the current one. A link that leaves its `scroll-target-group` stops matching `:target-current`, also after edits.
 - Scroll buttons are laid out, padded and painted as `button` elements are.
+- A scroll button is disabled at the first and last snap positions of a mandatory snap container.
+- Removing or moving an element with scroll buttons or markers from a live document no longer throws; its buttons and markers go with it.
 - A link in a `scroll-target-group` matches `:target-current` in `Element.matches` on the live document too.
 - `interactivity: inert` is honoured: inert boxes take no pointer events, focus or selection, and a scroll marker is as inert as its group. A `::scroll-marker` with `display: contents` makes no box of its own.
 - The pictures of inline SVG `image` and `feImage` elements are drawn when the rasterizer's image resolver is not an `ImageStore`, such as a host's wrapper of one.
@@ -355,6 +356,9 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Added
 
+- Pages fire `scrollsnapchanging` and `scrollsnapchange` (`SnapEvent`) when the boxes a scroll container is snapped to change.
+- Custom highlights (CSS Custom Highlight API): `InteractivePage.SetCustomHighlights` paints `::highlight(name)` styles over the given ranges, below the selection.
+- `::selection` rules draw their decorations and shadows and inherit as highlight styles do; a rule that sets neither color keeps the browser's highlight colors; a selection that ends with its block no longer shows a line break; a letter that upper-cases to two is selected whole. An inner box's text decorations are now painted over an outer box's, not under them.
 - `HtmlPageOptions.VisitedLinks` paints visited links as `:visited` from the first layout; `SetVisitedLinks` no longer runs autofocus.
 - Editing hosts: `ExecCommand` also runs `styleWithCSS`, the colour, font and link commands, `removeFormat`, `justify*`, `indent`, `outdent`, `insertOrderedList`, `insertUnorderedList`, `formatBlock` and `insertHorizontalRule` (execCommand draft), with `QueryCommandState`, `QueryCommandValue` and the new `QueryCommandIndeterm` answering for them. A format asked for at a caret goes to the text typed next. The format commands and `ApplyFormat` now restructure markup as the draft says, for example `<strike>` for struck text and merged wrappers.
 - `InteractivePage.ModifySelection` moves or extends the document selection by character, word, line, paragraph or their boundaries, as `selection.modify()` does.

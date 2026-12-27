@@ -490,7 +490,11 @@ public sealed partial class InteractivePage
         bool frameImages = (_imagesArrived || _imagePaint) && painter.ShowsFrames;
         bool imagesMoved = _imagesArrived && same && painter.ImagesMoved(framed.Images);
         _imagesArrived = false;
-        if (same && updater is not null && !MediaNeedsFullPaint && framesStand && !imagesMoved)
+        // A highlight is paint the styles and layout say nothing about, so a page with any, or one that just lost them, is painted in full.
+        RefreshHighlightsAfterEdit();
+        bool highlights = _highlightsChanged || _page.Form.Highlights is not null;
+        _highlightsChanged = false;
+        if (same && updater is not null && !MediaNeedsFullPaint && framesStand && !imagesMoved && !highlights)
         {
             // A caret blink alone: one item changes color. The rest of the list stands as painted.
             if (_patchCount == 0 && !frameImages && painter.TryPatchCaret(fragments, list, in framed))
