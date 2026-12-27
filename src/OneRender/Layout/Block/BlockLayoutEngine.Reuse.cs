@@ -259,6 +259,11 @@ public sealed partial class BlockLayoutEngine
             ForgetIntrinsic(_boxes.DirtyAt(i));
         }
 
+        if (_passGen == 0)
+        {
+            ForgetStalePercentSizes(boxCount);
+        }
+
         _isp = 0;
     }
 
