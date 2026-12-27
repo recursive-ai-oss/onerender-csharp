@@ -102,7 +102,7 @@ public class CustomHighlightTests
 
         // The selection covers the highlighted word and paints over it, keeping the highlight's text color.
         Assert.True(page.SetBaseAndExtent(text, 0, text, 6));
-        Assert.Equal(Draw(expected.Replace("background: yellow", "background: black", StringComparison.Ordinal)), screen.Draw());
+        Assert.Equal(Draw(expected.Replace("background: yellow", "display: inline-block; height: 30px; vertical-align: top; background: black", StringComparison.Ordinal)), screen.Draw());
     }
 
     [Fact]
@@ -250,7 +250,7 @@ public class CustomHighlightTests
         body.InsertBefore(md.CreateElement("hr"), body.FirstChild);
 
         Assert.Equal(
-            Draw(rules + "<style>.y { background: yellow } .o { background: orange } .s { background: black; color: black }</style><body><hr><div><span class=y>abc</span><span class=o>def</span><span class=s>ghi</span></div>"),
+            Draw(rules + "<style>.y { background: yellow } .o { background: orange } .s { display: inline-block; height: 30px; vertical-align: top; background: black; color: black }</style><body><hr><div><span class=y>abc</span><span class=o>def</span><span class=s>ghi</span></div>"),
             screen.Draw());
     }
 

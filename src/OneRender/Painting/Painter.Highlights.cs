@@ -77,10 +77,10 @@ public sealed partial class Painter
             CollectCustomHighlights(f, node, element, view);
         }
 
-        // The selection alone is painted here when it has decorations or shadows, or gives a color to text that has decorations, which take
+        // The selection alone is painted here in vertical text, when it has decorations or shadows, or gives a color to text that has decorations, which take
         // that color over the selected stretch; else its colors are drawn with the text.
         if (_selRange && SelectedSpan(f, out int selFrom, out int selTo, out _, out SelectionHighlight h)
-            && (_hlSpans.Count > 0 || h.Paint is { Decorated: true } or { Shadowed: true } || (h.ForegroundSet && CollectDecorators(f) > 0)))
+            && (_hlSpans.Count > 0 || _boxes.Make(_tree.BoxOf(f)).Values.WritingMode is not WritingModeKind.HorizontalTb || h.Paint is { Decorated: true } or { Shadowed: true } || (h.ForegroundSet && CollectDecorators(f) > 0)))
         {
             _hlSelection = h.Paint ?? new HighlightPaint { Background = h.Background, Color = h.ForegroundSet ? h.Foreground : null };
             _hlSpans.Add((_hlSelection, selFrom, selTo, layers));
@@ -191,8 +191,8 @@ public sealed partial class Painter
                 PaintColor fill = span.Paint.BackgroundIsCurrent ? current : span.Paint.Background;
                 if (!fill.IsTransparent)
                 {
-                    // A selection alone covers what it covers without decorations; over custom highlights, the text's own box as theirs do.
-                    (double y, double tall) = !turned && _hlSpans.Count == 1 && ReferenceEquals(span.Paint, _hlSelection) ? SelectionExtent(f, top, height) : (top, height);
+                    // The selection covers what it covers on text without highlights; the others the text's own box.
+                    (double y, double tall) = !turned && ReferenceEquals(span.Paint, _hlSelection) ? SelectionExtent(f, top, height) : (top, height);
                     _list.FillRect(Id2(f, PartHighlight, _hlItem++), HighlightRect(f, in g, piece.From, piece.To, y, tall), fill);
                 }
 
