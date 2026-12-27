@@ -58,6 +58,12 @@ internal sealed partial class InlineWorker
 
             int box = _raw[r].Box;
             ref readonly ComputedValues v = ref V(box);
+            // In vertical text a font draws these colons upright with no blank half to take, so they belong to no class there.
+            if (cls == ByLanguageColon && IsUprightColon(ch, box))
+            {
+                continue;
+            }
+
             if (cls == ByLanguageColon || cls == ByLanguageDot)
             {
                 cls = LanguageClass(box, cls == ByLanguageColon);
@@ -78,7 +84,7 @@ internal sealed partial class InlineWorker
                     if (q >= 0)
                     {
                         char b = _t[q];
-                        int bc = TrimClass(b);
+                        int bc = IsUprightColon(b, box) ? 0 : TrimClass(b);
                         collapsed = b == '\u3000' || bc == TrOpen || bc == TrMiddle || bc == ByLanguageColon || char.GetUnicodeCategory(b) == UnicodeCategory.OpenPunctuation
                             // A curly closing quote is full width in Chinese only; elsewhere it is a narrow closer, after which nothing is trimmed.
                             || (((bc == TrClose && (b is not ('\u2019' or '\u201D') || IsChinese(box))) || bc == ByLanguageDot) && FontSizeAt(q, r) >= v.FontSize);
@@ -95,7 +101,7 @@ internal sealed partial class InlineWorker
                     if (q < n)
                     {
                         char a = _t[q];
-                        int ac = TrimClass(a);
+                        int ac = IsUprightColon(a, box) ? 0 : TrimClass(a);
                         collapsed = a == '\u3000' || ac == TrClose || ac == TrMiddle || ac == ByLanguageColon || ac == ByLanguageDot
                             || char.GetUnicodeCategory(a) == UnicodeCategory.ClosePunctuation || (ac == TrOpen && FontSizeAt(q, r) > v.FontSize);
                     }
@@ -121,6 +127,11 @@ internal sealed partial class InlineWorker
         '\u3001' or '\u3002' or '\uFF0C' or '\uFF0E' => ByLanguageDot,
         _ => 0,
     };
+
+    // CSS Text 4 section 8.6.3 lets the writing mode and the fonts decide a colon's class. In upright and mixed vertical text the
+    // semicolon stands upright, as does the colon in Chinese fonts (the Japanese colon is rotated and stays a middle dot).
+    private bool IsUprightColon(char c, int box) =>
+        c is '\uFF1A' or '\uFF1B' && CentralBaseline(in V(box)) && (c == '\uFF1B' || IsChinese(box));
 
     // CSS Text 4 section 8.6.3, the table of conventions: Traditional Chinese centres both, Simplified Chinese sets both to one side,
     // Japanese (also the default) and Korean centre the colons only.
@@ -160,6 +171,12 @@ internal sealed partial class InlineWorker
         int p = e.Start + cl.TextStart;
         byte t = _tr[p];
         if (t == 0)
+        {
+            return 0;
+        }
+
+        // Outside Chinese, a curly quote set upright in vertical text has no blank half: the fonts have no vertical half-width form for it.
+        if (_t[p] is '\u2018' or '\u2019' or '\u201C' or '\u201D' && V(e.Box) is { TextOrientation: TextOrientationKind.Upright } q && CentralBaseline(in q) && !IsChinese(e.Box))
         {
             return 0;
         }
