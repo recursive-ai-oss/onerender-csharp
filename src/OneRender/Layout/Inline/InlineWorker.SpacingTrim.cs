@@ -175,8 +175,8 @@ internal sealed partial class InlineWorker
             return 0;
         }
 
-        // A curly quote set upright in vertical text is not a full-width glyph with a blank half (its font has no vertical half-width form).
-        if (_t[p] is '\u2018' or '\u2019' or '\u201C' or '\u201D' && V(e.Box) is { TextOrientation: TextOrientationKind.Upright } q && CentralBaseline(in q))
+        // Outside Chinese, a curly quote set upright in vertical text has no blank half: the fonts have no vertical half-width form for it.
+        if (_t[p] is '\u2018' or '\u2019' or '\u201C' or '\u201D' && V(e.Box) is { TextOrientation: TextOrientationKind.Upright } q && CentralBaseline(in q) && !IsChinese(e.Box))
         {
             return 0;
         }
