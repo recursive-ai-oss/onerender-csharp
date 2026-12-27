@@ -188,8 +188,9 @@ public sealed partial class BlockLayoutEngine
             return cb.Y + cb.Height;
         }
 
-        double baseline = bi.LastB && !bi.Baseline && !double.IsNaN(bi.MeasLastBase) ? bi.MeasLastBase : _out.BaselineOf(bi.Frag);
         Rect bb = _out.BorderBoxOf(bi.Frag);
+        double baseline = bi.LastB && !bi.Baseline && !double.IsNaN(bi.MeasLastBase) ? bi.MeasLastBase
+            : WithinScroller(_boxes.Make(bi.Box), _out.BaselineOf(bi.Frag), bb.Height);
         if (double.IsNaN(baseline))
         {
             // CSS Align 3 §9.1: an item with no baseline of its own contributes one synthesized from its border box (its bottom edge).

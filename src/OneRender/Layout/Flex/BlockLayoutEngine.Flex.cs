@@ -190,8 +190,9 @@ public sealed partial class BlockLayoutEngine
     private FlexLine[] _lines = new FlexLine[16];
     private int _lineTop;
     private int _trialNesting;
-    // Set while opening a container measured for the last baseline it gives an item: it places its items even though it is only measured.
-    private bool _measureWithItems;
+    // Above zero while a box is measured for the last baseline it gives an item: the flex containers in it place their items although
+    // they are only measured, as the baseline is read from where the items are.
+    private int _measuringLast;
     private long _flexWork;
 
     /// <summary>The number of item measurements the last layout ran (memoized repeats are not counted); lets tests show the cost of nesting.</summary>
@@ -230,6 +231,7 @@ public sealed partial class BlockLayoutEngine
         _lineTop = 0;
         _absTop = 0;
         _trialNesting = 0;
+        _measuringLast = 0;
         _flexWork = 0;
         _flexBudget = FlexBudgetBase + FlexBudgetPerBox * boxCount;
         _budgetReported = false;
@@ -283,10 +285,9 @@ public sealed partial class BlockLayoutEngine
             Phase = PhaseInit,
             ForceW = double.NaN,
             ForceH = double.NaN,
-            Trial = _trialNesting > 0 && !_measureWithItems,
+            Trial = _trialNesting > 0 && _measuringLast == 0,
             Baseline = double.NaN,
         };
-        _measureWithItems = false;
     }
 
     private void FlexStep(int top)
@@ -471,9 +472,12 @@ public sealed partial class BlockLayoutEngine
         }
 
         int sp = _sp;
-        _measureWithItems = trial && (_items[idx].Flags & LastBaselineFlag) != 0 && box.Context == FormattingContext.Flex;
+        if (trial && (_items[idx].Flags & LastBaselineFlag) != 0)
+        {
+            _measuringLast++;
+        }
+
         OpenChild(top, box);
-        _measureWithItems = false;
         fx = ref _fx[fi];
         if (!fx.Pending)
         {
@@ -550,6 +554,10 @@ public sealed partial class BlockLayoutEngine
             _frag.DropPlansFrom(fx.Mark.Count);
             _absCount = fx.AbsMark;
             _trialNesting--;
+            if ((it.Flags & LastBaselineFlag) != 0)
+            {
+                _measuringLast--;
+            }
         }
         else
         {
