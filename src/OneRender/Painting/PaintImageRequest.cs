@@ -46,6 +46,19 @@ public readonly struct PaintImageRequest
     public double DevicePixelRatio { get; }
 
     /// <summary>
+    /// A picture the page's image source supplies, for a worklet that draws an image property. The painter remembers the question, and the page is
+    /// painted again when the answer changes, as when the picture arrives.
+    /// </summary>
+    /// <param name="address">The picture's address as the property's value gives it.</param>
+    /// <param name="image">The picture, as <see cref="IImageSource.TryGetImage(string, out ImageInfo)"/> answers.</param>
+    /// <returns>False when the source has no picture there now.</returns>
+    public bool TryGetImage(string address, out ImageInfo image)
+    {
+        image = default;
+        return _painter is not null && _painter.ReadPaintPicture(address, out image);
+    }
+
+    /// <summary>
     /// The computed value of a property on the box being painted, a pseudo-element's own included, as <c>getComputedStyle()</c> writes it;
     /// a running animation's value is the one returned. The painter remembers what was read, and a page whose value of it changed is painted again.
     /// </summary>

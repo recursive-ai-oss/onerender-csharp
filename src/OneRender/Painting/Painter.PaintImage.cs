@@ -32,6 +32,12 @@ public sealed partial class Painter
         return _images.TryGetPaintImage(in request, out info) && info.Width > 0 && info.Height > 0;
     }
 
+    internal bool ReadPaintPicture(string address, out ImageInfo image)
+    {
+        ArgumentNullException.ThrowIfNull(address);
+        return TryImage(address, out image);
+    }
+
     internal string? ReadPaintInput(StyledNode node, string property)
     {
         ArgumentNullException.ThrowIfNull(property);
