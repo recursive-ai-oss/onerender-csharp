@@ -131,6 +131,7 @@ public partial struct ComputedValues
         v.VerticalAlignBaselineMiddle = false;
         v.ContainIntrinsicWidth = double.NaN;
         v.ContainIntrinsicHeight = double.NaN;
+        v.ContainIntrinsicAuto = 0;
         v.ContentCenteredByPadding = false;
         v.LegendGap = 0;
         v.ControlInnerPadding = 0;
@@ -162,7 +163,7 @@ public partial struct ComputedValues
 
     internal static bool InteractionEquals(in ComputedValues a, in ComputedValues b) =>
         a.ReadsFontMetrics == b.ReadsFontMetrics && a.PointerEvents == b.PointerEvents && a.Control == b.Control && a.ControlState == b.ControlState && a.NativeFrame == b.NativeFrame && a.BrokenImage == b.BrokenImage && a.EditingHost == b.EditingHost && a.AppearanceDisabled == b.AppearanceDisabled && a.ControlFraction.Equals(b.ControlFraction) && a.QuirkyMargins == b.QuirkyMargins && a.ThumbFraction.Equals(b.ThumbFraction) && a.ResizeNone == b.ResizeNone && a.DisplayWasInlineLevel == b.DisplayWasInlineLevel
-        && a.BaselineAtBorderEdge == b.BaselineAtBorderEdge && a.InnerBaseline.Equals(b.InnerBaseline) && a.ControlWidth.Equals(b.ControlWidth) && a.ObjectViewBox.Equals(b.ObjectViewBox) && a.ContainIntrinsicWidth.Equals(b.ContainIntrinsicWidth) && a.ContainIntrinsicHeight.Equals(b.ContainIntrinsicHeight) && a.WidthIsIntrinsic == b.WidthIsIntrinsic && a.HeightIsIntrinsic == b.HeightIsIntrinsic && a.VerticalAlignBaselineMiddle == b.VerticalAlignBaselineMiddle && a.ContentCenteredByPadding == b.ContentCenteredByPadding && a.LegendGap.Equals(b.LegendGap) && a.ControlInnerPadding.Equals(b.ControlInnerPadding) && a.TopLayerOrder == b.TopLayerOrder && a.Inert == b.Inert && a.InertAttribute == b.InertAttribute && a.Appearance == b.Appearance && a.AccentColorAuto == b.AccentColorAuto && a.AccentColor.Equals(b.AccentColor) && a.CaretColorAuto == b.CaretColorAuto && a.CaretColor.Equals(b.CaretColor) && a.ColorScheme == b.ColorScheme && a.DarkScheme == b.DarkScheme && a.HostScope == b.HostScope && a.HasHostScope == b.HasHostScope
+        && a.BaselineAtBorderEdge == b.BaselineAtBorderEdge && a.InnerBaseline.Equals(b.InnerBaseline) && a.ControlWidth.Equals(b.ControlWidth) && a.ObjectViewBox.Equals(b.ObjectViewBox) && a.ContainIntrinsicWidth.Equals(b.ContainIntrinsicWidth) && a.ContainIntrinsicHeight.Equals(b.ContainIntrinsicHeight) && a.ContainIntrinsicAuto == b.ContainIntrinsicAuto && a.WidthIsIntrinsic == b.WidthIsIntrinsic && a.HeightIsIntrinsic == b.HeightIsIntrinsic && a.VerticalAlignBaselineMiddle == b.VerticalAlignBaselineMiddle && a.ContentCenteredByPadding == b.ContentCenteredByPadding && a.LegendGap.Equals(b.LegendGap) && a.ControlInnerPadding.Equals(b.ControlInnerPadding) && a.TopLayerOrder == b.TopLayerOrder && a.Inert == b.Inert && a.InertAttribute == b.InertAttribute && a.Appearance == b.Appearance && a.AccentColorAuto == b.AccentColorAuto && a.AccentColor.Equals(b.AccentColor) && a.CaretColorAuto == b.CaretColorAuto && a.CaretColor.Equals(b.CaretColor) && a.ColorScheme == b.ColorScheme && a.DarkScheme == b.DarkScheme && a.HostScope == b.HostScope && a.HasHostScope == b.HasHostScope
         && a.Cursor == b.Cursor && a.CursorUrl == b.CursorUrl && a.CursorHasHotspot == b.CursorHasHotspot && a.CursorHotspotX.Equals(b.CursorHotspotX) && a.CursorHotspotY.Equals(b.CursorHotspotY)
         && a.ScrollbarWidth == b.ScrollbarWidth && a.ScrollbarColorAuto == b.ScrollbarColorAuto && a.ScrollbarThumbColor.Equals(b.ScrollbarThumbColor) && a.ScrollbarTrackColor.Equals(b.ScrollbarTrackColor) && a.ScrollbarGutter == b.ScrollbarGutter && Equals(a.CustomScrollbar, b.CustomScrollbar)
         && a.TextOverflow == b.TextOverflow && string.Equals(a.TextOverflowString, b.TextOverflowString, StringComparison.Ordinal)
@@ -218,6 +219,7 @@ public partial struct ComputedValues
         h.Add(v.ObjectViewBox);
         h.Add(v.ContainIntrinsicWidth);
         h.Add(v.ContainIntrinsicHeight);
+        h.Add(v.ContainIntrinsicAuto);
         h.Add(v.TextOverflow);
         h.Add(v.TextOverflowString, StringComparer.Ordinal);
         ScrollHash(ref h, in v);

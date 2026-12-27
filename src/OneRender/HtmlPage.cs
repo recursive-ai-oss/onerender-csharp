@@ -843,6 +843,7 @@ public sealed partial class HtmlPage : Animation.IReferenceBoxes
         BlockLayoutEngine? reusing = incremental && options.Layout is null ? new BlockLayoutEngine() : null;
         ILayoutEngine engine = options.Layout ?? reusing ?? new BlockLayoutEngine();
         scroll ??= new ScrollState();
+        boxes.Remembered = scroll.Remembered;
         if (engine is BlockLayoutEngine block)
         {
             block.AnchorScrollState = scroll;

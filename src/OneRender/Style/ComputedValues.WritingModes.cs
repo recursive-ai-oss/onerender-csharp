@@ -83,6 +83,7 @@ public partial struct ComputedValues
         }
 
         r.ContainIntrinsicWidth = v.ContainIntrinsicHeight; r.ContainIntrinsicHeight = v.ContainIntrinsicWidth;
+        r.ContainIntrinsicAuto = (byte)(((v.ContainIntrinsicAuto & 1) << 1) | (v.ContainIntrinsicAuto >> 1));
         r.OverflowX = v.OverflowY; r.OverflowY = v.OverflowX;
         return r;
     }

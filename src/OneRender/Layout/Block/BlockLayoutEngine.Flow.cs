@@ -1335,8 +1335,9 @@ public sealed partial class BlockLayoutEngine
         if (contained)
         {
             // CSS Sizing 4 §6: size containment replaces the natural size by contain-intrinsic-size (0 for none) and drops the natural ratio.
-            nw = double.IsNaN(v.ContainIntrinsicWidth) ? 0 : v.ContainIntrinsicWidth;
-            nh = double.IsNaN(v.ContainIntrinsicHeight) ? 0 : v.ContainIntrinsicHeight;
+            double ciw = ContainIntrinsic(c, in v, width: true), cih = ContainIntrinsic(c, in v, width: false);
+            nw = double.IsNaN(ciw) ? 0 : ciw;
+            nh = double.IsNaN(cih) ? 0 : cih;
         }
         // SVG 2 §5.1: width="0" or height="0" on an svg element is a size of zero; for other replaced content a zero size means no natural size.
         // HTML §4.12.5: a canvas whose width or height attribute is 0 is that size, too.

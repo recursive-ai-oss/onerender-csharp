@@ -922,6 +922,10 @@ public sealed partial class BlockLayoutEngine
         v.Width.Kind is LengthKind.MinContent or LengthKind.MaxContent or LengthKind.FitContent
         && v.Control is Forms.ControlKind.TextField or Forms.ControlKind.Password or Forms.ControlKind.TextArea;
 
+    // CSS Sizing 4 §5.2: the contain-intrinsic size of a contained box, which after auto is the last remembered one while it skips.
+    private static double ContainIntrinsic(Box box, in ComputedValues v, bool width) =>
+        box.Tree?.Remembered?.Of(box, in v, width) ?? (width ? v.ContainIntrinsicWidth : v.ContainIntrinsicHeight);
+
     private void LeafIntrinsic(Box b)
     {
         double min = 0, max = 0;
@@ -929,7 +933,7 @@ public sealed partial class BlockLayoutEngine
         {
             // CSS Containment 2 §3.1 and CSS Sizing 4 §6: a box with size containment sizes as if it had no content; its width is
             // contain-intrinsic-width, or 0 for none.
-            double cw = b.Values.ContainIntrinsicWidth;
+            double cw = ContainIntrinsic(b, in b.Values, width: true);
             double cmin = double.IsNaN(cw) ? 0 : cw, cmax = cmin;
             // A multi-column container with no content still has its columns and gaps (Multicol 1 §3).
             MulticolIntrinsic(b, ref cmin, ref cmax);

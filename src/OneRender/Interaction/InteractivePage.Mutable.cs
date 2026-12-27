@@ -1085,6 +1085,7 @@ public sealed partial class InteractivePage
         HashSet<int>? left = TakeRemovedElements(from);
         _page.Scroll.Forget(_page.Styled, left);
         _page.Scroll.Renumber(oldToNew, left);
+        _page.Scroll.Remembered.Renumber(oldToNew, left);
         _page.Styled.Frames?.Renumber(oldToNew, left);
         RemapScrollTargets(oldToNew);
         Node Re(Node n) => n.IsNull ? default : n.Index < oldToNew.Length && oldToNew[n.Index] >= 0 ? doc.GetNode(oldToNew[n.Index]) : default;
