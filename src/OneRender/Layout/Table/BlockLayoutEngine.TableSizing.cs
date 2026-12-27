@@ -12,6 +12,7 @@ public sealed partial class BlockLayoutEngine
     private void PrepareTableBorders(TableLevel L, Box table, double basis)
     {
         ref readonly ComputedValues tv = ref table.Values;
+        bool collapsing = L.Collapse;
         if (L.Collapse && L.ColumnCount > 0 && L.RowCount > 0)
         {
             ResolveCollapsedBorders(L, table);
@@ -33,6 +34,11 @@ public sealed partial class BlockLayoutEngine
             L.Pl = Pad(tv.PaddingLeft, basis);
             L.SpacingH = tv.BorderSpacingH;
             L.SpacingV = tv.BorderSpacingV;
+            if (collapsing)
+            {
+                // CSS2 section 17.6.2: a collapsing table has no padding and no spacing, also when it has no cells to collapse with.
+                L.Pt = L.Pr = L.Pb = L.Pl = L.SpacingH = L.SpacingV = 0;
+            }
             for (int i = 0; i < L.CellCount; i++)
             {
                 ref TableCell cell = ref L.Cells[i];

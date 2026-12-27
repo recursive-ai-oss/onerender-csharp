@@ -39,7 +39,7 @@ internal sealed partial class InlineWorker
     private static bool ClosesBidiScope(char c) => c is '\u2069' or '\u202C';
 
     // Whether the break at pos follows the zero width space of a wbr element (not a space that word-space-transform made of one).
-    private bool IsWbrBreak(int pos) => pos > 0 && _t[pos - 1] == '\u200B' && (_cf[pos - 1] & CfWbr) != 0;
+    private bool IsWbrBreak(int pos) => pos > 0 && (_cf[pos - 1] & CfWbr) != 0 && (_t[pos - 1] == '\u200B' || (_cf[pos - 1] & CfCollapsible) != 0);
 
     // UAX 14 glue (GL) characters, and the combining ones (U+034F, U+180E), that stay attached to the atomic inline beside them (CSS Text 3 section 5.1).
     private static bool NoBreakNeighbour(char c) => c is '\u2060' or '\u200D' or '\uFEFF' or '\u202F' or '\u2007' or '\u2011' or '\u034F' or '\u180E' or '\u0F08' or '\u0F0C' or '\u0F12';
