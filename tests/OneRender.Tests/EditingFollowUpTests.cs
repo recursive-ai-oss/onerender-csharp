@@ -399,6 +399,37 @@ public class EditingCommandEdgeTests
     }
 
     [Fact]
+    public void DeletingASelectionOfTheWholeDocumentKeepsTheBody()
+    {
+        (MutableDocument md, InteractivePage p) = Make("<html contenteditable><head></head><body>abc</body></html>");
+        Node root = p.NodeOf(md.DocumentElement);
+        p.SetBaseAndExtent(root, 0, root, 2);
+        Assert.True(p.ExecCommand("delete"));
+        Assert.Equal("<head></head><body><br></body>", md.DocumentElement.GetHtml());
+    }
+
+    [Fact]
+    public void DeleteRunsWithNothingToDeleteAndAnInlineHostGetsNoBreak()
+    {
+        (MutableDocument md, InteractivePage p) = Make("<div><span id=ed contenteditable>D</span></div>");
+        MutableNode ed = md.GetElementById("ed");
+        p.SetBaseAndExtent(p.NodeOf(ed), 1, p.NodeOf(ed), 1);
+        Assert.True(p.ExecCommand("delete"));
+        Assert.Equal(string.Empty, ed.GetHtml());
+        Assert.True(p.ExecCommand("delete"));
+    }
+
+    [Fact]
+    public void FocusPutsTheCaretInsideTheFirstLine()
+    {
+        (MutableDocument md, InteractivePage p) = Make("<div id=ed contenteditable><div><br></div></div>");
+        MutableNode ed = md.GetElementById("ed");
+        p.Focus(ed, FocusReason.Script);
+        p.ExecCommand("insertText", "a");
+        Assert.Equal("<div>a</div>", ed.GetHtml());
+    }
+
+    [Fact]
     public void CtrlCCopiesASelectionThatIsNotEditable()
     {
         (MutableDocument md, InteractivePage p) = Make("<pre id=s>abc\ndef</pre>");

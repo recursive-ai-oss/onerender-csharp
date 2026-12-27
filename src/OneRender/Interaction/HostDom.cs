@@ -1365,7 +1365,8 @@ internal sealed class HostDom
     // A block with nothing in it shows no line; a break keeps one open.
     private void EnsurePlaceholder(MutableNode block)
     {
-        if (block.IsNull || !IsElement(block) || HasContent(block))
+        // An inline host is part of a line of its parent, which a break inside it would end.
+        if (block.IsNull || !IsElement(block) || HasContent(block) || (block.Equals(Host) && !_isBlock(block)))
         {
             return;
         }
@@ -1421,6 +1422,7 @@ internal sealed class HostDom
     /// </summary>
     public DomPoint DeleteRange(DomPoint a, DomPoint b)
     {
+        WithinBody(ref a, ref b);
         if (a.Node.Equals(b.Node))
         {
             if (IsText(a.Node))
@@ -1519,6 +1521,37 @@ internal sealed class HostDom
 
         // The lines before the block are gone and the block stays: what is typed next goes to its start.
         return keepsBlock && !blockB.Parent.IsNull ? Canonical(new DomPoint(blockB, 0)) : caret;
+    }
+
+    // Where the whole document is the host, a selection of it takes what the body holds: the head and the body stay.
+    private void WithinBody(ref DomPoint a, ref DomPoint b)
+    {
+        if (!IsElement(Host) || Host.LocalName != "html")
+        {
+            return;
+        }
+
+        MutableNode body = Host.LastChild;
+        for (int guard = 0; !body.IsNull && !(IsElement(body) && body.LocalName == "body") && guard++ < MaxSteps;)
+        {
+            body = body.PreviousSibling;
+        }
+
+        if (body.IsNull)
+        {
+            return;
+        }
+
+        int at = IndexOf(body);
+        if (a.Node.Equals(Host) && a.Offset <= at && (!b.Node.Equals(Host) || b.Offset > at))
+        {
+            a = new DomPoint(body, 0);
+        }
+
+        if (b.Node.Equals(Host) && b.Offset > at && (IsInclusiveAncestor(body, a.Node)))
+        {
+            b = new DomPoint(body, ChildCount(body));
+        }
     }
 
     private static bool IsTablePart(MutableNode n) => IsElement(n) && n.LocalName is "td" or "th" or "caption" or "tr" or "tbody" or "thead" or "tfoot" or "table";
