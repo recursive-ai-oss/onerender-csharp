@@ -184,4 +184,34 @@ public class MaskingShapesTests
         Assert.True(IsRed(img, 20, 20));
         Assert.True(IsWhite(img, 50, 50));
     }
+
+    [Fact]
+    public void ACssTransformOnAClipPathElementScalesIt()
+    {
+        RgbaImage img = Render("<div style='width:40px;height:40px;background:red;clip-path:url(#c)'></div>"
+            + "<svg width='0' height='0'><clipPath id='c' style='transform:scale(30)'><rect width='1' height='1'/></clipPath></svg>");
+
+        Assert.True(IsRed(img, 25, 25));
+        Assert.True(IsWhite(img, 35, 35));
+    }
+
+    [Fact]
+    public void AnSvgWithoutAViewBoxZoomsItsShapes()
+    {
+        RgbaImage img = Render("<svg style='display:block;zoom:2'><rect width='20' height='20' fill='red'/></svg>");
+
+        Assert.True(IsRed(img, 35, 35));
+        Assert.True(IsWhite(img, 45, 45));
+    }
+
+    [Fact]
+    public void ABackdropFilterReadsThroughItsOwnMaskedClipPath()
+    {
+        // A clip path with a transformed shape is drawn as a mask, which must not hide the backdrop from the element it clips.
+        RgbaImage img = Render("<div style='position:absolute;width:40px;height:40px;background:#00ffff'></div>"
+            + "<div style='position:relative;width:40px;height:40px;clip-path:url(#c);backdrop-filter:invert(1)'></div>"
+            + "<svg width='0' height='0'><clipPath id='c'><rect width='40' height='40' transform='translate(0)'/></clipPath></svg>");
+
+        Assert.True(IsRed(img, 20, 20));
+    }
 }
