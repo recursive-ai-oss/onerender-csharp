@@ -562,10 +562,9 @@ internal sealed partial class InlineWorker
                 }
 
                 // A line too narrow for its first unbreakable piece moves down to where there is more room (§9.5).
-                // A line that cannot wrap and will be cut with an ellipsis stays beside the float and is cut at the line box's edge instead
-                // (text-overflow-006: "PASS FAIL" beside a float shows "PASS...").
-                bool cutBeside = cv.TextWrapMode == TextWrapModeKind.NoWrap && cv.TextOverflow != TextOverflowKind.Clip && cv.OverflowX != OverflowKind.Visible;
-                if (!cutBeside && _lineW > avail + Eps && avail < _availW - Eps && !double.IsPositiveInfinity(next))
+                // Where the container does not wrap, the line stays beside the float and overflows (or is cut with its ellipsis there), as the
+                // reference browser lays it out (docs/layout-conventions.md).
+                if (cv.TextWrapMode == TextWrapModeKind.Wrap && _lineW > avail + Eps && avail < _availW - Eps && !double.IsPositiveInfinity(next))
                 {
                     top = next - request.BfcTop;
                     continue;
@@ -991,7 +990,7 @@ internal sealed partial class InlineWorker
                     for (int i = a; i < b; i++)
                     {
                         int pos = el.Start + cls[rtl ? k - 1 - i : i].TextStart;
-                        if (ink && wrap && _opp[pos] != OppNone)
+                        if (ink && (wrap || _opp[pos] == OppAcross) && _opp[pos] != OppNone)
                         {
                             return true;
                         }

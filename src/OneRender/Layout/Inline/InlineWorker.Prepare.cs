@@ -12,6 +12,7 @@ internal sealed partial class InlineWorker
     private const byte OppNone = 0;
     private const byte OppAllowed = 1;
     private const byte OppMandatory = 2;
+    private const byte OppAcross = 3; // allowed although the text after the break does not wrap: the box around the boundary does
 
     // ------------------------------------------------------------------ opportunities
 
@@ -183,8 +184,40 @@ internal sealed partial class InlineWorker
                         }
                     }
 
+                    // Whether the boundary with the next text may be broken at, and whether that text wraps itself: where only one of the two
+                    // holds, the boundary is not this element's to decide.
+                    int next = end < n ? NextText(r) : -1;
+                    int across = next >= 0 && _raw[next].Box != e.Box && (_cf[end - 1] & (CfCollapsible | CfPreserved)) == 0 && _t[end - 1] != '\u200B'
+                        ? CommonBox(e.Box, _raw[next].Box)
+                        : -1;
+                    bool governs = across < 0 ? wrap : V(across).TextWrapMode == TextWrapModeKind.Wrap;
+                    bool nextWraps = next < 0 ? wrap : V(_raw[next].Box).TextWrapMode == TextWrapModeKind.Wrap;
+
                     for (int p = e.Start + 1; p <= end && p <= n; p++)
                     {
+                        if (p == end && (governs != wrap || governs && !nextWraps))
+                        {
+                            if (!governs && _opp[p] == OppAllowed && !IsWbrBreak(p))
+                            {
+                                _opp[p] = OppNone;
+                            }
+                            else if (governs)
+                            {
+                                if (_opp[p] == OppNone && across >= 0 && _gs[p] != 0 && V(across).WordBreak == WordBreakKind.BreakAll
+                                    && IsLetterOrNumber(_t[p - 1]) && IsLetterOrNumber(_t[p]))
+                                {
+                                    _opp[p] = OppAllowed;
+                                }
+
+                                if (_opp[p] == OppAllowed && !nextWraps)
+                                {
+                                    _opp[p] = OppAcross;
+                                }
+                            }
+
+                            continue;
+                        }
+
                         if (!wrap)
                         {
                             // A wbr element is a break opportunity whatever white-space says: the reference browser wraps at it under
@@ -383,6 +416,26 @@ internal sealed partial class InlineWorker
         // No break at the very start of the paragraph; the end is always a break.
         _opp[0] = OppNone;
         _opp[n] = OppMandatory;
+    }
+
+    // The text that follows the raw element on the same line, with nothing between that decides the break itself; -1 when there is none.
+    private int NextText(int r)
+    {
+        for (int q = r + 1; q < _rawN; q++)
+        {
+            EK kind = _raw[q].Kind;
+            if (kind == EK.Text)
+            {
+                return q;
+            }
+
+            if (kind is EK.Atomic or EK.Newline or EK.Tab)
+            {
+                break;
+            }
+        }
+
+        return -1;
     }
 
     // The nearest box that contains both boxes (the one whose white-space governs a boundary between their contents).
