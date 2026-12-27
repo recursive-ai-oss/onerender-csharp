@@ -8,6 +8,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 - Animations: `element.animate()` animates custom properties; many more properties interpolate and compose (add, accumulate), grid tracks change one by one, and interpolated paths keep their commands.
 - Animations: transitions and script keyframes take flow-relative names such as `padding-inline`, and an animated background list reads repeated to the number of images.
+- Animations: transform lists accumulate function by function, and lists that differ only after a common start interpolate that start function by function.
 - Computed values are written as browsers write them: basic shapes (`rect()` and `xywh()` as `inset()`, `path()` with absolute commands), gradient directions and positions, the `rotate` axis, `linear()` easing and fixed grid `repeat()`s; `will-change` lists and `calc()` in font feature and variation settings are no longer dropped.
 - In text shaped right to left, a letter that starts a line no longer keeps the kerning of its pair with the space the line broke at.
 - On pages, `break-inside: avoid` boxes too tall for a page no longer stop the content inside them from being kept whole or cut where the page ends (they still start a new page first), floats move to the next page, and an `overflow: hidden` box of automatic height breaks like any block.

@@ -179,6 +179,12 @@ internal static partial class PropertyAnimator
                     return;
                 }
 
+                if (op == AnimationComposite.Accumulate && AccumulateTransforms(a, b) is { } accumulated)
+                {
+                    SetTransform(ref result, id, accumulated);
+                    return;
+                }
+
                 if (a.Functions.Length + b.Functions.Length <= TransformSpec.MaxFunctions)
                 {
                     var all = new TransformFunction[a.Functions.Length + b.Functions.Length];
@@ -193,6 +199,66 @@ internal static partial class PropertyAnimator
         }
 
         table.CopyProperty(id, ref result, in effect);
+    }
+
+    // CSS Transforms 2 section 12: lists whose functions pair up accumulate function by function, the values of each pair added (scales
+    // about their identity 1). Lists that don't pair up are appended, as add does: matrix accumulation is not implemented.
+    private static TransformSpec? AccumulateTransforms(TransformSpec a, TransformSpec b)
+    {
+        int shorter = Math.Min(a.Functions.Length, b.Functions.Length);
+        for (int i = 0; i < shorter; i++)
+        {
+            if (!Compatible(a.Functions[i], b.Functions[i]) || a.Functions[i].Kind == TransformKind.Matrix)
+            {
+                return null;
+            }
+        }
+
+        var sum = new TransformFunction[Math.Max(a.Functions.Length, b.Functions.Length)];
+        for (int i = 0; i < sum.Length; i++)
+        {
+            if (i >= shorter)
+            {
+                sum[i] = i < a.Functions.Length ? a.Functions[i] : b.Functions[i];
+                continue;
+            }
+
+            TransformFunction x = a.Functions[i], y = b.Functions[i];
+            var f = new TransformFunction { Kind = x.Kind };
+            switch (x.Kind)
+            {
+                case TransformKind.Translate:
+                    f.X = AddLengths(x.X, y.X, false);
+                    f.Y = AddLengths(x.Y, y.Y, false);
+                    f.Z = x.Z + y.Z;
+                    break;
+                case TransformKind.Scale:
+                    f.A = x.A + y.A - 1;
+                    f.B = x.B + y.B - 1;
+                    f.C = x.C + y.C - 1;
+                    break;
+                case TransformKind.Skew:
+                    f.A = x.A + y.A;
+                    f.B = x.B + y.B;
+                    break;
+                case TransformKind.Rotate:
+                    TransformFunction axis = x.Angle != 0 ? x : y;
+                    f.A = axis.A;
+                    f.B = axis.B;
+                    f.C = axis.C;
+                    f.Angle = x.Angle + y.Angle;
+                    break;
+                default:
+                    // perspective(d) has -1/d in its matrix, so accumulating adds the inverses.
+                    double inverse = (x.Z > 0 ? 1 / x.Z : 0) + (y.Z > 0 ? 1 / y.Z : 0);
+                    f.Z = inverse > 0 ? 1 / inverse : 0;
+                    break;
+            }
+
+            sum[i] = f;
+        }
+
+        return new TransformSpec(sum, string.Empty);
     }
 
     private static Length AddLengths(Length a, Length b, bool nonNegative)

@@ -468,15 +468,18 @@ public static class ComputedStyleSerializer
         bool flat = m.M13 == 0 && m.M14 == 0 && m.M23 == 0 && m.M24 == 0 && m.M31 == 0 && m.M32 == 0 && m.M34 == 0 && m.M43 == 0 && m.M33 == 1 && m.M44 == 1;
         if (flat)
         {
-            return "matrix(" + string.Join(", ", Num(m.M11), Num(m.M12), Num(m.M21), Num(m.M22), Num(m.M41 / CssText.Unzoom), Num(m.M42 / CssText.Unzoom)) + ")";
+            return "matrix(" + string.Join(", ", Cell(m.M11), Cell(m.M12), Cell(m.M21), Cell(m.M22), Cell(m.M41 / CssText.Unzoom), Cell(m.M42 / CssText.Unzoom)) + ")";
         }
 
         return "matrix3d(" + string.Join(", ",
-            Num(m.M11), Num(m.M12), Num(m.M13), Num(m.M14),
-            Num(m.M21), Num(m.M22), Num(m.M23), Num(m.M24),
-            Num(m.M31), Num(m.M32), Num(m.M33), Num(m.M34),
-            Num(m.M41 / CssText.Unzoom), Num(m.M42 / CssText.Unzoom), Num(m.M43 / CssText.Unzoom), Num(m.M44)) + ")";
+            Cell(m.M11), Cell(m.M12), Cell(m.M13), Cell(m.M14),
+            Cell(m.M21), Cell(m.M22), Cell(m.M23), Cell(m.M24),
+            Cell(m.M31), Cell(m.M32), Cell(m.M33), Cell(m.M34),
+            Cell(m.M41 / CssText.Unzoom), Cell(m.M42 / CssText.Unzoom), Cell(m.M43 / CssText.Unzoom), Cell(m.M44)) + ")";
     }
+
+    // Rounding noise of a trigonometric function (sin 180 degrees) is not a value anyone wrote, and would read back as -0.
+    private static string Cell(double value) => Num(Math.Abs(value) < 1e-6 ? 0 : value);
 
     // CSS Transforms 1 §... resolved value of transform-origin and perspective-origin: the used offsets from the reference box's top left.
     private static string ResolvedOrigin(StyledNode node, Fragment f, bool perspective)

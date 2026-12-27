@@ -45,43 +45,57 @@ internal static partial class PropertyAnimator
 
         TransformFunction[] fa = a.Functions, fb = b.Functions;
         int n = Math.Max(fa.Length, fb.Length);
-        bool match = true;
-        for (int i = 0; i < n && match; i++)
+        // The functions that pair up from the start interpolate one by one (CSS Transforms 1 section 10); from the first pair that does not,
+        // what is left of each list becomes one matrix.
+        int paired = 0;
+        while (paired < n && (paired >= fa.Length || paired >= fb.Length || Compatible(fa[paired], fb[paired])))
         {
-            if (i < fa.Length && i < fb.Length)
-            {
-                match = Compatible(fa[i], fb[i]);
-            }
+            paired++;
         }
 
         int slot = SlotOf(id);
         TransformSpec? work = scratch?.Working[slot];
-        if (!match)
+        if (paired < n)
         {
-            TransformFunction? only = work is { Functions.Length: 1 } && work.Functions[0].Kind == TransformKind.Matrix ? work.Functions[0] : null;
             Span<double> ma = stackalloc double[16];
             Span<double> mb = stackalloc double[16];
             Span<double> mr = stackalloc double[16];
-            TransformMath.Load(a.ToMatrix(ctx.ReferenceWidth, ctx.ReferenceHeight), ma);
-            TransformMath.Load(b.ToMatrix(ctx.ReferenceWidth, ctx.ReferenceHeight), mb);
+            TransformMath.Load(Product(fa, paired, in ctx), ma);
+            TransformMath.Load(Product(fb, paired, in ctx), mb);
             if (!TransformMath.InterpolateMatrices(ma, mb, t, mr))
             {
                 return t < 0.5 ? a : b;
             }
 
-            if (only is null)
+            bool kept = work is not null && work.Functions.Length == paired + 1 && work.Functions[paired].Kind == TransformKind.Matrix;
+            for (int i = 0; i < paired && kept; i++)
             {
-                work = new TransformSpec([new TransformFunction { Kind = TransformKind.Matrix }], string.Empty);
+                kept = work!.Functions[i].Kind == fa[i].Kind;
+            }
+
+            if (!kept)
+            {
+                var fresh = new TransformFunction[paired + 1];
+                for (int i = 0; i < paired; i++)
+                {
+                    fresh[i] = new TransformFunction { Kind = fa[i].Kind };
+                }
+
+                fresh[paired] = new TransformFunction { Kind = TransformKind.Matrix };
+                work = new TransformSpec(fresh, string.Empty);
                 if (scratch is not null)
                 {
                     scratch.Working[slot] = work;
                 }
-
-                only = work.Functions[0];
             }
 
-            only.M = TransformMath.Store(mr);
-            work!.Touch();
+            for (int i = 0; i < paired; i++)
+            {
+                LerpFunction(work!.Functions[i], fa[i], fb[i], t, in ctx);
+            }
+
+            work!.Functions[paired].M = TransformMath.Store(mr);
+            work.Touch();
             return work;
         }
 
@@ -118,6 +132,18 @@ internal static partial class PropertyAnimator
 
         work!.Touch();
         return work;
+    }
+
+    // The matrix of the functions from index first on, in the order TransformSpec.ToMatrix multiplies them.
+    private static System.Numerics.Matrix4x4 Product(TransformFunction[] functions, int first, in InterpolationContext ctx)
+    {
+        System.Numerics.Matrix4x4 product = System.Numerics.Matrix4x4.Identity;
+        for (int i = first; i < functions.Length; i++)
+        {
+            product = functions[i].ToMatrix(ctx.ReferenceWidth, ctx.ReferenceHeight) * product;
+        }
+
+        return product;
     }
 
     private static TransformKind KindOfPair(TransformFunction? a, TransformFunction? b) => (a ?? b)!.Kind;

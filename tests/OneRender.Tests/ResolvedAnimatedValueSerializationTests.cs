@@ -152,4 +152,23 @@ public class ResolvedAnimatedValueSerializationTests
         Assert.Equal("15px", p.GetAnimatedValue(Ix.Id(p, "a"), moves));
         Assert.Null(p.GetAnimatedValue(Ix.Id(p, "a"), stays));
     }
+
+    [Theory]
+    [InlineData("skewX(30deg)", "skewX(70deg)", AnimationComposite.Accumulate, "matrix(1, 0, -11.4301, 1, 0, 0)")]
+    [InlineData("scale(2)", "scale(4)", AnimationComposite.Accumulate, "matrix(3, 0, 0, 3, 0, 0)")]
+    [InlineData("translateX(10px) rotate(0deg) scaleX(2)", "translateX(30px) scaleX(2)", AnimationComposite.Replace, "matrix(2, 0, 0, 1, 20, 0)")]
+    [InlineData("rotate(720deg) scaleX(2)", "rotate(0deg) translateX(0px)", AnimationComposite.Replace, "matrix(1.5, 0, 0, 1, 0, 0)")]
+    public void TransformListsAccumulatePairwiseAndKeepTheirPairedPrefix(string from, string to, AnimationComposite composite, string expected)
+    {
+        InteractivePage p = Page("#a{width:10px;height:10px;transform:" + (composite == AnimationComposite.Accumulate ? "skewX(45deg)" : "none") + "}");
+        if (from.StartsWith("scale", StringComparison.Ordinal))
+        {
+            p = Page("#a{width:10px;height:10px;transform:scale(1)}");
+        }
+
+        PageAnimation a = p.Animate(Ix.Id(p, "a"), [new AnimationKeyframe { Composite = composite }.Set("transform", from), new AnimationKeyframe { Composite = composite }.Set("transform", to)], new AnimationTiming { Duration = 1000 });
+        a.Pause();
+        a.CurrentTime = 500;
+        Assert.Equal(expected, Value(p, "transform"));
+    }
 }
