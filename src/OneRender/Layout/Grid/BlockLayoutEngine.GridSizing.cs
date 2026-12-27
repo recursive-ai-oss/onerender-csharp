@@ -431,6 +431,21 @@ public sealed partial class BlockLayoutEngine
     /// Box Alignment 3 §7.1: <c>align-content</c> of a block container that is a baseline value (1 first, 2 last), for the items that are
     /// ordinary block containers; replaced items, subgrids and boxes with their own tracks have no content to align that way.
     /// </summary>
+    private static bool SpansIntrinsicColumn(GridLevel L, in GItem it)
+    {
+        GridAxis ax = L.AxisOf(L.Ctx[it.Ctx].Owner0, 0);
+        int end = Math.Min(it.O0 + Math.Max(it.Span0, 1), ax.Count);
+        for (int t = Math.Max(it.O0, 0); t < end; t++)
+        {
+            if (ax.MaxKind[t] != TrackKind.Fixed)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private static bool SpansIntrinsicRow(GridLevel L, int k, in GItem it)
     {
         GridAxis ax = L.AxisOf(L.Ctx[k].Owner1, 1);
@@ -511,8 +526,11 @@ public sealed partial class BlockLayoutEngine
 
             Box ib = _boxes.Make(it.Box);
             AlignKind j = SelfAlignIn(L, it.Ctx, in ib.Values, true, out _);
-            it.JB = j == AlignKind.Baseline;
-            it.JL = j == AlignKind.LastBaseline;
+            // As in the row axis: a percentage width against an intrinsically sized column depends on the column, so the item takes
+            // its fallback alignment rather than feed the column through its baseline group (Box Alignment 3 §9.3).
+            bool cyclic = ib.Values.Width.IsPercentage && SpansIntrinsicColumn(L, it);
+            it.JB = j == AlignKind.Baseline && !cyclic;
+            it.JL = j == AlignKind.LastBaseline && !cyclic;
             it.CBX = ContentBaselineColumnOf(ib, in ib.Values, it.Replaced, L.Ctx[it.Ctx].LaneAxis);
             any |= it.JB | it.JL | (it.CBX != 0);
         }
@@ -752,7 +770,7 @@ public sealed partial class BlockLayoutEngine
                 int last = Math.Min(Math.Max(it.O0 + it.Span0, 1), ax.Count) - 1;
                 double areaEnd = ax.End[last];
                 double room = areaEnd - L.GroupBase[it.GKey];
-                if (room > 0 && !(it.JO == AlignOverflowKind.Safe && room < 0))
+                if (room != 0 && !(it.JO == AlignOverflowKind.Safe && room < 0))
                 {
                     it.X += room;
                 }
