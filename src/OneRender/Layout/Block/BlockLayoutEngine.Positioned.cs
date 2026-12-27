@@ -1643,7 +1643,7 @@ public sealed partial class BlockLayoutEngine
                 r = t.Right;
             }
 
-            if (abs && ((target == 0 && !_aloneRun) || scroller.Values.IsScrollContainer) && EntirelyUnreachable(scroller, target, new Rect(ov.X + dx, ov.Y + dy, ov.Width, ov.Height)))
+            if (abs && target != 0 && scroller.Values.IsScrollContainer && EntirelyUnreachable(scroller, target, new Rect(ov.X + dx, ov.Y + dy, ov.Width, ov.Height)))
             {
                 (l, tp, r, b) = (t.X, t.Y, t.Right, t.Bottom);
             }

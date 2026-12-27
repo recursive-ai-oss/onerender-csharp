@@ -113,4 +113,32 @@ public class VerticalViewportTests
         Assert.True(r.Height < 200, r.ToString());
         Assert.Equal(200, p.Layout.ClientWidth(ById(p, "s")));
     }
+
+    [Fact]
+    public void ScrollAnchoringHoldsALineOfVerticalText()
+    {
+        const string html = "<!DOCTYPE html><body style='margin:0'><div id=s style='writing-mode:vertical-rl;overflow:auto;width:300px;height:300px'>"
+            + "<div style='width:300px'></div><div style='width:400px;font-size:16px;line-height:25px'>"
+            + "<span id=more style='display:none'>a<br>b<br>c<br>d<br></span>line<br></div><div id=after style='display:none;width:300px'></div></div>";
+        MutableDocument document = MutableDocument.Parse(html);
+        InteractivePage p = InteractivePage.Create(document, Options());
+        p.ScrollTo(ById(p, "s"), new ScrollToOptions { Left = -300 });
+        p.SetAttribute(ById(p, "more"), "style", "display:inline");
+        p.SetAttribute(ById(p, "after"), "style", "width:300px");
+        p.Flush();
+        Assert.Equal(-400, p.Layout.ScrollLeft(ById(p, "s")), 1);
+    }
+
+    [Theory]
+    [InlineData("vertical-rl", -200, 200)]
+    [InlineData("sideways-lr", 200, -200)]
+    public void ScrollIntoViewAllowsForTheScrollbarsOfAVerticalScroller(string mode, double left, double top)
+    {
+        string html = "<!DOCTYPE html><div id=s style='writing-mode:" + mode + ";overflow:scroll;width:300px;height:300px'>"
+            + "<div style='width:600px;height:600px;position:relative'>"
+            + "<div id=t style='position:absolute;inset-block-start:200px;inset-inline-start:200px;width:200px;height:200px'></div></div></div>";
+        InteractivePage p = InteractivePage.Create(html, Options());
+        p.ScrollIntoView(ById(p, "t"), new ScrollIntoViewOptions { Block = ScrollLogicalPosition.Start, Inline = ScrollLogicalPosition.Start });
+        Assert.Equal((left, top), (p.Layout.ScrollLeft(ById(p, "s")), p.Layout.ScrollTop(ById(p, "s"))));
+    }
 }

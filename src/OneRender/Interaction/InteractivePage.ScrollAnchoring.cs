@@ -281,7 +281,9 @@ public sealed partial class InteractivePage
         Box ab = tree.Make(anchor).Box;
         StyledNode an = ab.Node;
         StyledNode root = viewport ? _page.Boxes.Root.Node : scrollerNode;
-        if (an.IsNull || an.SourceIndex < 0 || root.IsNull || root.SourceIndex < 0)
+        // A text node keeps its document node apart from the elements' one.
+        int source = an.IsNull ? -1 : an.Kind == StyledNodeKind.Text ? _page.Styled.TextSourceOf(an.Index) : an.SourceIndex;
+        if (source < 0 || root.IsNull || root.SourceIndex < 0)
         {
             return;
         }
@@ -295,7 +297,7 @@ public sealed partial class InteractivePage
         {
             Viewport = viewport,
             Scroller = _snap!.ToMutable(_page.Document.GetNode(root.SourceIndex)),
-            Anchor = _snap.ToMutable(_page.Document.GetNode(an.SourceIndex)),
+            Anchor = _snap.ToMutable(_page.Document.GetNode(source)),
             Start = AnchorStart(anchor, axis) - origin,
             OldX = ox,
             OldY = oy,
@@ -353,9 +355,22 @@ public sealed partial class InteractivePage
     private double AnchorStart(int fragment, BlockAxis axis)
     {
         FragmentTree tree = _page.Fragments;
-        Fragment first = tree.FragmentOf(tree.Make(fragment).Box);
+        Fragment first = AnchorFragment(tree.Make(fragment).Box);
         int f = first.IsNull ? fragment : first.Index;
         return AnchorBounds(f, axis).Y;
+    }
+
+    // The first fragment of an anchor node; text has its fragments in an index of their own.
+    private Fragment AnchorFragment(Box box)
+    {
+        FragmentTree tree = _page.Fragments;
+        if (box.Kind != BoxKind.Text)
+        {
+            return tree.FragmentOf(box);
+        }
+
+        int first = tree.FirstTextOf(box.Index);
+        return first < 0 ? default : tree.Make(first);
     }
 
     private Rect AnchorBounds(int fragment, BlockAxis axis)
@@ -549,7 +564,7 @@ public sealed partial class InteractivePage
                 continue;
             }
 
-            Fragment af = tree.FragmentOf(ab), sf = tree.FragmentOf(sb);
+            Fragment af = AnchorFragment(ab), sf = tree.FragmentOf(sb);
             if (af.IsNull || sf.IsNull)
             {
                 continue;
