@@ -119,7 +119,7 @@ public sealed partial class HtmlFrontEnd
         _spriteWaiters.Clear();
         _referenceFiles.Clear();
         _spriteChars = 0;
-        _tree.ReferencedSvg = ReferencedSvg;
+        _tree.ReferencedSvg = _referencedSvg ??= ReferencedSvg;
         _styles = styles;
         _gcConfigured = false;
         _listCounts.Clear();
