@@ -1014,8 +1014,27 @@ public sealed partial class BlockLayoutEngine
 
         int anchorFragment = AnchorScrollState is null ? -1 : _out.FirstFragmentOfBox(anchor);
 
+        // Only the boxes on the anchor's containing block chain clip it: an absolutely positioned box escapes the ones in between.
+        PositionKind held = _boxes.Make(anchor).Values.Position;
         for (int x = anchor; x >= 0; x = _boxes.ParentOf(x))
         {
+            bool clipper = false;
+            if (x != anchor)
+            {
+                ref readonly ComputedValues xv = ref _boxes.Make(x).Values;
+                bool holdsFixed = xv.CreatesTransformContext || xv.CreatesFilterContainingBlock;
+                clipper = held switch
+                {
+                    PositionKind.Fixed => holdsFixed,
+                    PositionKind.Absolute => holdsFixed || xv.Position != PositionKind.Static,
+                    _ => true,
+                };
+                if (clipper)
+                {
+                    held = xv.Position;
+                }
+            }
+
             if (x != anchor && x == query)
             {
                 break;
@@ -1028,7 +1047,7 @@ public sealed partial class BlockLayoutEngine
             }
 
             // What the viewport scrolls (the root, and the box whose overflow it took) clips nothing inside the document.
-            if (x != anchor && x != _vpSource && _boxes.ParentOf(x) >= 0 && ClipsOverflow(x) && !IsContainingBlockOf(x, query))
+            if (clipper && x != _vpSource && _boxes.ParentOf(x) >= 0 && ClipsOverflow(x) && !IsContainingBlockOf(x, query))
             {
                 int f = _out.FirstFragmentOfBox(x);
                 if (f >= 0)

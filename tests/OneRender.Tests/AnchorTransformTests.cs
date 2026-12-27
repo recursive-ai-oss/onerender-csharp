@@ -55,6 +55,15 @@ public class AnchorTransformTests
     }
 
     [Fact]
+    public void AClipThatAnAbsolutelyPositionedAnchorEscapesHidesNothing()
+    {
+        InteractivePage p = Page("#clip{overflow:hidden;height:4px}#c{position:absolute;top:50px;width:100px;height:100px}#a{anchor-name:--a;height:20px}" +
+            "#t{position:absolute;position-anchor:--a;left:anchor(left);top:anchor(bottom);width:50px;height:50px}",
+            "<div id=clip><div id=c><div id=a></div></div></div><div id=t></div>");
+        Assert.Equal(Ix.Id(p, "t"), p.ElementFromPoint(10, 90));
+    }
+
+    [Fact]
     public void FocusingInsideAFixedBoxScrollsTheViewportWhenItsAnchorScrollsWithThePage()
     {
         InteractivePage p = Page("#a{anchor-name:--a;position:absolute;top:100%;left:0;width:100px;height:100px}" +
