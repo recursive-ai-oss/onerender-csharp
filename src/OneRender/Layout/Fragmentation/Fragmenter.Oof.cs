@@ -51,6 +51,119 @@ internal sealed partial class Fragmenter
     {
         _ivUseN = 0;
         _ivSeenN = 0;
+        _chUse.Clear();
+        _chSeen.Clear();
+        _chWanted.Clear();
+        _nestedDidNotFit = false;
+        _uhUse.Clear();
+        _uhSeen.Clear();
+    }
+
+    // A balanced container picks its column height when it is planned, after the containers nested in it were cut into rows as tall as
+    // that height. The first layout pass leaves those uncut, a second cuts them into an even share of the content per column, and
+    // later ones into the height that balancing then found. Uncut is the height of the first pass, which is used again when content
+    // that cannot break does not fit the share.
+    private readonly record struct ColumnHint(int Box, double Height, double Uncut, bool GaveUp);
+
+    private readonly List<ColumnHint> _chUse = [];
+    private readonly List<ColumnHint> _chSeen = [];
+    private readonly List<int> _chWanted = [];
+    private bool _nestedDidNotFit;
+
+    // The column height the last pass found for a balanced container, or NaN; asking makes this pass report it.
+    internal double BalancedColumnHeight(int box)
+    {
+        if (!_chWanted.Contains(box) && _chWanted.Count < MaxIntervals)
+        {
+            _chWanted.Add(box);
+        }
+
+        foreach (ColumnHint hint in _chUse)
+        {
+            if (hint.Box == box)
+            {
+                return hint.Height;
+            }
+        }
+
+        return double.NaN;
+    }
+
+    internal void NoteColumnHeight(int box, double planned, double evenShare)
+    {
+        if (!_chWanted.Remove(box))
+        {
+            return;
+        }
+
+        bool didNotFit = _nestedDidNotFit;
+        _nestedDidNotFit = false;
+        var next = new ColumnHint(box, evenShare, planned, false);
+        foreach (ColumnHint last in _chUse)
+        {
+            if (last.Box == box)
+            {
+                next = didNotFit || last.GaveUp ? last with { Height = last.Uncut, GaveUp = true } : last with { Height = planned };
+            }
+        }
+
+        if (!(next.Height >= 1) || double.IsInfinity(next.Height))
+        {
+            return;
+        }
+
+        for (int i = 0; i < _chSeen.Count; i++)
+        {
+            if (_chSeen[i].Box == box)
+            {
+                _chSeen[i] = next;
+                return;
+            }
+        }
+
+        _chSeen.Add(next);
+    }
+
+    // A flex or grid container in balanced columns is unfolded for the column height of the plan before, which what the unfolding
+    // pushes down can make taller. A later layout pass then unfolds it for the height balancing ended with.
+    private readonly List<(int Box, double Height)> _uhUse = [];
+    private readonly List<(int Box, double Height)> _uhSeen = [];
+    private double _ufH;
+    private bool _ufTooTall;
+
+    private double UnfoldHeight(int box)
+    {
+        foreach ((int b, double h) in _uhUse)
+        {
+            if (b == box)
+            {
+                return h;
+            }
+        }
+
+        return double.NaN;
+    }
+
+    private void NoteUnfoldHeight(int box, double used, double final, bool overflows)
+    {
+        if (!(final >= 1) || double.IsInfinity(final) || ((!overflows || Math.Abs(final - used) <= Eps) && double.IsNaN(UnfoldHeight(box))))
+        {
+            return;
+        }
+
+        for (int i = 0; i < _uhSeen.Count; i++)
+        {
+            if (_uhSeen[i].Box == box)
+            {
+                _uhSeen[i] = (box, final);
+                return;
+            }
+        }
+
+        if (_uhSeen.Count < MaxIntervals)
+        {
+            _uhSeen.Add((box, final));
+        }
     }
 
     // Loads the positioned-box intervals of a box for balancing one row: all of them (from < 0), or the ones that start inside the strip range [from, to).
@@ -107,6 +220,25 @@ internal sealed partial class Fragmenter
         Array.Copy(_ivSeen, _ivUse, _ivSeenN);
         _ivUseN = _ivSeenN;
         _ivSeenN = 0;
+        changed |= _chSeen.Count != _chUse.Count;
+        for (int i = 0; !changed && i < _chSeen.Count; i++)
+        {
+            changed = _chSeen[i] != _chUse[i];
+        }
+
+        _chUse.Clear();
+        _chUse.AddRange(_chSeen);
+        _chSeen.Clear();
+        _chWanted.Clear();
+        changed |= _uhSeen.Count != _uhUse.Count;
+        for (int i = 0; !changed && i < _uhSeen.Count; i++)
+        {
+            changed = _uhSeen[i] != _uhUse[i];
+        }
+
+        _uhUse.Clear();
+        _uhUse.AddRange(_uhSeen);
+        _uhSeen.Clear();
         return changed;
     }
 

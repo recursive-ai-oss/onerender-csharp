@@ -129,6 +129,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - An SVG image is drawn sharp at the size it is shown at also when a host draws through its own `IImageResolver`, not only through `ImageStore`: it was drawn at its own size and then scaled as a bitmap.
 - `clip-path`: the `view-box` reference box of an SVG element with a `viewBox` starts at the origin, margin-box corners of a small radius are rounded as CSS Shapes defines, and an inline box over several lines is clipped by one path.
 - Multi-column layout: grid containers grow rows that a column break pushes content down in, and positioned content of nested columns continues in the outer columns.
+- Multi-column layout: columns nested inside balanced columns are cut into rows as tall as the balanced outer columns.
+- Multi-column layout: a grid or flex container broken across balanced columns is laid out for the height the columns end up with.
 - Layout faults against the CSS specifications: margins of a cleared box and of a box with a taller minimum height, tables and formatting contexts beside floats, floats with negative margin widths, absolute and empty collapsing tables, percentage-sized images after an ancestor gets a height, lines holding only box edges, collapsed spaces after text that cannot wrap, and flex lines that end at the container edge.
 - A flex container whose writing mode crosses its flex container's, sized from its content, is no longer left out of the page.
 - Flexbox: items in vertical writing modes, and items of a vertical flex container, align on their baselines also in columns and across opposite block directions, sharing a line by the side their baseline is on (CSS Box Alignment 3).

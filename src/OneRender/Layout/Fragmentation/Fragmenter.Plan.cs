@@ -155,6 +155,7 @@ internal sealed partial class Fragmenter
         _parallelDone = 0;
         _ufN = 0;
         _ufBN = 0;
+        double unfoldedAt = double.NaN;
         while (true)
         {
             _flexCollect = true;
@@ -172,7 +173,17 @@ internal sealed partial class Fragmenter
                     continue;
                 }
 
+                if (inp.Balance && !inp.Wrap && !inp.Nested && !double.IsNaN(unfoldedAt) && _plans[_planN - 1].RowCount == 1)
+                {
+                    NoteUnfoldHeight(inp.Box, unfoldedAt, _rows[rowMark].H, _rows[rowMark].FkCount > inp.Columns);
+                }
+
                 return outH;
+            }
+
+            if (double.IsNaN(unfoldedAt))
+            {
+                unfoldedAt = _ufH;
             }
 
             // A flex container the plan cuts through was unfolded, so the strip changed: plan it again.
@@ -386,6 +397,12 @@ internal sealed partial class Fragmenter
 
                             balancedLast = true;
                         }
+
+                        // Containers unfolded for a height keep it: with their pushes made, a lower balance would cut them elsewhere.
+                        if (spans == 0 && !inp.Nested && UnfoldHeight(inp.Box) is double kept && h < kept)
+                        {
+                            h = Math.Min(kept, avail);
+                        }
                     }
                     else
                     {
@@ -594,7 +611,8 @@ internal sealed partial class Fragmenter
         SliceResult res = Slice(0, CandidateCount, 0, ce, new ReadOnlySpan<double>(_nestSizes, 0, n), int.MaxValue, true);
         _emptyOk = false;
         balancedH = double.NaN;
-        if (balance && _fkN > 0)
+        // Content that overflows the rows of a definite height leaves nothing to balance: the columns keep the height of their row.
+        if (balance && _fkN > 0 && (!definite || _fkN <= rows * cols))
         {
             // Multicol 1 section 7: the columns of the row that ends the content are balanced, within the room the outer column leaves.
             int lastRow = (_fkN - 1) / cols;
@@ -613,6 +631,8 @@ internal sealed partial class Fragmenter
         _monoH = 0;
         _nestMode = false;
         cost = res.Overflow ? 3 : res.MaxLevel;
+        // Content that does not fit a whole outer column, cut or not.
+        _nestedDidNotFit |= res.Overflow || res.MaxExtent > rest + Eps;
     }
 
     internal bool IsNested(int frag) => frag < _nm.Length && _nm[frag] > 0;
