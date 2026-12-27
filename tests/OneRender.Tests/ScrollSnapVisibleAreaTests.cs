@@ -290,4 +290,15 @@ public class ScrollSnapVisibleAreaTests
         Assert.Equal(left, page.Layout.ScrollLeft(s));
         Assert.Equal(top, page.Layout.ScrollTop(s));
     }
+
+    [Fact]
+    public void ARelativeScrollPastTheLastAreaStaysOnIt()
+    {
+        MutableDocument doc = MutableDocument.Parse(Page("y"));
+        InteractivePage page = InteractivePage.Create(doc, new HtmlPageOptions(FontProviders.CreateDefault()) { ViewportWidth = 800, ViewportHeight = 800, Scrollbars = ScrollbarMode.Hidden });
+        MutableNode s = Find(doc.Root, "scroller");
+        page.ScrollTo(s, new ScrollToOptions { Top = 800 });
+        page.ScrollBy(s, new ScrollToOptions { Top = 10 });
+        Assert.Equal(800d, page.Layout.ScrollTop(s));
+    }
 }
