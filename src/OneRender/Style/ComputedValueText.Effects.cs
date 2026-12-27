@@ -44,7 +44,9 @@ internal static partial class ComputedValueText
             case PropertyId.MaskPosition:
                 {
                     var sb = new StringBuilder();
-                    for (int i = 0; i < v.Mask.Images.Length; i++)
+                    // The computed value keeps the whole list, however many layers there are (CSS Masking 1 §6.5).
+                    int entries = Math.Max(v.Mask.PositionsX.Length, v.Mask.PositionsY.Length);
+                    for (int i = 0; i < entries; i++)
                     {
                         sb.Append(i > 0 ? ", " : string.Empty).Append(AxisText(v.Mask.PositionsX[i % v.Mask.PositionsX.Length])).Append(' ').Append(AxisText(v.Mask.PositionsY[i % v.Mask.PositionsY.Length]));
                     }

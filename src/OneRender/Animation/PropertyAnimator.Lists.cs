@@ -1,4 +1,5 @@
 using OneRender.Style;
+using RecursiveAI.OneHtml.Css;
 
 namespace OneRender.Animation;
 
@@ -92,10 +93,31 @@ internal static partial class PropertyAnimator
         for (int i = 0; i < n; i++)
         {
             PositionAxis x = a[i % a.Length], y = b[i % b.Length];
-            r[i] = new PositionAxis(LerpLength(x.Offset, y.Offset, t, false), x.FromEnd);
+            r[i] = new PositionAxis(LerpOffset(x.Offset, y.Offset, t), x.FromEnd);
         }
 
         return r;
+    }
+
+    // A position keeps its percentage term when it is zero, calc(0% + 5px): the two refer to different boxes.
+    private static Length LerpOffset(Length a, Length b, double t)
+    {
+        bool mixed = (a.Kind == LengthKind.Percent && a.Value == 0 && b.Kind == LengthKind.Px)
+            || (b.Kind == LengthKind.Percent && b.Value == 0 && a.Kind == LengthKind.Px);
+        if (!mixed || t == 1)
+        {
+            return LerpLength(a, b, t, false);
+        }
+
+        if (t == 0)
+        {
+            return a;
+        }
+
+        string text = "calc(" + UnzoomedCss(a) + " * " + CssText.Number(1 - t) + " + " + UnzoomedCss(b) + " * " + CssText.Number(t) + ")";
+        return CssQuantity.TryParse(CssTree.ParseComponentValueList(text).Values, QuantityKinds.LengthPercentage, out CssQuantity q)
+            ? new Length(LengthKind.Calc, 0, new CalcValue(q, LengthContext.Default, AnimZoom))
+            : LerpLength(a, b, t, false);
     }
 
     private static BackgroundSizeSpec[] LerpSizes(BackgroundSizeSpec[] a, BackgroundSizeSpec[] b, double t)

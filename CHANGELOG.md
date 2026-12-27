@@ -6,6 +6,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- Interpolation: an `add` keyframe equal to the element's own value is added to it; mask positions keep their zero percentage and whole list; `clip-path` insets write a lone percentage as one.
 - A CSS `transform` on a `<clipPath>` element, `zoom` on an inline `svg` without a `viewBox`, and `backdrop-filter` under a `clip-path` drawn as a mask now paint as written.
 - Paged output: a safe printable inset is applied as at most a quarter of the sheet's shorter side, so a very large one no longer shrinks the page area to 1px.
 - The rendered legend of a multi-column fieldset stays in the border, above the columns.
