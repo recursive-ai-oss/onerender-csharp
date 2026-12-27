@@ -14,6 +14,7 @@ public sealed partial class HitTester : IBoxMatrixSource
     private int[] _planeDepth = new int[64];
     private bool _has3D;
     private PlaneOrder? _planeOrder;
+    private Comparison<int>? _comparePlanes;
 
     FragmentTree IBoxMatrixSource.Fragments => _tree;
 
@@ -162,7 +163,8 @@ public sealed partial class HitTester : IBoxMatrixSource
                 {
                     _planeOrder ??= new PlaneOrder();
                     _planeOrder.Depth = _planeDepth;
-                    Array.Sort(_sortFrags, start, end - start, _planeOrder);
+                    _comparePlanes ??= _planeOrder.Compare;
+                    _sortFrags.AsSpan(start, end - start).Sort(_comparePlanes);
                 }
 
                 start = end;

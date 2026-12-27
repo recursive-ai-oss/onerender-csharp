@@ -627,7 +627,7 @@ internal sealed partial class AnimationController
                 var declaration = new StyleDeclaration();
                 foreach (KeyValuePair<string, string> v in written)
                 {
-                    declaration.TrySetFor(v.Key, v.Value, e.Base.WritingMode, e.Base.Direction == DirectionKind.Rtl);
+                    declaration.TrySetFor(v.Key, ScriptEffects.Declared(v.Key, v.Value), e.Base.WritingMode, e.Base.Direction == DirectionKind.Rtl);
                 }
 
                 frames[b].Declaration = declaration;

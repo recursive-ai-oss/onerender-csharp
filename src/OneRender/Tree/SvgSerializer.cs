@@ -154,6 +154,13 @@ internal static class SvgSerializer
                     && NeedsOwnTransform(n, cascaded, cssTransformDeclared, cssTransform))
                 {
                     marker = string.Create(CultureInfo.InvariantCulture, $"{styleOf(n, cascaded)}|{(cssTransformDeclared ? "c" : "")}{(cascaded.IsDeclared("transform-origin") ? "o" : "")}|{(cssTransformDeclared ? null : n.GetAttribute("transform"))?.Replace('|', ' ')}|{n.GetAttribute("transform-origin")?.Replace('|', ' ')}");
+                    // Transforms 2 §7: the perspective of the outermost svg reaches its child elements. Without a view box its lengths
+                    // are user units, which is the only case handled.
+                    if (n.Parent.Index == rootIndex && styles.GetStyle(n.Parent) is { } outer && outer.IsDeclared("perspective") && n.Parent.GetAttribute("viewBox") is null)
+                    {
+                        marker = string.Create(CultureInfo.InvariantCulture, $"{marker}|{styleOf(n.Parent, outer)}");
+                    }
+
                     cssTransformDeclared = true;
                     cssTransform = null;
                     originApplied = true;
@@ -622,7 +629,9 @@ internal static class SvgSerializer
             return true;
         }
 
-        if (cssDeclared && style.GetValue("transform") is { } t && (t.Text.Contains('%', StringComparison.Ordinal) || t.Text.Contains('(', StringComparison.Ordinal) && t.Text.Contains("calc", StringComparison.OrdinalIgnoreCase)))
+        // A three-dimensional function needs the full matrix before it is flattened.
+        if (cssDeclared && style.GetValue("transform") is { } t && (t.Text.Contains('%', StringComparison.Ordinal) || t.Text.Contains('(', StringComparison.Ordinal) && t.Text.Contains("calc", StringComparison.OrdinalIgnoreCase)
+            || t.Text.Contains("3d(", StringComparison.OrdinalIgnoreCase) || t.Text.Contains("perspective(", StringComparison.OrdinalIgnoreCase) || t.Text.Contains("translateZ(", StringComparison.OrdinalIgnoreCase)))
         {
             return true;
         }

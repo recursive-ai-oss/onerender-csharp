@@ -283,6 +283,12 @@ public sealed partial class Painter
     internal bool TryPatch(FragmentTree fragments, RetainedDisplayList retained, in PaintOptions options, LayoutDelta? delta, bool layoutRan)
     {
         LastPatchDecline = 0;
+        if (_scrollingPerspective)
+        {
+            // A scroll moves matrices under such a scroller, which no option or layout shows.
+            return false;
+        }
+
         if (_has3D)
         {
             // Planes of a 3D rendering context depend on all their ancestors and on each other's depth.
