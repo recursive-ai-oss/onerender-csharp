@@ -1121,11 +1121,14 @@ public sealed partial class BlockLayoutEngine
     private static double PlainPaddingH(in ComputedValues v) =>
         (v.PaddingLeft.IsPx ? Math.Max(0, v.PaddingLeft.Value) : 0) + (v.PaddingRight.IsPx ? Math.Max(0, v.PaddingRight.Value) : 0);
 
-    private static double PlainPaddingV(in ComputedValues v) =>
+    private static double PlainPaddingV(in ComputedValues v) => IgnoresPadding(in v) ? v.BorderTopWidth + v.BorderBottomWidth :
         (v.PaddingTop.IsPx ? Math.Max(0, v.PaddingTop.Value) : 0) + (v.PaddingBottom.IsPx ? Math.Max(0, v.PaddingBottom.Value) : 0)
         + v.BorderTopWidth + v.BorderBottomWidth;
 
-    private static double PlainPadding(in ComputedValues v) =>
+    // CSS2 section 17.6.2: a collapsing table has no padding.
+    private static bool IgnoresPadding(in ComputedValues v) => v.BorderCollapse == BorderCollapseKind.Collapse && v.Display.Inside == InnerDisplay.Table;
+
+    private static double PlainPadding(in ComputedValues v) => IgnoresPadding(in v) ? v.BorderLeftWidth + v.BorderRightWidth :
         (v.PaddingLeft.IsPx ? Math.Max(0, v.PaddingLeft.Value) : 0)
         + (v.PaddingRight.IsPx ? Math.Max(0, v.PaddingRight.Value) : 0)
         + v.BorderLeftWidth + v.BorderRightWidth;

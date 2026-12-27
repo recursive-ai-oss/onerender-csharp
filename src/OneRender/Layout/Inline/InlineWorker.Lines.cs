@@ -225,7 +225,8 @@ internal sealed partial class InlineWorker
         {
             _measureWhich = pass;
             _measureMin = pass == 1;
-            double avail = pass == 1 ? 0 : double.PositiveInfinity;
+            // The min-content width takes every break there is, also where a negative indent leaves room before the line is full.
+            double avail = pass != 1 ? double.PositiveInfinity : indentBase < 0 ? -1e9 : 0;
             double widest = 0;
             int e = 0, c = 0;
             bool first = true;
