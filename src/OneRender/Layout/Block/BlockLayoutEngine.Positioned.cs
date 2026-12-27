@@ -719,6 +719,11 @@ public sealed partial class BlockLayoutEngine
         double cb0x = gridPb ? gridPbX : cbx, cb0y = gridPb ? gridPbY : cby, cb0w = gridPb ? gridPbW : cbw, cb0h = gridPb ? gridPbH : cbh;
         // Anchored boxes work in the frame their containing block's content is laid out in; a box turned into page axes (above) is not.
         bool anchored = an is not null && cbFrame == v.Frame;
+        if (!anchored && AnchorScrollState is { AutoIsZero.Count: > 0 } kept)
+        {
+            kept.AutoIsZero.Remove(_boxes.NodeIndexOf(a.Box));
+        }
+
         if (anchored)
         {
             _anCbFrag = a.Cb;

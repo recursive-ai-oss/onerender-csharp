@@ -808,7 +808,7 @@ public sealed partial class LayoutQueries
         if (_hits.IsScrollContainer(f.Index))
         {
             ScrollRange.Origin(in f.Box.Values, f.Box.Context == FormattingContext.Flex, out bool startsRight, out _);
-            if (startsRight && f.Box.Values.WritingMode == WritingModeKind.HorizontalTb)
+            if (startsRight)
             {
                 // CSSOM View §6: the scroll origin is the right edge, so what lies past it cannot be reached and only the overflow toward the
                 // left makes the area wider (CSS Overflow 3 §2.2).

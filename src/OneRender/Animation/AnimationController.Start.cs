@@ -486,7 +486,7 @@ internal sealed partial class AnimationController
             return;
         }
 
-        if (!_onlyDisplay)
+        if (!_onlyDisplay && !_onlySlots)
         {
             UpdateCustomTransitions(tree, e, node, beforeCustom, in after, now);
         }
@@ -545,6 +545,11 @@ internal sealed partial class AnimationController
 
             var id = (PropertyId)p;
             if ((_onlyDisplay && id != PropertyId.Display) || (onlyRunning && !IsTransitioning(e, id)))
+            {
+                continue;
+            }
+
+            if ((_skipSlots || _onlySlots) && AnchorStyle.SlotOf(id) is null == _onlySlots)
             {
                 continue;
             }

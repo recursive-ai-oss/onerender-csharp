@@ -838,7 +838,9 @@ internal sealed partial class AnimationController : IStyleHolder
         // A page built again may have new rules, which nothing on the element shows.
         bool keyframesMayDiffer = KeyframesMayHaveChanged || previous is not null || (hasBefore && (before.FontSize != baseValues.FontSize || before.Zoom != baseValues.Zoom || !ReferenceEquals(beforeCustom, tree.CustomOf(i))));
         UpdateAnimations(tree, e, i, in baseValues, now, keyframesMayDiffer);
+        _skipSlots = KeepForLayout(tree, i, in before, hasBefore, in baseValues, wantsTransitions);
         UpdateTransitions(tree, e, i, beforeCustom, in before, hasBefore, in baseValues, wantsTransitions, now);
+        _skipSlots = false;
         FinishRecalc(tree, e, i, hadRow, now);
     }
 

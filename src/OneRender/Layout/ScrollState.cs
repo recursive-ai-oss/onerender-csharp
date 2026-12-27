@@ -206,6 +206,12 @@ public sealed class ScrollState
     // And the sizes boxes had, for contain-intrinsic-size: auto.
     internal RememberedSizes Remembered { get; } = new();
 
+    internal AnchoredValues Anchored { get; } = new();
+
+    // By node, the axes (1 horizontal, 2 vertical) in which a position area or anchor-center with an anchor is in effect: there auto insets
+    // and auto margins are 0 (CSS Anchor Positioning 1 sections 3.1 and 4).
+    internal Dictionary<int, int> AutoIsZero { get; } = new();
+
     /// <summary>Whether an element was ever given a position.</summary>
     internal bool Used { get; private set; }
 

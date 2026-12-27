@@ -863,6 +863,7 @@ public sealed partial class HtmlPage : Animation.IReferenceBoxes
         if (motion is not null)
         {
             motion.ReferenceBoxes = page;
+            motion.Anchored = scroll.Anchored;
         }
         page.ReadPseudoRules(new StyleSource(styles));
         if (reusing is not null)
