@@ -230,7 +230,8 @@ internal static class AnchorScroll
             Origin(tree, s, out double ax, out double ay);
             Rect sb = tree.BorderBoxOf(s);
             Insets si = tree.BorderOf(s), sp = tree.PaddingOf(s);
-            port = new Rect(ax + si.Left + sp.Left, ay + si.Top + sp.Top, Math.Max(0, sb.Width - si.Horizontal - sp.Horizontal), Math.Max(0, sb.Height - si.Vertical - sp.Vertical));
+            ScrollbarBits.PhysicalGuttersOf(boxes, tree.BoxOf(s), in boxes.Make(tree.BoxOf(s)).Values, out double gl, out double gr, out double gb);
+            port = new Rect(ax + si.Left + gl + sp.Left, ay + si.Top + sp.Top, Math.Max(0, sb.Width - si.Horizontal - gl - gr - sp.Horizontal), Math.Max(0, sb.Height - si.Vertical - gb - sp.Vertical));
             Offsets(tree, scroll, s, out sx, out sy);
         }
 
