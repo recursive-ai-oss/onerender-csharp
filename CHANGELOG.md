@@ -6,6 +6,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- The end margin of an in-flow child that reaches past a scroll container can be scrolled to, with the end padding after it.
 - The CSS `scroll-initial-target` property: a scroll container starts scrolled to its first `nearest` target and follows it until something else scrolls it.
 - An inline-block takes the baseline of a flex or grid container inside it that scrolls, held within that container's border box.
 - Container queries and container units no longer lose the room of a scrollbar that `overflow: auto` adds to the query container; `overflow: scroll` bars and stable gutters still count.
