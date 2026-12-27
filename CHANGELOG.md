@@ -6,6 +6,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- An inline-block takes the baseline of a flex or grid container inside it that scrolls, held within that container's border box.
 - Container queries and container units no longer lose the room of a scrollbar that `overflow: auto` adds to the query container; `overflow: scroll` bars and stable gutters still count.
 - `position: sticky` works on inline-block and other boxes on a line, and on table cells and rows, which stick through their table.
 - The resolution of an `image-set()` candidate divides the natural size of images in `content` and of list-marker images.
