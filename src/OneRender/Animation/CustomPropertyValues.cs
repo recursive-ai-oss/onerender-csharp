@@ -886,6 +886,110 @@ internal static class CustomPropertyValues
             or CustomKind.Angle or CustomKind.Time or CustomKind.Resolution or CustomKind.TransformFunction or CustomKind.TransformList;
     }
 
+    /// <summary>
+    /// <paramref name="b"/> added to, or accumulated on, <paramref name="a"/> (CSS Values 4 section "Combining values"): numbers and colour
+    /// channels sum; transform lists are appended, and accumulate argument by argument when they name the same functions. Null when the
+    /// values do not combine, and then <paramref name="b"/> replaces.
+    /// </summary>
+    public static string? Add(CustomValue? a, CustomValue? b, bool accumulate)
+    {
+        if (a is null || b is null || !CanInterpolate(a, b))
+        {
+            return null;
+        }
+
+        if (a.Kind is CustomKind.TransformFunction or CustomKind.TransformList)
+        {
+            var text = new StringBuilder();
+            for (int i = 0; i < a.Count; i++)
+            {
+                if (i > 0)
+                {
+                    text.Append(a.List == CustomListKind.Comma ? ", " : " ");
+                }
+
+                // A <transform-function> holds one function, so adding it cannot append and accumulates instead.
+                AddTransforms(text, a.Transforms![i], b.Transforms![i], accumulate || a.Kind == CustomKind.TransformFunction);
+            }
+
+            return text.Length > MaxTextLength ? null : text.ToString();
+        }
+
+        var sum = new double[a.Numbers.Length];
+        for (int o = 0; o < sum.Length; o += 4)
+        {
+            if (a.Kind == CustomKind.Color)
+            {
+                double a0 = a.Numbers[o + 3], a1 = b.Numbers[o + 3];
+                double alpha = Math.Clamp(a0 + a1, 0, 1);
+                for (int k = 0; k < 3; k++)
+                {
+                    sum[o + k] = alpha > 0 ? Math.Clamp(((a.Numbers[o + k] * a0) + (b.Numbers[o + k] * a1)) / alpha, 0, 255) : 0;
+                }
+
+                sum[o + 3] = alpha;
+            }
+            else
+            {
+                for (int k = 0; k < 4; k++)
+                {
+                    sum[o + k] = a.Numbers[o + k] + b.Numbers[o + k];
+                }
+            }
+        }
+
+        var result = new CustomValue { Component = a.Component, Kind = a.Kind, List = a.List, Count = a.Count, Numbers = sum };
+        return Interpolate(result, result, 0);
+    }
+
+    private static void AddTransforms(StringBuilder sb, CustomTransformFunction[] a, CustomTransformFunction[] b, bool accumulate)
+    {
+        bool merge = accumulate && a.Length == b.Length;
+        for (int i = 0; i < a.Length && merge; i++)
+        {
+            merge = string.Equals(a[i].Name, b[i].Name, StringComparison.Ordinal) && a[i].Px.Length == b[i].Px.Length
+                && a[i].Name is not ("matrix" or "matrix3d" or "perspective" or "rotate3d");
+        }
+
+        if (!merge)
+        {
+            for (int i = 0; i < a.Length + b.Length; i++)
+            {
+                if (i > 0)
+                {
+                    sb.Append(' ');
+                }
+
+                AppendFunction(sb, i < a.Length ? a[i] : b[i - a.Length]);
+            }
+
+            return;
+        }
+
+        for (int i = 0; i < a.Length; i++)
+        {
+            if (i > 0)
+            {
+                sb.Append(' ');
+            }
+
+            // A scale accumulates around its identity, 1; every other argument around 0.
+            bool scale = a[i].Name.StartsWith("scale", StringComparison.Ordinal);
+            var f = new CustomTransformFunction { Name = a[i].Name, Written = a[i].Written, Px = new double[a[i].Px.Length], Pct = new double[a[i].Pct.Length] };
+            for (int k = 0; k < f.Px.Length; k++)
+            {
+                f.Px[k] = a[i].Px[k] + b[i].Px[k] - (scale ? 1 : 0);
+            }
+
+            for (int k = 0; k < f.Pct.Length; k++)
+            {
+                f.Pct[k] = a[i].Pct[k] + b[i].Pct[k];
+            }
+
+            AppendFunction(sb, f);
+        }
+    }
+
     /// <summary>The interpolated value as text. Both values must satisfy <see cref="CanInterpolate"/>.</summary>
     public static string Interpolate(CustomValue a, CustomValue b, double t)
     {
@@ -1210,7 +1314,22 @@ internal static class CustomPropertyValues
 
     private static void AppendFunction(StringBuilder sb, CustomTransformFunction f)
     {
-        sb.Append(f.Written).Append('(');
+        // Function names as CSSOM spells them; a computed value may hand them over in lower case.
+        sb.Append(f.Written switch
+        {
+            "translatex" => "translateX",
+            "translatey" => "translateY",
+            "translatez" => "translateZ",
+            "scalex" => "scaleX",
+            "scaley" => "scaleY",
+            "scalez" => "scaleZ",
+            "rotatex" => "rotateX",
+            "rotatey" => "rotateY",
+            "rotatez" => "rotateZ",
+            "skewx" => "skewX",
+            "skewy" => "skewY",
+            var written => written,
+        }).Append('(');
         for (int i = 0; i < f.Px.Length; i++)
         {
             if (i > 0)

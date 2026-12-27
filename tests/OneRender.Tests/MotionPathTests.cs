@@ -313,7 +313,7 @@ public class MotionPathTests
         string[] values =
         [
             "path('" + new string('M', 100000) + "')",
-            "ray(" + huge + "deg closest-side)",
+            "ray(" + huge + "deg)",
             "polygon(" + string.Join(",", Enumerable.Repeat("0 0", 20000)) + ")",
             "path('M 0 0 L 1e308 1e308')",
             "circle(1e308px at 1e308px 0)",

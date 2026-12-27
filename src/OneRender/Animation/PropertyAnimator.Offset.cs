@@ -70,7 +70,9 @@ internal static partial class PropertyAnimator
             case OffsetPathKind.Polygon:
                 return a.Clip is not null && b.Clip is not null && (a.At is null) == (b.At is null) && ClipPathsInterpolable(a.Clip, b.Clip);
             case OffsetPathKind.Path:
-                return SameStructure(a.PathGeometry, b.PathGeometry);
+                return a.Clip?.PathData is { } pathA && b.Clip?.PathData is { } pathB
+                    ? PathsHaveSameStructure(pathA, pathB)
+                    : SameStructure(a.PathGeometry, b.PathGeometry);
             case OffsetPathKind.Rect:
             case OffsetPathKind.Xywh:
                 return a.Radii.Length == b.Radii.Length && AllLengthsNoAuto(a.Lengths) && AllLengthsNoAuto(b.Lengths) && AllLengths(a.Radii) && AllLengths(b.Radii);
@@ -189,13 +191,13 @@ internal static partial class PropertyAnimator
                 {
                     double deg = Lerp(a.RayDegrees, b.RayDegrees, t);
                     PositionSpec? at = a.At is { } pa ? LerpPosition(pa, b.At!.Value, t) : null;
-                    var sb = new StringBuilder("ray(").Append(CssText.Number(deg)).Append("deg ").Append(a.RaySize switch
+                    var sb = new StringBuilder("ray(").Append(CssText.Number(deg)).Append("deg").Append(a.RaySize switch
                     {
-                        RaySizeKind.ClosestSide => "closest-side",
-                        RaySizeKind.ClosestCorner => "closest-corner",
-                        RaySizeKind.FarthestSide => "farthest-side",
-                        RaySizeKind.FarthestCorner => "farthest-corner",
-                        _ => "sides",
+                        RaySizeKind.ClosestSide => string.Empty, // the default size is left out
+                        RaySizeKind.ClosestCorner => " closest-corner",
+                        RaySizeKind.FarthestSide => " farthest-side",
+                        RaySizeKind.FarthestCorner => " farthest-corner",
+                        _ => " sides",
                     });
                     if (a.RayContain)
                     {
@@ -223,12 +225,20 @@ internal static partial class PropertyAnimator
 
             case OffsetPathKind.Path:
                 {
-                    PathBuffer pa = a.PathGeometry!, pb = b.PathGeometry!;
                     var geometry = new PathBuffer();
-                    var data = new StringBuilder();
-                    MixPaths(pa, pb, t, geometry, data);
+                    string d;
+                    if (a.Clip?.PathData is { } from && b.Clip?.PathData is { } to)
+                    {
+                        d = PathInterpolation.Mix(from, to, t);
+                        PathDataParser.Parse(d, geometry, 0, 0, out _);
+                    }
+                    else
+                    {
+                        var data = new StringBuilder();
+                        MixPaths(a.PathGeometry!, b.PathGeometry!, t, geometry, data);
+                        d = data.ToString();
+                    }
 
-                    string d = data.ToString();
                     var clip = new ClipPathSpec(ClipPathKind.Shape, "path(\"" + d + "\")") { Shape = ShapeKind.Path, PathData = d };
                     return new OffsetPathSpec(OffsetPathKind.Path, "path(\"" + d + "\")" + boxText) { Box = a.Box, Clip = clip, Geometry = geometry };
                 }
