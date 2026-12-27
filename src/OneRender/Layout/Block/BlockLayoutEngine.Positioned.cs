@@ -774,7 +774,8 @@ public sealed partial class BlockLayoutEngine
                 MeasureFlowRoot(c, new Fragment(_out, a.Frag), in v, cbw, islandBasis, ph, pv, availContent, double.NaN, out sizeW, out replacedH);
                 // CSS Position 3 §5.3: an auto size with both insets given fills what they leave, whichever way the content flows, unless a
                 // self-alignment other than normal or stretch keeps it at its content size so there is room to align it in.
-                bool fillW = v.Width.Kind == LengthKind.Auto && !double.IsNaN(left) && !double.IsNaN(right) && !AlignsAwayFromStretch(v.JustifySelf);
+                bool fillW = v.Width.Kind == LengthKind.Auto && !double.IsNaN(left) && !double.IsNaN(right)
+                    && (!AlignsAwayFromStretch(v.JustifySelf) || v.JustifySelf is AlignKind.Baseline or AlignKind.LastBaseline);
                 bool fillH = v.Height.Kind == LengthKind.Auto && !double.IsNaN(top) && !double.IsNaN(bottom) && !AlignsAwayFromStretch(v.AlignSelf);
                 if (fillW)
                 {

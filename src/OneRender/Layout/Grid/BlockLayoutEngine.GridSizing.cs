@@ -2133,7 +2133,7 @@ public sealed partial class BlockLayoutEngine
         ref readonly ComputedValues v = ref b.Values;
         ref GCtx cx = ref L.Ctx[it.Ctx];
         // Grid 2 §6: percentages of an item's margins and padding are of its grid area's inline size, once the columns are sized.
-        double areaW = it.HasAreaWidth ? it.AreaWidth : cx.CW;
+        double areaW = it.HasAreaWidth && cx.LaneAxis < 0 ? it.AreaWidth : cx.CW;
         double basisW = double.IsNaN(areaW) ? 0 : areaW;
         double mt = BlockMargin(v.MarginTop, basisW), mb = BlockMargin(v.MarginBottom, basisW);
         it.MT = mt;
