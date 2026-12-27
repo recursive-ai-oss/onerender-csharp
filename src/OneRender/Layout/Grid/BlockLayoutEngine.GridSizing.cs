@@ -692,22 +692,6 @@ public sealed partial class BlockLayoutEngine
         return it.JL && flowsRl == rtl ? mEnd + borderW - fromStart : mStart + fromStart;
     }
 
-    /// <summary>
-    /// Whether the start-to-end direction of the box's own writing mode along the grid's inline axis is the grid's (Box Alignment 3 §6.1,
-    /// <c>self-start</c> and <c>self-end</c>). A box whose block axis runs along that axis, in an orthogonal flow, has its block direction
-    /// there, not its inline one.
-    /// </summary>
-    private static bool SelfFlowsWithGrid(in ComputedValues v, bool gridRtl)
-    {
-        if (!v.IsFlowRoot || (v.Frame == FlowFrame.HorizontalTb) == (v.OwnFrame == FlowFrame.HorizontalTb))
-        {
-            return (v.Direction == DirectionKind.Rtl) == gridRtl;
-        }
-
-        bool flowsRl = v.OwnFrame == FlowFrame.HorizontalTb ? gridRtl != (v.Frame == FlowFrame.SidewaysLr) : v.OwnFrame != FlowFrame.VerticalLr;
-        return flowsRl == gridRtl;
-    }
-
     private static bool RtlOf(GridLevel L, ref GItem it)
     {
         ref GCtx cx = ref L.Ctx[it.Ctx];
@@ -2065,10 +2049,10 @@ public sealed partial class BlockLayoutEngine
                     shift = free;
                     break;
                 case AlignKind.SelfEnd:
-                    shift = SelfFlowsWithGrid(in v, rtl) ? free : 0;
-                    break;
                 case AlignKind.SelfStart:
-                    shift = SelfFlowsWithGrid(in v, rtl) ? 0 : free;
+                    // The fraction is from the line-left side; the shift runs from the grid's inline start.
+                    double fraction = SelfFraction(eff, in v, rtl, inlineAxis: true);
+                    shift = free * (rtl ? 1 - fraction : fraction);
                     break;
                 case AlignKind.Left:
                     shift = rtl ? free : 0;

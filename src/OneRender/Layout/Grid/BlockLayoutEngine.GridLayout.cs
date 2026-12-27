@@ -240,10 +240,10 @@ public sealed partial class BlockLayoutEngine
             a = a switch { AlignKind.FlexStart => AlignKind.End, AlignKind.FlexEnd => AlignKind.Start, _ => a };
         }
 
-        if (a is AlignKind.SelfStart or AlignKind.SelfEnd && OppositeBlockFlow(v.Frame, v.OwnFrame))
+        if (a is AlignKind.SelfStart or AlignKind.SelfEnd)
         {
-            // Box Alignment 3 §6.1: self-start is the start of the box's own writing mode, and a box whose blocks stack against the grid's has it at the grid's end.
-            a = a == AlignKind.SelfStart ? AlignKind.SelfEnd : AlignKind.SelfStart;
+            // Box Alignment 3 §6.1: self-start is the side where the box's own writing mode starts on this axis.
+            a = SelfFraction(a, in v, false, inlineAxis: false) == 0 ? AlignKind.Start : AlignKind.End;
         }
 
         it.A = a;
@@ -740,8 +740,8 @@ public sealed partial class BlockLayoutEngine
                 s.AreaY = cx.PadT;
                 s.AreaW = double.IsNaN(cx.CW) ? 0 : cx.CW;
                 s.AreaH = double.IsNaN(cx.CH) ? 0 : cx.CH;
-                s.FracX = AbsFraction(in av, in cv, !cx.Swap, cx.Rtl);
-                s.FracY = AbsFraction(in av, in cv, cx.Swap, false);
+                s.FracX = SelfFraction(SelfAlign(in av, in cv, !cx.Swap, out _), in av, cx.Rtl, !cx.Swap);
+                s.FracY = SelfFraction(SelfAlign(in av, in cv, cx.Swap, out _), in av, false, cx.Swap);
                 AbsSafety(ref s, in cx, in av, in cv);
                 LanesReverseStatic(ref s, in cx, in av, in cv);
                 continue;
@@ -766,8 +766,8 @@ public sealed partial class BlockLayoutEngine
                 e.AreaY = cx.PadT;
                 e.AreaW = w;
                 e.AreaH = double.IsNaN(cx.CH) ? 0 : cx.CH;
-                e.FracX = AbsFraction(in av, in gcv, !cx.Swap, cx.Rtl);
-                e.FracY = AbsFraction(in av, in gcv, cx.Swap, false);
+                e.FracX = SelfFraction(SelfAlign(in av, in gcv, !cx.Swap, out _), in av, cx.Rtl, !cx.Swap);
+                e.FracY = SelfFraction(SelfAlign(in av, in gcv, cx.Swap, out _), in av, false, cx.Swap);
                 AbsSafety(ref e, in cx, in av, in gcv);
                 LanesReverseStatic(ref e, in cx, in av, in gcv);
                 continue;
@@ -775,8 +775,8 @@ public sealed partial class BlockLayoutEngine
 
             e.HasGridArea = true;
             e.StaticInArea = av.Position != PositionKind.Fixed && true;
-            e.FracX = AbsFraction(in av, in gcv, !cx.Swap, cx.Rtl);
-            e.FracY = AbsFraction(in av, in gcv, cx.Swap, false);
+            e.FracX = SelfFraction(SelfAlign(in av, in gcv, !cx.Swap, out _), in av, cx.Rtl, !cx.Swap);
+            e.FracY = SelfFraction(SelfAlign(in av, in gcv, cx.Swap, out _), in av, false, cx.Swap);
             AbsSafety(ref e, in cx, in av, in gcv);
             LanesReverseStatic(ref e, in cx, in av, in gcv);
             double padL = cx.PadL - border.Left, padT = cx.PadT - border.Top;
@@ -844,58 +844,6 @@ public sealed partial class BlockLayoutEngine
             tz = double.IsNaN(t1) ? double.NaN : t1 - (cx.Sub1 ? cx.Org1 : 0);
     }
 
-    /// <summary>
-    /// Where along the free space of the alignment container a box lands (0 start, 1 end) for a self-alignment value. <c>self-start</c> and
-    /// <c>self-end</c> follow the box's own direction, <c>right</c> and <c>left</c> are physical in the inline axis and act as <c>start</c> in the block axis.
-    /// </summary>
-    /// <summary>
-    /// <see cref="StaticFraction"/> for a positioned child of a grid container: <c>self-start</c> and <c>self-end</c> of a box in the other
-    /// orientation than the container name the side its own inline (container block axis) or block (container inline axis) start lies on
-    /// (Box Alignment 3 §4.2). Fractions are in the container's logical axes.
-    /// </summary>
-    private static double AbsFraction(in ComputedValues child, in ComputedValues container, bool inlineAxis, bool containerRtl)
-    {
-        AlignKind k = SelfAlign(in child, in container, inlineAxis, out _);
-        bool childRtl = child.Direction == DirectionKind.Rtl;
-        FlowFrame cf = container.OwnFrame, bf = child.OwnFrame;
-        bool orthogonal = (cf == FlowFrame.HorizontalTb) != (bf == FlowFrame.HorizontalTb);
-        if (!orthogonal || k is not (AlignKind.SelfStart or AlignKind.SelfEnd))
-        {
-            return StaticFraction(k, containerRtl, inlineAxis && childRtl, inlineAxis);
-        }
-
-        bool start = k == AlignKind.SelfStart;
-        double f;
-        if (cf != FlowFrame.HorizontalTb)
-        {
-            // A horizontal box in a vertical container.
-            if (inlineAxis)
-            {
-                // The container's inline axis runs down the page; the box's block start is its top.
-                f = cf == FlowFrame.SidewaysLr ? 1 : 0;
-                f = containerRtl ? 1 - f : f;
-            }
-            else
-            {
-                // The container's block axis is horizontal; the box's inline start is its left edge (right when rtl).
-                bool left = !childRtl;
-                f = left == (cf == FlowFrame.VerticalRl) ? 1 : 0;
-            }
-        }
-        else if (inlineAxis)
-        {
-            // A vertical box in a horizontal container: its block start is the right edge for vertical-rl, else the left.
-            f = bf == FlowFrame.VerticalRl ? 1 : 0;
-        }
-        else
-        {
-            bool top = (bf != FlowFrame.SidewaysLr) != childRtl;
-            f = top ? 0 : 1;
-        }
-
-        return start ? f : 1 - f;
-    }
-
     private static void AbsSafety(ref AbsEntry e, in GCtx cx, in ComputedValues child, in ComputedValues container)
     {
         SelfAlign(in child, in container, !cx.Swap, out AlignOverflowKind x);
@@ -922,6 +870,10 @@ public sealed partial class BlockLayoutEngine
         return startIsAtLow == (k == AlignKind.SelfStart) ? 0 : 1;
     }
 
+    /// <summary>
+    /// Where along the free space of the alignment container a box lands (0 start, 1 end) for a self-alignment value. <c>self-start</c> and
+    /// <c>self-end</c> follow the box's own direction, <c>right</c> and <c>left</c> are physical in the inline axis and act as <c>start</c> in the block axis.
+    /// </summary>
     internal static double StaticFraction(AlignKind k, bool containerRtl, bool childRtl, bool inlineAxis = true) => k switch
     {
         AlignKind.End or AlignKind.FlexEnd or AlignKind.LastBaseline => containerRtl ? 0 : 1,
