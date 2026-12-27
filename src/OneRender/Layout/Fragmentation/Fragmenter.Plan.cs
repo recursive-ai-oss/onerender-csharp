@@ -16,6 +16,9 @@ internal struct PlanInput
     public int Columns;
     public bool Balance;
     public double Height;
+
+    /// <summary><see cref="Height"/> is the container's maximum height, not its height: the columns end with their content below it.</summary>
+    public bool HeightIsMax;
     public double StripH;
 
     /// <summary>The fixed block size of every column (Multicol 2 column-height), or NaN when it follows the content or the container.</summary>
@@ -439,7 +442,7 @@ internal sealed partial class Fragmenter
 
                     ClearRecord();
                     SliceResult sr = Slice(c0, c1, rs, ce, h, int.MaxValue, true);
-                    if (h >= 1e29 || (!last && h < sr.MaxExtent))
+                    if (h >= 1e29 || (!last && h < sr.MaxExtent) || (!balance && inp.HeightIsMax && sr.Count == 1 && !sr.Overflow && sr.MaxExtent < h))
                     {
                         h = sr.MaxExtent;
                     }

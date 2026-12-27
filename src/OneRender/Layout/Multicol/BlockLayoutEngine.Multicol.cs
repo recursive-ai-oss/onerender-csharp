@@ -151,6 +151,7 @@ public sealed partial class BlockLayoutEngine
             Columns = t.McCount,
             Balance = v.ColumnFill == ColumnFillKind.Balance,
             Height = height,
+            HeightIsMax = double.IsNaN(t.SpecH) && !double.IsNaN(height) && double.IsNaN(colHeight),
             StripH = strip,
             ColHeight = colHeight,
             Wrap = wrap,
