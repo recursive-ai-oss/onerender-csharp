@@ -6,6 +6,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- A positioned box with `position-try-fallbacks` keeps its last successful position option when nothing fits, and tries it first (CSS Anchor Positioning 1 section 6.5.1).
+- Anchored boxes follow scrolling inside transformed boxes by the transformed distance, are laid out again when an animated transform moves their anchor, hide under `position-visibility` when a box below the initial containing block clips the anchor, and can be scrolled into view when fixed to an anchor that scrolls with the page.
 - `RecursiveAI.OneRender.Image` draws the files that `image` and `feImage` elements of an inline `svg` name, asked for through the image store like the files of `img` elements; only `data:` addresses were drawn. A filter in an opacity or isolated group with nothing else in it is drawn too.
 - `clip-path`, `mask-image` and `filter` on a box follow `url(file.svg#id)` to a definition in another SVG file of the page's origin, read through `IResourceResolver.TryGetSvg` as `use` files are.
 - The background and mask images of an inline box broken across lines are those of the box as one long line, under `box-decoration-break: slice` (CSS Break 4 section 5.4); each line used to start them again.

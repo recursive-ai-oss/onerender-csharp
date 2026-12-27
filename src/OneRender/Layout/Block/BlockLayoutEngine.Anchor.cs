@@ -574,6 +574,7 @@ public sealed partial class BlockLayoutEngine
     /// <summary>The border box of an anchor in document space: the bounding rectangle of its fragments (§2).</summary>
     private bool RectOfBox(int box, out double l, out double t, out double r, out double b)
     {
+        _boxes.NoteAnchor(box);
         if (_anQuery >= 0 && _anCbFrag != -2)
         {
             int m = MulticolOfBox(box);

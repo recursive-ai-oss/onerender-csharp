@@ -251,6 +251,25 @@ public sealed partial class BoxTree
         }
     }
 
+    // The boxes that layout has measured as anchors, and their ancestors: a transform on one of them moves what is anchored to it. Marks are
+    // never taken away, so a stale one costs a layout and nothing else.
+    private bool[] _holdsAnchor = [];
+
+    internal void NoteAnchor(int box)
+    {
+        if (box >= _holdsAnchor.Length)
+        {
+            Array.Resize(ref _holdsAnchor, Math.Max(_count, box + 1));
+        }
+
+        for (int b = box; b >= 0 && !_holdsAnchor[b]; b = _parent[b])
+        {
+            _holdsAnchor[b] = true;
+        }
+    }
+
+    internal bool HoldsAnchor(int box) => box < _holdsAnchor.Length && _holdsAnchor[box];
+
     /// <summary>Marks a box and its ancestors as having a changed subtree.</summary>
     internal void MarkDirty(int box)
     {

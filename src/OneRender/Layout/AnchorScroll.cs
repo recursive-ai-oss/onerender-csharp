@@ -1,3 +1,4 @@
+using OneRender.Painting;
 using OneRender.Style;
 using OneRender.Tree;
 
@@ -66,6 +67,18 @@ internal static class AnchorScroll
                 depends = true;
                 dx -= sx;
                 dy -= sy;
+            }
+
+            // Transforms 1 §2: what moved inside a transformed box moves on screen by the same distance carried through its transform
+            // (its linear part; the translation and origin move both ends alike). The anchor's own transform does not apply to where it sits.
+            if (f != anchor && v.HasTransform && (dx != 0 || dy != 0))
+            {
+                Rect own = tree.BorderBoxOf(f);
+                var area = new RectF(0, 0, (float)own.Width, (float)own.Height);
+                if (TransformGeometry.Compute(in v, in area, in area, out System.Numerics.Matrix4x4 m))
+                {
+                    (dx, dy) = ((m.M11 * dx) + (m.M21 * dy), (m.M12 * dx) + (m.M22 * dy));
+                }
             }
         }
 

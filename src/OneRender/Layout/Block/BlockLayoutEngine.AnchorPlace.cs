@@ -406,24 +406,57 @@ public sealed partial class BlockLayoutEngine
             ResolveCore(e, in c.Values, an, NoTactics);
             fit = Fits();
         }
-        else if (an.TryOrder == 0)
+        else
         {
-            fit = RunOption(e, c, an, -1, keepIfFit: true);
-            for (int i = 0; i < n && !fit; i++)
+            fit = ResolveFallbacks(e, c, an, n);
+        }
+
+        ApplyVisibility(e, c, an, fit);
+    }
+
+    // Anchor Positioning 1 §6.5: the option the box used when the page was last shown is tried first; then the others; and when none avoids
+    // the overflow the box keeps that one, or its own styles when it has none.
+    private bool ResolveFallbacks(int e, Box c, AnchorStyle an, int n)
+    {
+        PositionTryRules? rules = _boxes.Styled.PositionTryRules;
+        PositionChoices.Choice? choice = null;
+        FallbackSensitive style = default;
+        int node = _boxes.NodeIndexOf(c.Index);
+        if (node >= 0 && AnchorScrollState is not null)
+        {
+            choice = AnchorScrollState.PositionChoices.Of(node, _boxes.Styled.GenerationOf(node));
+            int cb = _abs[e].Cb >= 0 ? _boxes.NodeIndexOf(_out.BoxOf(_abs[e].Cb)) : -1;
+            style = FallbackSensitive.Of(in c.Values, an, cb);
+        }
+
+        int last = -1;
+        bool recorded = choice is { Recorded: true } && choice.LastStyle == style && choice.Last < n
+            && (ReferenceEquals(choice.LastRules, rules) || !NamesAnyOf(an, PositionTryRules.ChangedNames(choice.LastRules, rules)));
+        if (recorded)
+        {
+            last = choice!.Last;
+        }
+
+        int used = last;
+        bool fit = recorded && RunOption(e, c, an, last, keepIfFit: true);
+        if (!fit && an.TryOrder == 0)
+        {
+            for (int i = -1; i < n && !fit; i++)
             {
-                if (OptionFor(c, an, i) is not null)
+                if ((!recorded || i != last) && (i < 0 || OptionFor(c, an, i) is not null))
                 {
                     fit = RunOption(e, c, an, i, keepIfFit: true);
+                    used = fit ? i : last;
                 }
             }
 
             if (!fit)
             {
-                // Nothing avoids the overflow: the box keeps its own styles.
-                ResolveCore(e, in c.Values, an, NoTactics);
+                // Nothing avoids the overflow.
+                RunOption(e, c, an, last, keepIfFit: true, always: true);
             }
         }
-        else
+        else if (!fit)
         {
             // position-try-order: measure every option's inset-modified containing block, then take the first that fits in size order.
             double[] size = new double[n + 1];
@@ -454,17 +487,29 @@ public sealed partial class BlockLayoutEngine
             }
 
             fit = best != -1 || fits[0];
-            if (best >= 0)
+            used = fit ? best : last;
+            RunOption(e, c, an, used, keepIfFit: true, always: true);
+        }
+
+        if (choice is not null)
+        {
+            (choice.Used, choice.UsedStyle, choice.UsedRules) = (used, style, rules);
+        }
+
+        return fit;
+    }
+
+    private static bool NamesAnyOf(AnchorStyle an, HashSet<string>? names)
+    {
+        foreach (TryOption o in an.Fallbacks ?? [])
+        {
+            if (names is not null && o.Name is not null && names.Contains(o.Name))
             {
-                RunOption(e, c, an, best, keepIfFit: true);
-            }
-            else
-            {
-                ResolveCore(e, in c.Values, an, NoTactics);
+                return true;
             }
         }
 
-        ApplyVisibility(e, c, an, fit);
+        return false;
     }
 
     private void ResetFit()
@@ -482,10 +527,10 @@ public sealed partial class BlockLayoutEngine
     }
 
     /// <summary>Lays the box out with one position option; an option that does not fit is undone when <paramref name="keepIfFit"/> is set (or always, when not).</summary>
-    private bool RunOption(int e, Box c, AnchorStyle an, int option, bool keepIfFit)
+    private bool RunOption(int e, Box c, AnchorStyle an, int option, bool keepIfFit, bool always = false)
     {
         OptionStyle? os = option >= 0 ? OptionFor(c, an, option) : null;
-        if (option >= 0 && os is null)
+        if (option >= 0 && os is null && !always)
         {
             return false;
         }
@@ -507,7 +552,7 @@ public sealed partial class BlockLayoutEngine
 
         _trialNesting--;
         bool fit = Fits();
-        if (fit && keepIfFit)
+        if (always || (fit && keepIfFit))
         {
             return true;
         }
@@ -969,7 +1014,6 @@ public sealed partial class BlockLayoutEngine
 
         int anchorFragment = AnchorScrollState is null ? -1 : _out.FirstFragmentOfBox(anchor);
 
-        // A positioned anchor that was itself hidden hides what hangs on it.
         for (int x = anchor; x >= 0; x = _boxes.ParentOf(x))
         {
             if (x != anchor && x == query)
@@ -977,7 +1021,14 @@ public sealed partial class BlockLayoutEngine
                 break;
             }
 
-            if (x != anchor && ClipsOverflow(x) && !IsContainingBlockOf(x, query))
+            // A positioned anchor, or one inside a positioned box, that was itself hidden hides what hangs on it.
+            if (_out.AnyHidden && _out.FirstFragmentOfBox(x) is int own and >= 0 && (_out.TraitsOf(own) & (byte)FragmentTraits.Hidden) != 0)
+            {
+                return true;
+            }
+
+            // What the viewport scrolls (the root, and the box whose overflow it took) clips nothing inside the document.
+            if (x != anchor && x != _vpSource && _boxes.ParentOf(x) >= 0 && ClipsOverflow(x) && !IsContainingBlockOf(x, query))
             {
                 int f = _out.FirstFragmentOfBox(x);
                 if (f >= 0)
@@ -1014,7 +1065,7 @@ public sealed partial class BlockLayoutEngine
     // Whether box is the containing block of the positioned box (or above it): clipping there is not "intervening".
     private bool IsContainingBlockOf(int box, int query)
     {
-        int cbFrag = -1;
+        int cbFrag = -2; // not a positioned box that is being placed
         for (int e = 0; e < _absCount; e++)
         {
             if (_abs[e].Box == query)
@@ -1026,7 +1077,8 @@ public sealed partial class BlockLayoutEngine
 
         if (cbFrag < 0)
         {
-            return true;
+            // Every clipping box in the document is inside the initial containing block.
+            return cbFrag == -2;
         }
 
         int cbBox = _out.BoxOf(cbFrag);
