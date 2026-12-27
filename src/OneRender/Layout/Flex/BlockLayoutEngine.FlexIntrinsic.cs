@@ -41,17 +41,14 @@ public sealed partial class BlockLayoutEngine
             {
                 // Flexbox 1 section 9.9.2: a wrapping column is as wide as the lines its items make in the block size it has, which is its height or
                 // else its maximum height when that is a length.
-                double h = v.Height.IsPx ? v.Height.Value : v.MaxHeight.IsPx ? v.MaxHeight.Value : double.NaN;
-                if (v.Height.Kind == LengthKind.Percent && !b.Parent.IsNull && DefiniteContentHeight(b.Parent, 0, out double parentH))
+                NotePercentBasis(b.Index, PercentBasisSignature(b));
+                if (DefiniteContentHeight(b, 0, out mainLimit)
+                    || ((v.MaxHeight.IsPx || v.MaxHeight.Kind == LengthKind.Percent) && DefiniteContentHeight(b, 0, out mainLimit, v.MaxHeight)))
                 {
-                    // A percentage block size against a containing block whose size is known without this box's content.
-                    h = v.Height.Resolve(parentH);
-                }
-                if (!double.IsNaN(h))
-                {
-                    mainLimit = Math.Max(0, v.BoxSizing == BoxSizingKind.BorderBox ? h - PlainPaddingV(in v) : h);
                     return 6;
                 }
+
+                mainLimit = double.NaN;
             }
 
             return 3;
@@ -246,7 +243,7 @@ public sealed partial class BlockLayoutEngine
                 parent.Min = Math.Max(parent.Min, minC);
                 parent.Max = Math.Max(parent.Max, maxC);
                 {
-                    double main = ItemMainOuter(in v);
+                    double main = ItemMainOuter(in v, child.Kind == BoxKind.Container && child.FirstChild.IsNull && v.AspectRatio <= 0);
                     if (double.IsNaN(main))
                     {
                         parent.Unknown = true;
@@ -300,7 +297,7 @@ public sealed partial class BlockLayoutEngine
 
     // The outer main size (height) of a column item when its style gives one: a flex basis or height that is a length, plus the box
     // edges, held to a length min-height and max-height. NaN when it depends on the content.
-    private static double ItemMainOuter(in ComputedValues v)
+    private static double ItemMainOuter(in ComputedValues v, bool empty)
     {
         double size;
         if (!v.FlexBasisContent && v.FlexBasis.IsPx)
@@ -310,6 +307,11 @@ public sealed partial class BlockLayoutEngine
         else if (v.Height.IsPx)
         {
             size = v.Height.Value;
+        }
+        else if (empty && v.Height.IsAuto)
+        {
+            // A box with nothing in it is as tall as its edges, unless its minimum height says more.
+            size = v.BoxSizing == BoxSizingKind.BorderBox ? PlainPaddingV(in v) : 0;
         }
         else
         {

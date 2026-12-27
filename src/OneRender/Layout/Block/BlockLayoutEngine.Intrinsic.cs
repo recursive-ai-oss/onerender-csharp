@@ -1270,13 +1270,29 @@ public sealed partial class BlockLayoutEngine
         return DefiniteContentHeight(b, 0, out double height, HasPercentHeights(in b.Values) ? new Length(LengthKind.Percent, 100) : null) ? height : double.NaN;
     }
 
+    // Whether a height that noted content sizes depend on changed. A relayout of the changed subtree alone would keep those sizes.
+    private bool AnyPercentSizeStale(int boxCount)
+    {
+        for (int i = 0; i < _percentCount; i++)
+        {
+            if (IsPercentSizeStale(_percentBoxes[i], boxCount))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private bool IsPercentSizeStale(int box, int boxCount) =>
+        box < boxCount && BitConverter.DoubleToInt64Bits(PercentBasisSignature(_boxes.Make(box))) != BitConverter.DoubleToInt64Bits(_percentBasis[box]);
+
     private void ForgetStalePercentSizes(int boxCount)
     {
         for (int i = 0; i < _percentCount; i++)
         {
             int box = _percentBoxes[i];
-            if (box >= boxCount
-                || BitConverter.DoubleToInt64Bits(PercentBasisSignature(_boxes.Make(box))) == BitConverter.DoubleToInt64Bits(_percentBasis[box]))
+            if (!IsPercentSizeStale(box, boxCount))
             {
                 continue;
             }
