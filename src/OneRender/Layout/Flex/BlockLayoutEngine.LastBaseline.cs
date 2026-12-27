@@ -51,6 +51,80 @@ public sealed partial class BlockLayoutEngine
         return r.Y + (double.IsNaN(inner) ? r.Height : WithinScroller(item.Box, inner, r.Height));
     }
 
+    /// <summary>
+    /// The last baseline of a horizontal table from its border box top; NaN when the fragment is no table or has no row with a cell. It is
+    /// the lowest row's baseline: that of its baseline-aligned content, else its cells' lowest content box edge (CSS2 section 17.5.3).
+    /// </summary>
+    private static double TableLastBaseline(Fragment table)
+    {
+        Box box = table.Box;
+        if (box.IsNull || box.Context != FormattingContext.Table || box.Values.OwnFrame != FlowFrame.HorizontalTb || box.Values.Frame != FlowFrame.HorizontalTb)
+        {
+            return double.NaN;
+        }
+
+        Fragment row = default;
+        double rowTop = 0, rowBottom = double.NegativeInfinity;
+        for (Fragment c = table.FirstChild; !c.IsNull; c = c.NextSibling)
+        {
+            if (c.Kind != FragmentKind.Box)
+            {
+                continue;
+            }
+
+            FormattingContext context = c.Box.Context;
+            if (context == FormattingContext.TableRow)
+            {
+                Note(c, c.BorderBox.Y, ref row, ref rowTop, ref rowBottom);
+            }
+            else if (context is FormattingContext.TableRowGroup or FormattingContext.TableHeaderGroup or FormattingContext.TableFooterGroup)
+            {
+                for (Fragment r = c.FirstChild; !r.IsNull; r = r.NextSibling)
+                {
+                    if (r.Kind == FragmentKind.Box && r.Box.Context == FormattingContext.TableRow)
+                    {
+                        Note(r, c.BorderBox.Y + r.BorderBox.Y, ref row, ref rowTop, ref rowBottom);
+                    }
+                }
+            }
+        }
+
+        if (row.IsNull)
+        {
+            return double.NaN;
+        }
+
+        double aligned = double.NaN, lowest = double.NaN;
+        for (Fragment cell = row.FirstChild; !cell.IsNull; cell = cell.NextSibling)
+        {
+            if (cell.Kind != FragmentKind.Box || cell.Box.Context != FormattingContext.TableCell)
+            {
+                continue;
+            }
+
+            Rect r = cell.BorderBox;
+            if (cell.Box.Values.VerticalAlign is not (VerticalAlignKind.Top or VerticalAlignKind.Bottom or VerticalAlignKind.Middle)
+                && !double.IsNaN(cell.Baseline))
+            {
+                aligned = double.IsNaN(aligned) ? r.Y + cell.Baseline : Math.Max(aligned, r.Y + cell.Baseline);
+            }
+
+            double edge = r.Y + r.Height - cell.Border.Bottom - cell.Padding.Bottom;
+            lowest = double.IsNaN(lowest) ? edge : Math.Max(lowest, edge);
+        }
+
+        return rowTop + (double.IsNaN(aligned) ? lowest : aligned);
+
+        static void Note(Fragment candidate, double top, ref Fragment row, ref double rowTop, ref double rowBottom)
+        {
+            double bottom = top + candidate.BorderBox.Height;
+            if (bottom >= rowBottom && !candidate.FirstChild.IsNull)
+            {
+                (row, rowTop, rowBottom) = (candidate, top, bottom);
+            }
+        }
+    }
+
     private static bool IsInFlowItem(Fragment c) => c.Kind == FragmentKind.Box && !c.Box.Values.IsOutOfFlow;
 
     /// <summary>

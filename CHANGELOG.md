@@ -6,6 +6,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- A table takes its first baseline from its first row and, as a flex or grid item, its last from its last row: the baseline of baseline-aligned cells, else the lowest content edge of the cells; a row with no cell has it at its top.
+- The baseline of a multi-column container whose line ends where its column does is read from that column.
 - The end margin of an in-flow child that reaches past a scroll container can be scrolled to, with the end padding after it.
 - The CSS `scroll-initial-target` property: a scroll container starts scrolled to its first `nearest` target and follows it until something else scrolls it.
 - An inline-block takes the baseline of a flex or grid container inside it that scrolls, held within that container's border box.

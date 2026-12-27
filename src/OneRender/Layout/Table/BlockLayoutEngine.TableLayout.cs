@@ -560,19 +560,14 @@ public sealed partial class BlockLayoutEngine
 
                 PlaceCell(L, ref cell, rowX, rowAbsY, originY, ref ovL, ref ovT, ref ovR, ref ovB);
                 ShiftRelative(L, cell.Frag, cell.Box, cell.Width, row.Spec);
-                if (double.IsNaN(firstBaseline) && r == FirstVisibleRow(L))
-                {
-                    double bl = row.Ascent > 0 ? row.Ascent : cell.Baseline;
-                    if (row.Ascent <= 0 && cell.Synth)
-                    {
-                        // CSS2 §17.5.3: an empty cell's baseline is the bottom of its content, wherever the row's height put that.
-                        bl = row.Height - cell.SynthBelow;
-                    }
+            }
 
-                    if (!double.IsNaN(bl))
-                    {
-                        firstBaseline = originY + row.Y + bl;
-                    }
+            if (double.IsNaN(firstBaseline) && r == FirstVisibleRow(L))
+            {
+                double bl = row.Ascent > 0 ? row.Ascent : LowestContentBottom(L, in row);
+                if (!double.IsNaN(bl))
+                {
+                    firstBaseline = originY + row.Y + bl;
                 }
             }
         }
@@ -707,6 +702,28 @@ public sealed partial class BlockLayoutEngine
     // A cell whose writing mode is orthogonal to the table's.
     private bool IsOrthogonalCell(TableLevel L, in ComputedValues cv) =>
         cv.IsFlowRoot && (cv.OwnFrame == FlowFrame.HorizontalTb) != (_boxes.Make(L.BoxIndex).Values.OwnFrame == FlowFrame.HorizontalTb);
+
+    // CSS2 section 17.5.3: a row with no baseline-aligned content has its baseline at the lowest content box edge of its cells, from the
+    // row's top. A cell that spans further rows ends outside this one. A row with no cell at all has its baseline at its top; one
+    // whose cells all span further has none (NaN).
+    private double LowestContentBottom(TableLevel L, in TableRow row)
+    {
+        double lowest = row.CellCount == 0 ? 0 : double.NaN;
+        for (int k = 0; k < row.CellCount; k++)
+        {
+            ref TableCell cell = ref L.Cells[row.FirstCell + k];
+            if (cell.Frag < 0 || cell.RowSpan != 1)
+            {
+                continue;
+            }
+
+            Fragment f = new(_out, cell.Frag);
+            double bottom = row.Height - f.Border.Bottom - f.Padding.Bottom;
+            lowest = double.IsNaN(lowest) ? bottom : Math.Max(lowest, bottom);
+        }
+
+        return lowest;
+    }
 
     private static bool IsBaselineAligned(VerticalAlignKind k) => k is not (VerticalAlignKind.Top or VerticalAlignKind.Bottom or VerticalAlignKind.Middle);
 
