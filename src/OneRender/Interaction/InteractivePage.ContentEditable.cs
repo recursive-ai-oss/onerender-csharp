@@ -162,19 +162,6 @@ public sealed partial class InteractivePage
 
     private static bool HostIsPlain(Node host) => StateOf(host) == EditState.Plain;
 
-    private static bool InSelect(Node node)
-    {
-        for (int guard = 0; !node.IsNull && guard++ < 1_000_000; node = node.Parent)
-        {
-            if (node.IsElement && node.LocalName == "select")
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
     private bool HostAcceptsKeys(Node host)
     {
         if (_designMode && host.Equals(_page.Document.DocumentElement))
