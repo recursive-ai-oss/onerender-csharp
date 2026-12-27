@@ -267,6 +267,7 @@ public sealed partial class Painter
         public float LastY;
         public ScrollRange Range;
         public int ParentEntry;
+        public int BlockEntry; // the sticky entry that carries a sticky box's containing block, -1 for none
         public int ScrollerEntry;
         public int ScrollerEntryY;
         public Rect BorderBox;
@@ -1944,7 +1945,7 @@ public sealed partial class Painter
         }
 
         int scrollNode = box >= 0 ? _boxes.NodeIndexOf(box) : -1;
-        _patch[_patchCount] = new PatchEntry { Kind = kind, Box = box, Node = scrollNode, Generation = scrollNode >= 0 ? _boxes.Styled.GenerationOf(scrollNode) : -1, Id = id, ParentEntry = -1, ScrollerEntry = -1, ScrollerEntryY = -1 };
+        _patch[_patchCount] = new PatchEntry { Kind = kind, Box = box, Node = scrollNode, Generation = scrollNode >= 0 ? _boxes.Styled.GenerationOf(scrollNode) : -1, Id = id, ParentEntry = -1, BlockEntry = -1, ScrollerEntry = -1, ScrollerEntryY = -1 };
         return _patchCount++;
     }
 
@@ -2049,6 +2050,13 @@ public sealed partial class Painter
         e.ScrollerEntryY = sy >= 0 ? _scrollEntryOf[sy] : ScrollUndoneAround(f) ? -1 : _vpEntry;
         int above = _stickyAbove[f];
         e.ParentEntry = above >= 0 ? _stickyEntryOf[above] : -1;
+        int holder = StickyPositioning.ContainingBlockOf(_tree, f);
+        while (above >= 0 && holder >= 0 && !IsAncestorOrSelf(above, holder))
+        {
+            above = _stickyAbove[above];
+        }
+
+        e.BlockEntry = above >= 0 && holder >= 0 ? _stickyEntryOf[above] : -1;
         _stickyEntryOf[f] = k;
         return k;
     }
@@ -2325,6 +2333,13 @@ public sealed partial class Painter
                     by = _patch[e.ParentEntry].TotalY;
                 }
 
+                double cbx = 0, cby = 0;
+                if (e.BlockEntry >= 0)
+                {
+                    cbx = _patch[e.BlockEntry].TotalX;
+                    cby = _patch[e.BlockEntry].TotalY;
+                }
+
                 OffsetOf(e.ScrollerEntry, out double sx, out double sy);
                 if (e.ScrollerEntryY != e.ScrollerEntry)
                 {
@@ -2333,7 +2348,7 @@ public sealed partial class Painter
 
                 StickyPositioning.Offset(
                     e.BorderBox.Translate(bx, by), e.MarginTop, e.MarginRight, e.MarginBottom, e.MarginLeft,
-                    e.Cb.Translate(bx, by), e.Port, sx, sy, e.Top, e.Right, e.Bottom, e.Left, out x, out y, e.EndWinsX, e.EndWinsY);
+                    e.Cb.Translate(cbx, cby), e.Port, sx, sy, e.Top, e.Right, e.Bottom, e.Left, out x, out y, e.EndWinsX, e.EndWinsY);
                 // The box was painted snapped where it stands, so it moves by whole device pixels to land snapped where it sticks.
                 x = ShiftSnapped(e.BorderBox.X + bx, x);
                 y = ShiftSnapped(e.BorderBox.Y + by, y);
