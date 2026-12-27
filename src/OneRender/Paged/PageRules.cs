@@ -293,7 +293,7 @@ internal sealed class PageRuleSet
 
                         break;
                     case AtRuleKind.Supports:
-                        if (node.HasBlock && stack.Count < MaxRuleDepth)
+                        if (node.HasBlock && stack.Count < MaxRuleDepth && HtmlPage.SupportsHolds(node))
                         {
                             stack.Push(node.Rules.GetEnumerator());
                             layerOf.Push(layerOf.Peek());
