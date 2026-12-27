@@ -58,6 +58,11 @@ internal sealed partial class Rasterizer
     internal static OneImage.LoadOptions LoadOptionsFor(ReadOnlySpan<byte> document, string markup, ISystemFontProvider? systemFonts)
     {
         SvgSystemFonts.Face[] faces = SvgSystemFonts.Find(systemFonts, markup);
+        if (SvgDocumentFonts.Read(markup) is { Count: > 0 } own)
+        {
+            return TextLoadOptions(BuildSvgTextFormat(null, null, null, faces, faces.Length > 0, own));
+        }
+
         return faces.Length == 0 ? LoadOptionsFor(document) : SvgSystemFonts.Options(false, faces, static f =>
         {
             SvgFontOptions fonts = MakeSvgFonts(f);
@@ -287,7 +292,7 @@ internal sealed partial class Rasterizer
     private static OneImage.LoadOptions BuildSvgTextOptions(IReadOnlyList<ReadOnlyMemory<byte>>? extra, FontCatalog? catalog, string? markup, SvgSystemFonts.Face[] system, bool further) =>
         TextLoadOptions(BuildSvgTextFormat(extra, catalog, markup, system, further));
 
-    internal static SvgFormat BuildSvgTextFormat(IReadOnlyList<ReadOnlyMemory<byte>>? extra, FontCatalog? catalog, string? markup, SvgSystemFonts.Face[]? system = null, bool further = false)
+    internal static SvgFormat BuildSvgTextFormat(IReadOnlyList<ReadOnlyMemory<byte>>? extra, FontCatalog? catalog, string? markup, SvgSystemFonts.Face[]? system = null, bool further = false, List<SvgDocumentFonts.Face>? own = null)
     {
         var fonts = new SvgFontOptions { UseSystemFonts = false };
         var families = new List<string>();
@@ -354,6 +359,18 @@ internal sealed partial class Rasterizer
             catch (Exception ex) when (ex is OneImage.ImageException or ArgumentException or InvalidOperationException or FormatException or NotSupportedException)
             {
                 // A file the SVG text engine cannot read is skipped.
+            }
+        }
+
+        foreach (SvgDocumentFonts.Face face in own ?? [])
+        {
+            try
+            {
+                fonts.AddFace(face.Family, face.Data, face.Weight, face.Italic);
+            }
+            catch (Exception ex) when (ex is OneImage.ImageException or ArgumentException or InvalidOperationException or FormatException or NotSupportedException)
+            {
+                // As above.
             }
         }
 
