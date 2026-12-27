@@ -487,6 +487,8 @@ public sealed partial class HtmlPage : Animation.IReferenceBoxes
     // which the cascade knows from a rule of ours.
     private const string ScrollMarkerDefaults = " ::scroll-marker, ::column::scroll-marker { color: LinkText; text-decoration: underline; cursor: pointer; }"
         + " ::scroll-marker-group, ::column::scroll-marker-group { display: block; }"
+        // A scroll button is padded and aligned as a button is, along the writing mode's axes.
+        + " ::scroll-button(*) { padding-block: 1px; padding-inline: 6px; align-content: normal; }"
         // A disabled scroll button is greyed as a disabled button is (see the form controls sheet).
         + " ::scroll-button(*):disabled { color: light-dark(rgba(16,16,16,.35), rgba(255,255,255,.3)); background-color: light-dark(#eee, #363636); border-color: light-dark(rgba(118,118,118,.3), #363636); }";
 
