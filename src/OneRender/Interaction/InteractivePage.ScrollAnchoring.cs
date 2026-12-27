@@ -254,6 +254,37 @@ public sealed partial class InteractivePage
         }
     }
 
+    // The area a container rests in without being aligned to it: of those covering the snapport, the smallest (CSS Scroll Snap 1 §5.2.2).
+    private int CoveringArea(bool viewport, int fragment, in ScrollRange range, double x, double y, bool horizontal)
+    {
+        int found = -1;
+        double smallest = double.PositiveInfinity;
+        FragmentTree tree = _page.Fragments;
+        int start = viewport ? 0 : fragment;
+        for (int i = start; i >= 0; i = NextInSubtree(i, start))
+        {
+            if (i == fragment || (FragmentKind)tree.KindOf(i) != FragmentKind.Box)
+            {
+                continue;
+            }
+
+            AreaPositions(viewport, fragment, in range, i, out _, out _, out bool ax, out bool ay);
+            if (!(horizontal ? ax : ay) || !AreaShown(viewport, fragment, in range, i, x, y))
+            {
+                continue;
+            }
+
+            double length = CoveringLength(viewport, fragment, i, horizontal, horizontal ? x : y);
+            if (length > 0 && length < smallest)
+            {
+                smallest = length;
+                found = i;
+            }
+        }
+
+        return found;
+    }
+
     // Where the box must scroll to put one snap area at its alignment, per axis; ax and ay say which axes the area aligns on, within the container's snap type.
     private void AreaPositions(bool viewport, int fragment, in ScrollRange range, int area, out double cx, out double cy, out bool ax, out bool ay)
     {
@@ -1001,11 +1032,16 @@ public sealed partial class InteractivePage
 
     // CSS Scroll Snap 1 §5.2.2: an area that has not moved and still covers the snapport leaves the scroll where it is, which is a snap
     // position however its alignment changed.
-    private bool StaysCovered(bool viewport, int fragment, int area, bool horizontal, double before, double offset)
+    private bool StaysCovered(bool viewport, int fragment, int area, bool horizontal, double before, double offset) =>
+        SnapAreaBounds(area, viewport ? -1 : fragment, out Rect a) && Math.Abs((horizontal ? a.X : a.Y) - before) <= 0.01
+        && CoveringLength(viewport, fragment, area, horizontal, offset) > 0;
+
+    // The length on one axis of an area that is larger than the snapport and covers it at the offset, or 0.
+    private double CoveringLength(bool viewport, int fragment, int area, bool horizontal, double offset)
     {
-        if (!SnapAreaBounds(area, viewport ? -1 : fragment, out Rect a) || Math.Abs((horizontal ? a.X : a.Y) - before) > 0.01)
+        if (!SnapAreaBounds(area, viewport ? -1 : fragment, out Rect a))
         {
-            return false;
+            return 0;
         }
 
         ref readonly ComputedValues cv = ref ScrollBoxValues(viewport, fragment);
@@ -1015,7 +1051,7 @@ public sealed partial class InteractivePage
         double far = horizontal ? (viewport ? 0 : port.X) + port.Width - PaddingOf(cv.ScrollPaddingRight, port.Width) : (viewport ? 0 : port.Y) + port.Height - PaddingOf(cv.ScrollPaddingBottom, port.Height);
         double start = horizontal ? a.X - av.ScrollMarginLeft : a.Y - av.ScrollMarginTop;
         double end = horizontal ? a.Right + av.ScrollMarginRight : a.Bottom + av.ScrollMarginBottom;
-        return end - start > far - near + 0.01 && start <= near + offset + 0.01 && end >= far + offset - 0.01;
+        return end - start > far - near + 0.01 && start <= near + offset + 0.01 && end >= far + offset - 0.01 ? end - start : 0;
     }
 
     // True when the fragment's element is the focused element or contains it.
