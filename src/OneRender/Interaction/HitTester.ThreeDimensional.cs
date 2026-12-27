@@ -30,7 +30,15 @@ public sealed partial class HitTester : IBoxMatrixSource
     {
         ref readonly ComputedValues v = ref _boxes.Make(_tree.BoxOf(fragment)).Values;
         Rect bb = _tree.BorderBoxOf(fragment);
-        return TransformGeometry.Perspective(in v, new RectF((float)_absX[fragment], (float)_absY[fragment], (float)bb.Width, (float)bb.Height), out m);
+        double x = _absX[fragment], y = _absY[fragment];
+        if (_scroll is not null && v.IsScrollContainer)
+        {
+            ScrollOffset(fragment, out double sx, out double sy);
+            x += sx;
+            y += sy;
+        }
+
+        return TransformGeometry.Perspective(in v, new RectF((float)x, (float)y, (float)bb.Width, (float)bb.Height), out m);
     }
 
     // Whether anything but the element's own transform properties can move it: a perspective or a 3D rendering context above it.

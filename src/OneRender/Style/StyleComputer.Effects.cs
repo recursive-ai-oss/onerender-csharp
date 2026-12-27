@@ -89,8 +89,9 @@ internal sealed partial class StyleComputer
 
             case PropertyId.PerspectiveOrigin:
                 {
+                    // Transforms 2 section 5.2: a <position>, edge offsets included.
                     int n = SplitParts(v);
-                    if (n < 1 || n > 2 || !ParsePosition(_parts.AsSpan(0, n), out PositionSpec pos) || HasEdgeOffset(pos))
+                    if (n is not (1 or 2 or 4) || !ParsePosition(_parts.AsSpan(0, n), out PositionSpec pos))
                     {
                         return false;
                     }
@@ -490,6 +491,18 @@ internal sealed partial class StyleComputer
         return !any || SplitCommas(children, out args);
     }
 
+    // A transform function's <number>, which may be a math function (CSS Values 4 section 10).
+    private bool MathNumberOf(ComponentValue[] seg, out double n)
+    {
+        if (seg.Length == 1 && seg[0].Kind == ComponentValueKind.Function && TryLengthPart(seg[0], LengthAllow.Number, out Length math) && math.Kind == LengthKind.Number)
+        {
+            n = math.Value;
+            return double.IsFinite(n);
+        }
+
+        return NumberOf(seg, out n);
+    }
+
     private static bool NumberOf(ComponentValue[] seg, out double n)
     {
         n = 0;
@@ -506,7 +519,7 @@ internal sealed partial class StyleComputer
     private bool ScaleFactorOf(ComponentValue[] seg, out double factor)
     {
         factor = 0;
-        if (NumberOf(seg, out factor))
+        if (MathNumberOf(seg, out factor))
         {
             return true;
         }
@@ -592,7 +605,7 @@ internal sealed partial class StyleComputer
                     Span<double> m = stackalloc double[6];
                     for (int i = 0; i < 6; i++)
                     {
-                        if (!NumberOf(a[i], out m[i]))
+                        if (!MathNumberOf(a[i], out m[i]))
                         {
                             return false;
                         }
@@ -614,7 +627,7 @@ internal sealed partial class StyleComputer
                     Span<float> m = stackalloc float[16];
                     for (int i = 0; i < 16; i++)
                     {
-                        if (!NumberOf(a[i], out double x))
+                        if (!MathNumberOf(a[i], out double x))
                         {
                             return false;
                         }
@@ -712,7 +725,7 @@ internal sealed partial class StyleComputer
                 return c == 1 && AngleOf(a[0], out f.Angle);
             case "rotate3d":
                 f.Kind = TransformKind.Rotate;
-                return c == 4 && NumberOf(a[0], out f.A) && NumberOf(a[1], out f.B) && NumberOf(a[2], out f.C) && AngleOf(a[3], out f.Angle);
+                return c == 4 && MathNumberOf(a[0], out f.A) && MathNumberOf(a[1], out f.B) && MathNumberOf(a[2], out f.C) && AngleOf(a[3], out f.Angle);
             case "skew":
                 f.Kind = TransformKind.Skew;
                 f.B = 0;

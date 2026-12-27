@@ -175,7 +175,16 @@ public sealed partial class Painter
     {
         ref readonly ComputedValues v = ref _boxes.Make(_tree.BoxOf(fragment)).Values;
         Rect bb = _tree.BorderBoxOf(fragment);
-        return TransformGeometry.Perspective(in v, new RectF(C(_absX[fragment]), C(_absY[fragment]), C(bb.Width), C(bb.Height)), out m);
+        double x = _absX[fragment], y = _absY[fragment];
+        if (_scroll is not null && v.IsScrollContainer)
+        {
+            // Transforms 2 section 5: the origin stays with the box while its content, where the matrix lives, scrolls under it.
+            ScrollRange range = ScrollRange.Of(_tree, fragment, in v);
+            x += range.ClampX(_scroll.RequestedX(_tree.Boxes, _tree.BoxOf(fragment)));
+            y += range.ClampY(_scroll.RequestedY(_tree.Boxes, _tree.BoxOf(fragment)));
+        }
+
+        return TransformGeometry.Perspective(in v, new RectF(C(x), C(y), C(bb.Width), C(bb.Height)), out m);
     }
 
     private bool ComputeRawBoxMatrix(int f, in ComputedValues v, out Matrix4x4 m)

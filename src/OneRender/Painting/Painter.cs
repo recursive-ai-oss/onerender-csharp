@@ -211,6 +211,8 @@ public sealed partial class Painter : IBoxMatrixSource
     private int[] _planeRoot = new int[64];
     private int[] _planeDepth = new int[64];
     private bool _has3D;
+    // Matrices under a scroll container with a perspective follow its scroll position, which patching the scroll items would miss.
+    private bool _scrollingPerspective;
 
     private Frame[] _stack = new Frame[32];
     private readonly int[] _clipChain = new int[MaxDeferredClips];
@@ -506,6 +508,7 @@ public sealed partial class Painter : IBoxMatrixSource
             _sortCount = 0;
             _escapes.Clear();
             _has3D = false;
+            _scrollingPerspective = false;
         }
         else
         {
@@ -863,6 +866,11 @@ public sealed partial class Painter : IBoxMatrixSource
         _phaseOf[i] = 0;
         _deferOrder[i] = -1;
         _planeRoot[i] = 0;
+        if ((FragmentKind)_tree.KindOf(i) == FragmentKind.Box && _boxes.Make(_tree.BoxOf(i)).Values is { Perspective: > 0, IsScrollContainer: true })
+        {
+            _scrollingPerspective = true;
+        }
+
         if (link)
         {
             _nextEntry[i] = -1;
@@ -2535,7 +2543,7 @@ public sealed partial class Painter : IBoxMatrixSource
     private int PatchScrollChecked(DisplayList list, DamageRegion? damage)
     {
         ArgumentNullException.ThrowIfNull(list);
-        if (_trimmed && _patchCount > 0)
+        if (_scrollingPerspective || (_trimmed && _patchCount > 0))
         {
             // The fragment positions the scroll entries read were freed with the painter's arrays; a paint rebuilds them.
             return -1;
