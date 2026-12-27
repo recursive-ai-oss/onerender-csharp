@@ -10,6 +10,10 @@ namespace OneRender.Layout;
 /// a host can wrap or replace it. Providers are single-thread objects and, for the same inputs while the font set does not
 /// change, return the same objects and allocate nothing.
 /// </summary>
+/// <remarks>
+/// Layout of very deeply nested content may continue on a further thread while the calling thread waits, so this may be called on
+/// another thread than the one that called the engine (see docs/untrusted-input.md).
+/// </remarks>
 public interface IFontProvider
 {
     /// <summary>The faces and diagnostics behind the provider (add fonts, <c>@font-face</c> rules, read missing-glyph diagnostics).</summary>

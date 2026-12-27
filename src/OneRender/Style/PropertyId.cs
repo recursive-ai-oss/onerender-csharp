@@ -301,6 +301,7 @@ internal enum PropertyId : ushort
     TextWrapStyle,
     FontLanguageOverride,
     FontVariantAlternates,
+    FontVariantEmoji,
     CornerTopLeftShape,
     CornerTopRightShape,
     CornerBottomRightShape,
@@ -317,12 +318,27 @@ internal enum PropertyId : ushort
     FontPalette,
     MathDepth,
     MathStyle,
+    UserSelect,
+    ForcedColorAdjust,
+    AppRegion,
+    Resize,
+    FlexLineCount,
+    WebkitBoxAlign,
+    TextSpacingTrim,
+    TextFit,
+    ObjectViewBox,
+
+    /// <summary><c>scroll-initial-target</c> (CSS Scroll Snap 2 §3.1).</summary>
+    ScrollInitialTarget,
+
+    /// <summary><c>interactivity</c> (CSS UI 4 §6.3).</summary>
+    Interactivity,
 }
 
 /// <summary>Names and inheritance of <see cref="PropertyId"/> values.</summary>
 internal static class Properties
 {
-    public const int Count = (int)PropertyId.MathStyle + 1;
+    public const int Count = (int)PropertyId.Interactivity + 1;
 
     private static readonly string[] Names =
     [
@@ -365,7 +381,7 @@ internal static class Properties
         "anchor-name", "anchor-scope", "position-anchor", "position-area", "position-try-fallbacks", "position-try-order", "position-visibility",
         "text-decoration-skip-ink", "ruby-align", "ruby-position", "ruby-overhang", "ruby-merge",
         "shape-outside", "shape-margin", "shape-image-threshold", "scroll-marker-group", "container-type", "font-size-adjust", "zoom",
-        "font-variant-ligatures", "font-variant-caps", "font-variant-numeric", "font-variant-east-asian", "font-variant-position", "font-feature-settings", "font-synthesis-position", "text-wrap-style", "font-language-override", "font-variant-alternates",
+        "font-variant-ligatures", "font-variant-caps", "font-variant-numeric", "font-variant-east-asian", "font-variant-position", "font-feature-settings", "font-synthesis-position", "text-wrap-style", "font-language-override", "font-variant-alternates", "font-variant-emoji",
         "corner-top-left-shape", "corner-top-right-shape", "corner-bottom-right-shape", "corner-bottom-left-shape", "border-shape",
         "text-box-trim", "text-box-edge",
         "margin-trim",
@@ -376,6 +392,10 @@ internal static class Properties
         "font-synthesis-small-caps",
         "font-palette",
         "math-depth", "math-style",
+        "user-select", "forced-color-adjust", "app-region", "resize",
+        "flex-line-count",
+        "-webkit-box-align",
+        "text-spacing-trim", "text-fit", "object-view-box", "scroll-initial-target", "interactivity",
     ];
 
     private static readonly Dictionary<string, PropertyId> ByName = BuildByName();
@@ -396,12 +416,12 @@ internal static class Properties
             or PropertyId.TextShadow or PropertyId.ImageRendering or PropertyId.ListStyleImage or PropertyId.ImageOrientation
             or PropertyId.TextUnderlineOffset or PropertyId.TextUnderlinePosition or PropertyId.WordSpaceTransform
             or PropertyId.TextFillColor or PropertyId.TextEmphasisStyle or PropertyId.TextEmphasisColor or PropertyId.TextEmphasisPosition
-            or PropertyId.FontVariantLigatures or PropertyId.FontVariantCaps or PropertyId.FontVariantNumeric or PropertyId.FontVariantEastAsian or PropertyId.FontVariantPosition or PropertyId.FontVariantAlternates or PropertyId.FontFeatureSettings or PropertyId.FontSynthesisPosition or PropertyId.TextWrapStyle or PropertyId.FontLanguageOverride or PropertyId.TextBoxEdge or PropertyId.HyphenateCharacter or PropertyId.TextAutospace or PropertyId.HangingPunctuation
-            or PropertyId.FontVariantLigatures or PropertyId.FontVariantCaps or PropertyId.FontVariantNumeric or PropertyId.FontVariantEastAsian or PropertyId.FontVariantPosition or PropertyId.FontVariantAlternates or PropertyId.FontFeatureSettings or PropertyId.FontPalette or PropertyId.MathDepth or PropertyId.MathStyle or PropertyId.FontSynthesisPosition or PropertyId.TextWrapStyle or PropertyId.FontLanguageOverride or PropertyId.TextBoxEdge or PropertyId.HyphenateCharacter
+            or PropertyId.FontVariantLigatures or PropertyId.FontVariantCaps or PropertyId.FontVariantNumeric or PropertyId.FontVariantEastAsian or PropertyId.FontVariantPosition or PropertyId.FontVariantAlternates or PropertyId.FontVariantEmoji or PropertyId.FontFeatureSettings or PropertyId.FontSynthesisPosition or PropertyId.TextWrapStyle or PropertyId.FontLanguageOverride or PropertyId.TextBoxEdge or PropertyId.HyphenateCharacter or PropertyId.TextAutospace or PropertyId.TextSpacingTrim or PropertyId.TextFit or PropertyId.HangingPunctuation
+            or PropertyId.FontVariantLigatures or PropertyId.FontVariantCaps or PropertyId.FontVariantNumeric or PropertyId.FontVariantEastAsian or PropertyId.FontVariantPosition or PropertyId.FontVariantAlternates or PropertyId.FontVariantEmoji or PropertyId.FontFeatureSettings or PropertyId.FontPalette or PropertyId.MathDepth or PropertyId.MathStyle or PropertyId.FontSynthesisPosition or PropertyId.TextWrapStyle or PropertyId.FontLanguageOverride or PropertyId.TextBoxEdge or PropertyId.HyphenateCharacter
             or PropertyId.TextDecorationSkipInk or PropertyId.RubyAlign or PropertyId.RubyPosition or PropertyId.RubyOverhang or PropertyId.RubyMerge
             or PropertyId.WordBreak or PropertyId.OverflowWrap or PropertyId.LineBreak or PropertyId.Hyphens or PropertyId.TabSize
             or PropertyId.TextAlignLast or PropertyId.TextJustify or PropertyId.TextTransform
-            or PropertyId.BorderCollapse or PropertyId.BorderSpacing or PropertyId.EmptyCells or PropertyId.CaptionSide or PropertyId.PointerEvents or PropertyId.AccentColor or PropertyId.CaretColor or PropertyId.ColorScheme or PropertyId.Cursor or PropertyId.ScrollbarColor or PropertyId.Page or PropertyId.FontVariationSettings or PropertyId.FontOpticalSizing or PropertyId.Quotes or PropertyId.FontSynthesisWeight or PropertyId.FontSynthesisStyle or PropertyId.FontSynthesisSmallCaps or PropertyId.FontKerning or PropertyId.FontSizeAdjust or PropertyId.WritingMode or PropertyId.TextOrientation or PropertyId.TextCombineUpright or PropertyId.BlockEllipsis => true,
+            or PropertyId.BorderCollapse or PropertyId.BorderSpacing or PropertyId.EmptyCells or PropertyId.CaptionSide or PropertyId.PointerEvents or PropertyId.AccentColor or PropertyId.CaretColor or PropertyId.ColorScheme or PropertyId.Cursor or PropertyId.ScrollbarColor or PropertyId.Page or PropertyId.FontVariationSettings or PropertyId.FontOpticalSizing or PropertyId.Quotes or PropertyId.FontSynthesisWeight or PropertyId.FontSynthesisStyle or PropertyId.FontSynthesisSmallCaps or PropertyId.FontKerning or PropertyId.FontSizeAdjust or PropertyId.WritingMode or PropertyId.TextOrientation or PropertyId.TextCombineUpright or PropertyId.BlockEllipsis or PropertyId.ForcedColorAdjust or PropertyId.Interactivity => true,
         _ => false,
     };
 
@@ -415,6 +435,9 @@ internal static class Properties
 
         // CSS Text 3 §5.5: word-wrap is a legacy alias of overflow-wrap.
         map["word-wrap"] = PropertyId.OverflowWrap;
+
+        // CSS Compatibility §3: -webkit-user-select is a legacy alias of user-select.
+        map["-webkit-user-select"] = PropertyId.UserSelect;
 
         return map;
     }

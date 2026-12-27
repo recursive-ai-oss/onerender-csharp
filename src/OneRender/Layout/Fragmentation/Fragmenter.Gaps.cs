@@ -1,4 +1,5 @@
 using OneRender.Style;
+using OneRender.Tree;
 
 namespace OneRender.Layout;
 
@@ -76,7 +77,7 @@ internal sealed partial class Fragmenter
         // Multi-column 1 §4: a column rule's endpoints lie at the opposing content edges of the container, so the columns of the last
         // run reach the container's content bottom when it is taller than they are (a balanced container with a set height).
         int lastChild = tree.LastChildOf(root);
-        if (!(plan.Nested && plan.ContentRows < plan.SubRows) && lastChild >= 0 && (FragmentKind)tree.KindOf(lastChild) == FragmentKind.Column)
+        if (!(plan.Wrap && !plan.Nested) && !(plan.Nested && plan.ContentRows < plan.SubRows) && lastChild >= 0 && (FragmentKind)tree.KindOf(lastChild) == FragmentKind.Column)
         {
             double contentBottom = tree.BorderBoxOf(root).Height - tree.BorderOf(root).Bottom - tree.PaddingOf(root).Bottom;
             if (contentBottom > _mcBottom[rows - 1])
@@ -126,7 +127,7 @@ internal sealed partial class Fragmenter
     {
         GapJoiner s = _joiner;
         // Overflow columns (an out-of-flow box that makes more fragmentainers than the count) carry rules between them too.
-        int n = plan.Columns;
+        int n = plan.Wrap && plan.PerRow > 0 ? plan.PerRow : plan.Columns;
         if (plan.SpanCount > 0 && plan.Stride > 0)
         {
             // The plan counts the columns of every run together; a run has the columns the count (or else what it holds) gives it.
@@ -185,7 +186,9 @@ internal sealed partial class Fragmenter
                         double crossE = r < r1 ? _mcTop[r + 1] - _mcBottom[r] : 0;
                         double ruleS = r > r0 ? other.ValueWidthOf(_mcOrd[r - 1], totalRowGaps) : 0;
                         double ruleE = r < r1 ? other.ValueWidthOf(_mcOrd[r], totalRowGaps) : 0;
-                        s.Add(_mcTop[r], _mcBottom[r], r > r0, r < r1, crossS, crossE, ruleS, ruleE);
+                        // CSS Gaps 1 §3.3: an end of the gap is a junction only where a painted segment of the row gap touches it.
+                        bool joinS = r > r0 && McRowTouches(in v, r - 1, g, n), joinE = r < r1 && McRowTouches(in v, r, g, n);
+                        s.Add(_mcTop[r], _mcBottom[r], joinS, joinE, crossS, crossE, ruleS, ruleE);
                         s.Visible[s.N - 1] = vis switch
                         {
                             RuleVisibilityKind.All => true,
@@ -195,7 +198,7 @@ internal sealed partial class Fragmenter
                     }
 
                     double cx = McGapLeft(in plan, g) + (gapW / 2);
-                    s.Emit(tree, 0, plan.Rtl ? n - 2 - g : g, n - 1, cx, brk, in ins, false, 0, gapW);
+                    s.Emit(tree, 0, g, n - 1, cx, brk, in ins, false, 0, gapW);
                 }
 
                 r0 = r1 + 1;
@@ -225,7 +228,7 @@ internal sealed partial class Fragmenter
                 }
 
                 double cx = McGapLeft(in plan, g) + (gapW / 2);
-                s.Emit(tree, 0, plan.Rtl ? n - 2 - g : g, n - 1, cx, brk, in ins, false, 0, gapW);
+                s.Emit(tree, 0, g, n - 1, cx, brk, in ins, false, 0, gapW);
             }
 
             return;
@@ -241,28 +244,58 @@ internal sealed partial class Fragmenter
             s.Reset();
             double at = plan.ContentLeft, prevW = 0;
             bool hadJ = false;
-            // The column gaps that abut this row gap, left to right.
+            int segCol = 0;
+            // The column gaps that abut this row gap, in flow order; right-to-left rows are laid out from their start, as if left-to-right,
+            // and mirrored when emitted, so that start and end insets fall on the right sides.
             for (int k = 0; k < n - 1; k++)
             {
-                int g = plan.Rtl ? n - 2 - k : k;
+                int g = k;
                 bool exists = g + 1 < _mcCols[r] || g + 1 < _mcCols[r + 1];
                 if (!exists && v.ColumnRuleVisibility != RuleVisibilityKind.All)
                 {
                     continue;
                 }
 
-                double j0 = McGapLeft(in plan, g);
+                double j0 = plan.ContentLeft + (g * plan.Stride) + plan.ColW;
                 double colRule = other.ValueWidthOf(g, n - 1);
                 s.Add(at, j0, hadJ, true, prevW, gapW, colRule, colRule);
+                s.Visible[s.N - 1] = McRowSegmentVisible(vis, r, segCol);
+                segCol = k + 1;
                 at = j0 + gapW;
                 prevW = gapW;
                 hadJ = true;
             }
 
             s.Add(at, contentR, hadJ, false, prevW, 0, other.ValueWidthOf(0, n - 1), 0);
+            s.Visible[s.N - 1] = McRowSegmentVisible(vis, r, segCol);
             double cross = (_mcBottom[r] + _mcTop[r + 1]) / 2;
-            s.Emit(tree, 1, _mcOrd[r], totalRowGaps, cross, brk, in ins, false, 0, _mcTop[r + 1] - _mcBottom[r]);
+            s.Emit(tree, 1, _mcOrd[r], totalRowGaps, cross, brk, in ins, plan.Rtl, (2 * plan.ContentLeft) + plan.ContentW, _mcTop[r + 1] - _mcBottom[r], true);
         }
+    }
+
+    // Whether a painted segment of the row gap after row r touches the column gap after flow column g.
+    private bool McRowTouches(in ComputedValues v, int r, int g, int n)
+    {
+        if (v.RowRules.NeverPaints)
+        {
+            return false;
+        }
+
+        RuleVisibilityKind rv = v.RowRuleVisibility == RuleVisibilityKind.Normal ? RuleVisibilityKind.All : v.RowRuleVisibility;
+        return McRowSegmentVisible(rv, r, g) || McRowSegmentVisible(rv, r, Math.Min(g + 1, n - 1));
+    }
+
+    // CSS Gaps 1 §3.4: a row gap segment beside the column with flow index `flow` is painted by `all` always, by `around` when the column holds content
+    // in the row above or below, and by `between` when it does in both.
+    private bool McRowSegmentVisible(RuleVisibilityKind vis, int r, int flow)
+    {
+        if (vis == RuleVisibilityKind.All)
+        {
+            return true;
+        }
+
+        bool above = flow < _mcCols[r], below = flow < _mcCols[r + 1];
+        return vis == RuleVisibilityKind.Around ? above || below : above && below;
     }
 
     // The left edge of the gap after column g in flow order.
@@ -271,18 +304,62 @@ internal sealed partial class Fragmenter
         : plan.ContentLeft + (g * plan.Stride) + plan.ColW;
 
     // Percentage insets resolve against a gap that a break cuts off; they count as none here.
-    private static double FixedInset(RuleInset i) => i.OverlapJoin || i.Percent ? 0 : i.Value;
+    private static double FixedInset(RuleInset i) => i.OverlapJoin || i.Percent != 0 ? 0 : i.Px;
 
     private GapRuleRecord[] _gapSplit = new GapRuleRecord[16];
     private const int MaxLostGaps = 64;
     private double[] _gapLost = new double[16];
+
+    private double[] _gapReach = new double[16];
+
+    // Content that cannot be cut (CSS Break 3 §4.1) runs past the end of the piece it starts in, and the rules beside it run with
+    // it: the furthest such end for each piece of the container, in the container's own coordinates.
+    private void NoteGapReach(int firstChild, int pbase, int count, int kS, double cTop, in AFrame p)
+    {
+        if (_gapReach.Length < count)
+        {
+            _gapReach = new double[Math.Max(count, _gapReach.Length * 2)];
+        }
+
+        Array.Clear(_gapReach, 0, count);
+        for (int ch = firstChild; ch >= 0; ch = _t.NextSiblingOf(ch))
+        {
+            if ((FragmentKind)_t.KindOf(ch) != FragmentKind.Box)
+            {
+                continue;
+            }
+
+            Box b = _boxes.Make(_t.BoxOf(ch));
+            if ((b.Flags & BoxTraits.OutOfFlow) != 0 || !IsMono(ch, b))
+            {
+                continue;
+            }
+
+            Rect r = _t.BorderBoxOf(ch);
+            int lo = 0, hi = count - 1;
+            while (lo < hi)
+            {
+                int mid = (lo + hi + 1) / 2;
+                if (YsV(kS + mid, in p) - TV(kS + mid, in p) + _pcTop[_pieces[pbase + mid]] - cTop <= r.Y + 1e-3)
+                {
+                    lo = mid;
+                }
+                else
+                {
+                    hi = mid - 1;
+                }
+            }
+
+            _gapReach[lo] = Math.Max(_gapReach[lo], r.Bottom);
+        }
+    }
 
     /// <summary>
     /// CSS Gaps 1 §3 with CSS Break 3: the decorations of a grid or flex container were resolved on the unsplit box; each piece keeps the
     /// part that lies in its fragmentainer. A segment is cut where the break falls (no rule crosses a break), and a gap decoration across
     /// the other axis stays with the piece that holds its center line. Gap numbers are kept, so a gap lost to a break still uses up its value.
     /// </summary>
-    private void SplitGapRules(int c, int pbase, int count, int kS, int kE, double cTop, double cBot, in AFrame p)
+    private void SplitGapRules(int c, int firstChild, int pbase, int count, int kS, int kE, double cTop, double cBot, in AFrame p)
     {
         int n = _t.GapRulesOf(c, out int first);
         if (n == 0 || count < 2)
@@ -305,6 +382,8 @@ internal sealed partial class Fragmenter
         bool flex = gv.Display.Inside == InnerDisplay.Flex && !gv.Height.IsAuto;
         bool column = gv.FlexDirection is FlexDirectionKind.Column or FlexDirectionKind.ColumnReverse;
         double used = 0;
+        NoteGapReach(firstChild, pbase, count, kS, cTop, in p);
+        double drawn = 0; // how far the earlier pieces' rules already run beside content that overflowed them
         for (int j = 0; j < count; j++)
         {
             int k = kS + j;
@@ -312,18 +391,14 @@ internal sealed partial class Fragmenter
             // The box-relative position that is the top of the piece: what a break trims off the top of a fragmentainer is not in it.
             double lo = j == 0 ? 0 : YsV(k, in p) - TV(k, in p) + _pcTop[piece] - cTop;
             double hi = k == kE ? double.MaxValue : lo + _t.BorderBoxOf(piece).Height + _gridCut[j];
+            double reach = k == kE ? hi : Math.Max(hi, _gapReach[j]);
             // A flex container with a definite height measures its segments along the break axis in the block sizes the fragments consumed, not in where their
             // items sit: a break that trims a gap moves the items up, and a monolithic item that overflows its fragmentainer makes that
             // fragment longer, yet the segments run on from where the previous fragment's size ended (Break 3 §5.1).
             double loF = lo, hiF = hi;
             if (flex)
             {
-                double h = _t.BorderBoxOf(piece).Height;
-                for (int ch = _t.FirstChildOf(piece); ch >= 0; ch = _t.NextSiblingOf(ch))
-                {
-                    h = Math.Max(h, _t.BorderBoxOf(ch).Bottom);
-                }
-
+                double h = Math.Max(_t.BorderBoxOf(piece).Height, k == kE ? 0 : reach - lo);
                 loF = used;
                 hiF = k == kE ? double.MaxValue : used + h;
                 used += h;
@@ -376,7 +451,7 @@ internal sealed partial class Fragmenter
                 {
                     // Only a segment that runs to the end of the content (a rule between the lines of a column flex container) follows the consumed sizes.
                     bool full = flex && column && r.End >= fullEnd - 1e-3;
-                    double loA = full ? loF : lo, hiA = full ? hiF : hi;
+                    double loA = full ? loF : lo, hiA = full ? hiF : reach;
                     double sS = r.Start, sE = r.End;
                     bool metS = false, metE = false;
                     RuleInsets jins = r.Axis == 0 ? gv.ColumnRuleInsets : gv.RowRuleInsets;
@@ -395,7 +470,7 @@ internal sealed partial class Fragmenter
                         }
                     }
 
-                    double a = Math.Max(sS, loA), b = Math.Min(sE, hiA);
+                    double a = Math.Max(sS, full ? loA : Math.Max(loA, drawn)), b = Math.Min(sE, hiA);
                     if (!(b > a))
                     {
                         continue;
@@ -427,6 +502,7 @@ internal sealed partial class Fragmenter
             }
 
             _t.EndGapRules();
+            drawn = Math.Max(drawn, reach > hi ? reach : 0);
         }
     }
 }

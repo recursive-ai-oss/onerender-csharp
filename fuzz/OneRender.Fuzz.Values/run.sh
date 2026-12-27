@@ -6,7 +6,8 @@
 # inputs land in <out-dir>/crashes; the log and headline numbers (executions, coverage features, crash count) in
 # <out-dir>/fuzz.log and <out-dir>/result.txt. One process only; at most 3600 s per call (reuse <out-dir>/corpus to continue).
 # Everything is built under $ONERENDER_FUZZ_HOME (default ~/onerender/fuzz). Environment: FUZZ_MAX_LEN (default 4096),
-# FUZZ_SEED (default 1), SKIP_BUILD=1 to reuse the last build.
+# FUZZ_SEED (default 1), SKIP_BUILD=1 to reuse the last build, FUZZ_REPLAY_LIMIT (default 300): the seconds allowed for replaying
+# the corpus before <seconds> starts (../bounded.sh).
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 TARGET=${1:?usage: run.sh <target> <seconds> <seed-dir> <out-dir>}
@@ -43,10 +44,11 @@ EOT
 chmod +x "$OUT/target.sh"
 
 set +e
-"$LIBFUZZER_DOTNET" --target_path="$OUT/target.sh" \
-    -max_total_time="$SECONDS_TO_RUN" -max_len="${FUZZ_MAX_LEN:-4096}" -seed="${FUZZ_SEED:-1}" \
+source "$ROOT/fuzz/bounded.sh"
+fuzz_bounded "$SECONDS_TO_RUN" "$OUT/fuzz.log" "$LIBFUZZER_DOTNET" --target_path="$OUT/target.sh" \
+    -max_len="${FUZZ_MAX_LEN:-4096}" -seed="${FUZZ_SEED:-1}" \
     -timeout=30 -rss_limit_mb=2048 -artifact_prefix="$OUT/crashes/" -print_final_stats=1 \
-    "$OUT/corpus" > "$OUT/fuzz.log" 2>&1
+    "$OUT/corpus" > /dev/null
 STATUS=$?
 set -e
 
@@ -55,6 +57,7 @@ set -e
     grep -E '^stat::number_of_executed_units' "$OUT/fuzz.log" | tail -1 | sed 's/^stat:://'
     grep -E '^stat::average_exec_per_sec' "$OUT/fuzz.log" | tail -1 | sed 's/^stat:://'
     grep -oE 'cov: [0-9]+ ft: [0-9]+ corp: [0-9]+/[0-9]+[a-zA-Z]*' "$OUT/fuzz.log" | tail -1
+    echo "$FUZZ_TIMES"
     echo "crash artifacts: $(find "$OUT/crashes" -type f | wc -l)"
 } 2>/dev/null | tee "$OUT/result.txt"
 exit $STATUS

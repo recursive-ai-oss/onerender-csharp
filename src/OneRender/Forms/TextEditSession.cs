@@ -1,5 +1,6 @@
 using System.Globalization;
 using OneRender.Interaction;
+using OneRender.Layout;
 
 namespace OneRender.Forms;
 
@@ -45,7 +46,7 @@ internal abstract class EditHost
 internal sealed class TextEditSession
 {
     private const double BlinkHalfPeriod = 500;
-    private const char Bullet = '\u2022';
+    private readonly char _bullet;
 
     private char[] _display = new char[64];
     private int _displayLength;
@@ -55,8 +56,9 @@ internal sealed class TextEditSession
     private double _activity;
     private int _wordAnchorStart, _wordAnchorEnd, _granularity;
 
-    public TextEditSession(ControlKind kind)
+    public TextEditSession(ControlKind kind, char bullet = '\u2022')
     {
+        _bullet = bullet;
         Kind = kind;
         Multiline = kind == ControlKind.TextArea;
         Password = kind == ControlKind.Password;
@@ -107,6 +109,28 @@ internal sealed class TextEditSession
     /// <summary>The value at the moment the control got focus, for deciding whether to fire <c>change</c>.</summary>
     public string? ValueAtFocus { get; set; }
 
+    // The value the document holds for the control, as far as the page knows: null while it holds none (the dirty value flag is not set).
+    public string? DocumentValue { get; set; }
+
+    // Whether the cascade last saw the control empty, and whether the page ever told it the value.
+    public bool CascadeEmpty { get; set; }
+
+    public bool FedCascade { get; set; }
+
+    // Whether the text is what the user left there: a value replaced since is not. Only such a value can be too long (HTML §4.10.19.3).
+    private int _typedAt = -1;
+
+    public bool UserEdited => _typedAt == Editor.ValueSets;
+
+    public void NoteUserEdit() => _typedAt = Editor.ValueSets;
+
+    // Ends a composition without events and without committing it, for a value that comes from the document.
+    public void DropComposition()
+    {
+        Composing = false;
+        PreeditLength = 0;
+    }
+
     // ------------------------------------------------------------------ display text
 
     public void RebuildDisplay()
@@ -134,7 +158,7 @@ internal sealed class TextEditSession
         _displayLength = len;
         if (Password)
         {
-            _display.AsSpan(0, len).Fill(Bullet);
+            _display.AsSpan(0, len).Fill(_bullet);
         }
         else if (!Multiline)
         {
@@ -178,6 +202,7 @@ internal sealed class TextEditSession
         TextEditView w = View;
         int caret = Composing ? ReplaceStart + _preeditCaret : Editor.Focus;
         w.CaretOffset = caret;
+        w.KeepScroll = false;
         w.SelectionStart = Composing ? caret : ToDisplay(Editor.Start);
         w.SelectionEnd = Composing ? caret : ToDisplay(Editor.End);
         w.CompositionStart = Composing ? ReplaceStart : -1;
@@ -196,7 +221,7 @@ internal sealed class TextEditSession
     public bool UpdateBlink(double time)
     {
         double elapsed = Math.Max(0, time - _activity);
-        bool visible = Editor.IsCollapsed && (View.Caret.Manual || Math.Floor(elapsed / BlinkHalfPeriod) % 2 == 0);
+        bool visible = !ReadOnly && Editor.IsCollapsed && (View.Caret.Manual || Math.Floor(elapsed / BlinkHalfPeriod) % 2 == 0);
         if (Composing)
         {
             visible = Math.Floor(elapsed / BlinkHalfPeriod) % 2 == 0;
@@ -330,7 +355,7 @@ internal sealed class TextEditSession
     }
 
     /// <summary>Inserts text at the selection (<c>insertText</c>, <c>insertFromPaste</c> and the like).</summary>
-    public bool Insert(EditHost h, ReadOnlySpan<char> text, string inputType, string? data, TextEditor.EditKind kind, double time)
+    public bool Insert(EditHost h, ReadOnlySpan<char> text, string inputType, string? data, TextEditor.EditKind kind, double time, string? clipboardWas = null)
     {
         if (!Editable || Composing)
         {
@@ -349,7 +374,7 @@ internal sealed class TextEditSession
             return true;
         }
 
-        if (!h.BeforeInput(inputType, data, false, time))
+        if (!h.BeforeInput(inputType, data, false, time) || (clipboardWas is not null && h.Clipboard?.GetText() != clipboardWas))
         {
             return true;
         }
@@ -374,7 +399,26 @@ internal sealed class TextEditSession
         }
 
         // Input Events 2 §5: the beforeinput of a deletion fires even when there is nothing to delete (Backspace at the start); no input follows.
-        if (!h.BeforeInput(inputType, null, false, time) || s >= e)
+        int set = Editor.ValueSets;
+        if (!h.BeforeInput(inputType, null, false, time))
+        {
+            return true;
+        }
+
+        if (set != Editor.ValueSets)
+        {
+            // A listener replaced the value: the deletion is made in the new one, from where the caret is now, as browsers do.
+            (s, e) = !Editor.IsCollapsed ? (Editor.Start, Editor.End) : inputType switch
+            {
+                "deleteContentBackward" => (Editor.PreviousBackspaceStop(Editor.Focus), Editor.Focus),
+                "deleteWordBackward" => (Editor.PreviousWord(Editor.Focus), Editor.Focus),
+                "deleteContentForward" => (Editor.Focus, Editor.NextCluster(Editor.Focus)),
+                "deleteWordForward" => (Editor.Focus, Editor.NextWord(Editor.Focus)),
+                _ => (Editor.Focus, Editor.Focus),
+            };
+        }
+
+        if (s >= e)
         {
             return true;
         }
@@ -390,7 +434,23 @@ internal sealed class TextEditSession
     }
 
     /// <summary>Deletes the dragged selection after a move dropped elsewhere (<c>deleteByDrag</c>).</summary>
-    public bool DeleteByDrag(EditHost h, int start, int end, double time) => DeleteRange(h, start, end, "deleteByDrag", TextEditor.EditKind.Other, time);
+    public bool DeleteByDrag(EditHost h, int start, int end, double time)
+    {
+        bool done = DeleteRange(h, start, end, "deleteByDrag", TextEditor.EditKind.Other, time);
+        // A move inside one field is one step of undo: the drop's insertion and this deletion go back together.
+        if (_dropDepth >= 0 && Editor.UndoDepth == _dropDepth + 1)
+        {
+            Editor.JoinWithPrevious();
+        }
+
+        _dropDepth = -1;
+        return done;
+    }
+
+    private int _dropDepth = -1;
+
+    /// <summary>Notes that text dropped into this field was just inserted, so a following <see cref="DeleteByDrag"/> joins it in the undo history.</summary>
+    public void NoteDrop() => _dropDepth = Editor.UndoDepth;
 
     public bool Undo(EditHost h, double time) => History(h, redo: false, time);
 
@@ -453,7 +513,7 @@ internal sealed class TextEditSession
 
         if (ctrl && !alt)
         {
-            switch (key)
+            switch (k.ShortcutKey)
             {
                 case "a":
                 case "A":
@@ -513,6 +573,24 @@ internal sealed class TextEditSession
                     to = Vertical(h, up ? -1 : 1);
                 }
 
+                double keep = _goalX;
+                SetSelection(h, shift ? ed.Anchor : to, to, true, time);
+                _goalX = keep;
+                return true;
+            }
+
+            case "PageUp":
+            case "PageDown":
+            {
+                // A single-line field has no page to move by; Chrome leaves the caret alone there.
+                if (!Multiline || ctrl || alt)
+                {
+                    return false;
+                }
+
+                bool up = key == "PageUp";
+                int from = shift ? ed.Focus : (up ? ed.Start : ed.End);
+                int to = PageTarget(h, up, from, shift);
                 double keep = _goalX;
                 SetSelection(h, shift ? ed.Anchor : to, to, true, time);
                 _goalX = keep;
@@ -603,16 +681,101 @@ internal sealed class TextEditSession
         return ToCommitted(Math.Min(target, _displayLength));
     }
 
+    /// <summary>How the page should scroll the control after the last page key (see <see cref="TakePageScroll"/>).</summary>
+    public enum PageScrollKind : byte
+    {
+        /// <summary>Keep the caret in view with the least scrolling, as any caret move does.</summary>
+        Reveal,
+
+        /// <summary>Scroll so the caret line sits at the top of the padding box.</summary>
+        AlignCaretTop,
+
+        /// <summary>The caret did not move (the box is shorter than a line): scroll by <see cref="PageScrollDelta"/>.</summary>
+        By,
+    }
+
+    private PageScrollKind _pageScroll;
+
+    /// <summary>The distance of a <see cref="PageScrollKind.By"/> scroll in CSS px; negative scrolls up.</summary>
+    public double PageScrollDelta { get; private set; }
+
+    /// <summary>Returns how the last key wants the control scrolled and resets it to <see cref="PageScrollKind.Reveal"/>.</summary>
+    public PageScrollKind TakePageScroll()
+    {
+        PageScrollKind k = _pageScroll;
+        _pageScroll = PageScrollKind.Reveal;
+        return k;
+    }
+
+    // PageUp/PageDown in a textarea, as probed in Chrome 149 (documented in docs/forms.md): the caret moves by floor(0.875 x clientHeight / line height)
+    // lines, keeping the goal column; landing on the first or last line puts it at the start or end of the text. Without Shift the control then
+    // scrolls so the caret line is at the top of the padding box; with Shift it scrolls only as far as keeping the caret in view needs.
+    private int PageTarget(EditHost h, bool up, int from, bool shift)
+    {
+        _pageScroll = PageScrollKind.Reveal;
+        TextGeometry g = h.Geometry;
+        int disp = ToDisplay(from);
+        if (!g.IsValid || !g.TryClientRect(out Rect client) || !g.TryCaret(disp, out double x, out double y, out _))
+        {
+            return from;
+        }
+
+        if (double.IsNaN(_goalX))
+        {
+            _goalX = x;
+        }
+
+        double pitch = g.LinePitchAt(disp);
+        if (pitch <= 0)
+        {
+            return from;
+        }
+
+        double step = Math.Floor(client.Height * 0.875);
+        int lines = (int)Math.Floor(step / pitch);
+        if (lines == 0)
+        {
+            _pageScroll = PageScrollKind.By;
+            PageScrollDelta = up ? -step : step;
+            return from;
+        }
+
+        double ty = y + ((up ? -lines : lines) * pitch);
+        g.TryCaret(0, out _, out double firstY, out _);
+        g.TryCaret(_displayLength, out _, out double lastY, out _);
+        int target;
+        if (up && ty <= firstY + 0.5)
+        {
+            target = 0;
+        }
+        else if (!up && ty >= lastY - 0.5)
+        {
+            target = Editor.Length;
+        }
+        else
+        {
+            target = ToCommitted(Math.Min(g.OffsetAt(_goalX, ty + (pitch / 2)), _displayLength));
+        }
+
+        if (!shift && target != from)
+        {
+            _pageScroll = PageScrollKind.AlignCaretTop;
+        }
+
+        return target;
+    }
+
     private int VisualLineStart(EditHost h, int offset)
     {
         TextGeometry g = h.Geometry;
-        return g.IsValid ? ToCommitted(g.LineStart(ToDisplay(offset))) : Editor.LineStart(offset);
+        // An empty line has no text to lay out, so a visual line is also held within the hard line of the offset.
+        return g.IsValid ? Math.Max(ToCommitted(g.LineStart(ToDisplay(offset))), Editor.LineStart(offset)) : Editor.LineStart(offset);
     }
 
     private int VisualLineEnd(EditHost h, int offset)
     {
         TextGeometry g = h.Geometry;
-        return g.IsValid ? ToCommitted(g.LineEnd(ToDisplay(offset))) : Editor.LineEnd(offset);
+        return g.IsValid ? Math.Clamp(ToCommitted(g.LineEnd(ToDisplay(offset))), Editor.LineStart(offset), Editor.LineEnd(offset)) : Editor.LineEnd(offset);
     }
 
     // ------------------------------------------------------------------ clipboard
@@ -636,15 +799,16 @@ internal sealed class TextEditSession
 
     public void Paste(EditHost h, double time)
     {
+        // What a listener writes to the clipboard while the paste is under way is not pasted, and neither is what it replaced.
+        string? text = h.Clipboard?.GetText();
         if (!Editable || !h.ClipboardEvent("paste", time))
         {
             return;
         }
 
-        string? text = h.Clipboard?.GetText();
         if (!string.IsNullOrEmpty(text))
         {
-            Insert(h, text, "insertFromPaste", text, TextEditor.EditKind.Other, time);
+            Insert(h, text, "insertFromPaste", text, TextEditor.EditKind.Other, time, clipboardWas: text);
         }
     }
 
@@ -757,7 +921,16 @@ internal sealed class TextEditSession
         string data = room == preedit.Length ? preedit : preedit[..room];
         // UI Events §5.7: compositionupdate comes first, then the Input Events beforeinput of the same change.
         h.Composition("compositionupdate", data, time);
+        int set = Editor.ValueSets;
         h.BeforeInput("insertCompositionText", data, true, time);
+        if (set != Editor.ValueSets)
+        {
+            // A listener replaced the value: the composition goes on at the caret in the new one.
+            Composing = true;
+            ReplaceStart = Editor.Start;
+            ReplaceEnd = Editor.End;
+        }
+
         if (_preedit.Length < data.Length)
         {
             _preedit = new char[Math.Max(data.Length, _preedit.Length * 2)];
@@ -810,8 +983,13 @@ internal sealed class TextEditSession
         }
 
         h.Composition("compositionupdate", committed, time);
+        int set = Editor.ValueSets;
         h.BeforeInput("insertCompositionText", committed, true, time);
         int s = ReplaceStart, e = Math.Min(ReplaceEnd, Editor.Length);
+        if (set != Editor.ValueSets)
+        {
+            (s, e) = (Editor.Start, Editor.End);
+        }
         Composing = false;
         PreeditLength = 0;
         Editor.Replace(s, e, committed, TextEditor.EditKind.Typing);
@@ -821,6 +999,34 @@ internal sealed class TextEditSession
         h.Sync();
         h.Input("insertCompositionText", committed, true, time);
         h.Composition("compositionend", committed, time);
+        return true;
+    }
+
+    /// <summary>
+    /// Keeps the preedit as the text it shows when the control loses focus mid-composition (UI Events: the composition ends; Chrome confirms
+    /// the text and fires only <c>compositionend</c>, with no further <c>beforeinput</c>, <c>input</c> or <c>compositionupdate</c>).
+    /// </summary>
+    public bool CompositionConfirm(EditHost h, double time)
+    {
+        if (!Composing)
+        {
+            return false;
+        }
+
+        string text = Filter(Display.Slice(ReplaceStart, PreeditLength)).ToString();
+        int s = ReplaceStart, e = Math.Min(ReplaceEnd, Editor.Length);
+        Composing = false;
+        PreeditLength = 0;
+        if (text.Length > 0)
+        {
+            Editor.Replace(s, e, text, TextEditor.EditKind.Typing);
+        }
+
+        Touch(time);
+        RebuildDisplay();
+        UpdateView(time);
+        h.Sync();
+        h.Composition("compositionend", text, time);
         return true;
     }
 

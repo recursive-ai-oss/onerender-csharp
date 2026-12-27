@@ -36,7 +36,12 @@ public sealed partial class BlockLayoutEngine : ILayoutEngine, IExclusionSpace, 
     private int _counter;
     private int _depth;
     private bool _depthReported;
+    private readonly StackRelay _relay = new();
+
+    /// <summary>For tests: the threads this engine's nested work moves to when the stack runs low.</summary>
+    internal StackRelay Relay => _relay;
     private bool _shrinkNext;
+    private BoxTree? _laidOut;
 
     /// <summary>Creates a block layout that uses <see cref="InlineLayoutEngine"/> for inline content.</summary>
     public BlockLayoutEngine()
@@ -90,7 +95,17 @@ public sealed partial class BlockLayoutEngine : ILayoutEngine, IExclusionSpace, 
         public bool Clamp;
         public bool ClampAuto;
         public bool ClampNotImmediate;
+        public int ClampAfterBox;
+        public bool ClampAfterOpened;
         public int ClampLeft;
+
+        // -webkit-line-clamp: content after the clamp point is laid out, and Done says the point has been passed. Cut is set on the
+        // frames that hold the point: their height ends at CutCursor although Cursor goes on.
+        public bool ClampKeeps;
+        public bool ClampDone;
+        public bool Cut;
+        public double CutCursor;
+        public int CutLast; // the last child fragment before the clamp point, -1 when there is none
         // Lines still to be balanced when the clamp point was chosen before balancing (0: as many as the clamp keeps).
         public int BalanceLeft;
 
@@ -101,6 +116,9 @@ public sealed partial class BlockLayoutEngine : ILayoutEngine, IExclusionSpace, 
 
         // A table cell one of whose children resolved a percentage height against the cell's specified height.
         public bool PercentChild;
+
+        // A table that a flex container sized: the height it was given is that of the table wrapper box, captions included.
+        public bool WrapperHeight;
 
         // Border-box geometry relative to the parent fragment's border box. Y is final once TopPending is clear.
         public double X;
@@ -138,6 +156,8 @@ public sealed partial class BlockLayoutEngine : ILayoutEngine, IExclusionSpace, 
         // basis they resolve against instead.
         public bool QuirkPass;
         public double QuirkH;
+        // For a body that fills the root: the height its border box, less its margins, may not be under. NaN for every other box.
+        public double QuirkFill;
 
         // Offset of the end of the last in-flow child's border box from the content-box top.
         public double Cursor;
@@ -178,6 +198,9 @@ public sealed partial class BlockLayoutEngine : ILayoutEngine, IExclusionSpace, 
 
         // For a float: the margin run of the flow it sits in, set aside while its own content is laid out.
         public double SavedPos;
+        public double SavedFirmPos;
+        public double SavedFirmNeg;
+        public bool SavedClearedRun;
         public double SavedNeg;
 
         // For a box with clearance whose top is still pending: the bottom edge of the floats it clears, in block-formatting-context coordinates.
@@ -201,6 +224,12 @@ public sealed partial class BlockLayoutEngine : ILayoutEngine, IExclusionSpace, 
         public bool MemoRec;
         public bool MemoHit; // the children were copied from the earlier layout, already in their final places
         public MemoKey MemoKey;
+
+        // The layout from the change (BlockLayoutEngine.Relayout.cs): the inputs of an independent box are noted when it opens, and its answer when it closes.
+        public bool Asked;
+        public double AskW;
+        public double AskH;
+        public MemoKey AskKey;
     }
 
     /// <inheritdoc />
@@ -214,20 +243,81 @@ public sealed partial class BlockLayoutEngine : ILayoutEngine, IExclusionSpace, 
             throw new ArgumentException("The fragment tree belongs to another box tree.", nameof(output));
         }
 
+        _layoutSerial++;
         // Scrollbars take space that decides how content wraps, and whether a box needs one depends on that content, so a layout that
         // finds a scroll container whose bars changed is run again from scratch with the new bars (at most a few times: each pass only
         // adds or removes bars on boxes whose content moved).
         ScrollbarsBegin(boxes, in input);
-        for (int pass = 0; ; pass++)
+        _keepMeasures = false;
+        // Only the first layout of a box tree keeps paragraphs: a later one allocates nothing.
+        var paragraphs = ReferenceEquals(_laidOut, boxes) ? null : _inline as InlineLayoutEngine;
+        _laidOut = boxes;
+        paragraphs?.BeginLayout();
+        bool guessed = GuessViewportBar(boxes, in input), retried = false;
+        try
         {
-            ScrollbarsBeginPass(boxes, pass);
-            LayoutInput run = pass == 0 ? input : new LayoutInput(input.AvailableWidth, input.AvailableHeight, input.Fonts) { Scrollbars = input.Scrollbars };
-            LayoutPass(boxes, in run, output, cancellationToken);
-            if (!ScrollbarsEndPass(boxes, in input, output) || pass + 1 >= MaxScrollbarPasses)
+            for (int pass = 0; ; pass++)
             {
-                break;
+                // What a later pass would measure again with the same result is kept: everything but the boxes whose bars changed and those
+                // around them. A pass that was repeated with hints for columns or anchors measured under different ones.
+                if ((pass > 0 || retried) && KeepMeasuresAcrossPasses && !_passRepeated)
+                {
+                    KeepMeasures(boxes);
+                }
+
+                // A later scrollbar pass copies what the pass before it laid out, except the boxes whose bars changed and those around them.
+                // A pass repeated with hints laid out under others, so nothing is taken from it; it still records what the next change
+                // reuses: without that, the first change of any page that has a scrollbar lays the whole page out again.
+                _passGen = 0;
+                if (pass > 0)
+                {
+                    if (ReuseAcrossPasses && !_passRepeated && _memoValid)
+                    {
+                        DropRecordsAroundChangedBars(boxes);
+                    }
+                    else
+                    {
+                        _memoValid = false;
+                    }
+                }
+
+                _passRepeated = false;
+                ScrollbarsBeginPass(boxes, pass);
+                LayoutInput run = pass == 0 ? input : new LayoutInput(input.AvailableWidth, input.AvailableHeight, input.Fonts) { Reuse = input.Reuse, Scrollbars = input.Scrollbars };
+                LayoutPass(boxes, in run, output, cancellationToken);
+                if (guessed)
+                {
+                    guessed = false;
+                    if (!GuessHeld(boxes, in input, output))
+                    {
+                        // Start over as if nothing had been guessed. What was measured stands, as between any two scrollbar passes.
+                        pass = -1;
+                        retried = true;
+                        _memoValid = false;
+                        continue;
+                    }
+                }
+
+                if (!ScrollbarsEndPass(boxes, in input, output) || pass + 1 >= MaxScrollbarPasses)
+                {
+                    // A later pass wrote over an earlier pass of this same layout, so what it says it changed is not the change since the
+                    // layout before: nothing may be patched from it.
+                    if (pass > 0 || retried)
+                    {
+                        Delta.Reset(false);
+                    }
+
+                    break;
+                }
             }
         }
+        finally
+        {
+            paragraphs?.EndLayout();
+        }
+
+        _keepMeasures = false;
+        _passGen = 0;
     }
 
     private void LayoutPass(BoxTree boxes, in LayoutInput input, FragmentTree output, CancellationToken cancellationToken)
@@ -258,6 +348,8 @@ public sealed partial class BlockLayoutEngine : ILayoutEngine, IExclusionSpace, 
                     measured = true;
                 }
 
+                _passRepeated = true;
+                _keepMeasures = false;
                 var repeat = new LayoutInput(input.AvailableWidth, input.AvailableHeight, input.Fonts) { Scrollbars = input.Scrollbars };
                 _anFinalPass = _anWantN > 0;
                 try
@@ -279,6 +371,11 @@ public sealed partial class BlockLayoutEngine : ILayoutEngine, IExclusionSpace, 
     private void LayoutPassCore(BoxTree boxes, in LayoutInput input, FragmentTree output, CancellationToken cancellationToken)
     {
         _out = output;
+        _inMiniRun = false;
+        _aloneRun = false;
+        _seedX = _seedY = 0;
+        _outerCb = -1;
+        _measureNesting = 0;
         _recording = false;
         _boxes = boxes;
         _fonts = input.Fonts;
@@ -287,7 +384,7 @@ public sealed partial class BlockLayoutEngine : ILayoutEngine, IExclusionSpace, 
         _depth = 0;
         _depthReported = false;
         _sp = 0;
-        _pos = _neg = 0;
+        StrutClear();
         _bsp = 0;
         _floatCount = 0;
         _shapeCount = 0;
@@ -316,6 +413,7 @@ public sealed partial class BlockLayoutEngine : ILayoutEngine, IExclusionSpace, 
         }
 
         _out.Clear();
+        _out.Reserve(boxes.Count);
         _frag.ClearPlans();
         if (boxes.Root.IsNull)
         {
@@ -348,6 +446,7 @@ public sealed partial class BlockLayoutEngine : ILayoutEngine, IExclusionSpace, 
         }
 
         ResolveAbsolutes();
+        ResolveForeignObjects();
         if (boxes.ViewportGutterLeft > 0 && boxes.Root.Values.Position is PositionKind.Absolute or PositionKind.Fixed && _out.Count > 0)
         {
             // A positioned root sits in the viewport less its gutters, so the start gutter is free for it too (CSS Overflow 4 §3, CSS Position 3 §3.1).
@@ -356,6 +455,7 @@ public sealed partial class BlockLayoutEngine : ILayoutEngine, IExclusionSpace, 
         }
 
         ApplyColumns();
+        ApplyMovedOverflow();
         if (reuseRun)
         {
             EndReuse(boxes, in input, output);
@@ -387,6 +487,7 @@ public sealed partial class BlockLayoutEngine : ILayoutEngine, IExclusionSpace, 
     }
 
     private int _cbOverride = -1;
+    private int _tfOverride = -1;
 
     private Fragment RunIndependent(Box box, Fragment parent, double containingWidth, double containingHeight, out Insets margins)
     {
@@ -396,14 +497,56 @@ public sealed partial class BlockLayoutEngine : ILayoutEngine, IExclusionSpace, 
             return default;
         }
 
+        _relay.Enter();
+        try
+        {
+            return StackRelay.HasRoom
+                ? RunIndependentHere(box, parent, containingWidth, containingHeight, out margins)
+                : RunIndependentFurther(box, parent, containingWidth, containingHeight, out margins);
+        }
+        finally
+        {
+            _relay.Leave();
+        }
+    }
+
+    // The methods ending in "Further" hold the closure, so that the usual path allocates nothing.
+    private Fragment RunIndependentFurther(Box box, Fragment parent, double containingWidth, double containingHeight, out Insets margins)
+    {
+        Fragment result = default;
+        Insets m = default;
+        if (!_relay.TryRun(() => result = RunIndependentHere(box, parent, containingWidth, containingHeight, out m)))
+        {
+            ReportStackLimit();
+        }
+
+        margins = m;
+        return result;
+    }
+
+    private void ReportStackLimit()
+    {
+        if (!_depthReported)
+        {
+            _depthReported = true;
+            _boxes.Styled.Diagnostics.Add(DiagnosticKind.LimitExceeded, "content nested too deeply for the thread's stack is not laid out");
+        }
+    }
+
+    private Fragment RunIndependentHere(Box box, Fragment parent, double containingWidth, double containingHeight, out Insets margins)
+    {
+        margins = default;
         _depth++;
-        double savedPos = _pos, savedNeg = _neg;
-        _pos = _neg = 0;
+        double savedPos = _pos, savedNeg = _neg, savedFirmPos = _firmPos, savedFirmNeg = _firmNeg;
+        bool savedClearedRun = _clearedRun;
+        StrutClear();
         int baseSp = _sp;
         // A relatively positioned table row or row group is the containing block of the absolute boxes in its cells (CSS2 §10.1).
         int inheritedCb = _cbOverride >= 0 ? _cbOverride : _sp > 0 ? _frames[_sp - 1].CbFrag : -1;
         _cbOverride = -1;
-        int inheritedTf = _sp > 0 ? _frames[_sp - 1].TfFrag : -1;
+        // A positioned box is laid out after the flow, so what was around it is handed in.
+        int inheritedTf = _tfOverride >= 0 ? _tfOverride : _sp > 0 ? _frames[_sp - 1].TfFrag : -1;
+        _tfOverride = -1;
         int savedBsp = _bsp, savedFloats = _floatCount, savedLive = _liveCount, savedDef = _defCount;
         int savedFlex = _fxCount, savedItems = _itemTop, savedLines = _lineTop;
         PushFrame(new Frame
@@ -424,6 +567,7 @@ public sealed partial class BlockLayoutEngine : ILayoutEngine, IExclusionSpace, 
             // The frame stands for the box whose content this is, so percentage heights see what that box's children would (Quirks §3.5).
             QuirkPass = _quirks && _sp > 0 && _frames[_sp - 1].QuirkPass,
             QuirkH = _quirks && _sp > 0 ? _frames[_sp - 1].QuirkH : double.NaN,
+            QuirkFill = double.NaN,
             FirstBaseline = double.NaN,
         });
         _rootParent = parent;
@@ -475,6 +619,9 @@ public sealed partial class BlockLayoutEngine : ILayoutEngine, IExclusionSpace, 
         _lineTop = savedLines;
         _pos = savedPos;
         _neg = savedNeg;
+        _firmPos = savedFirmPos;
+        _firmNeg = savedFirmNeg;
+        _clearedRun = savedClearedRun;
         _depth--;
         return result;
     }
@@ -493,18 +640,6 @@ public sealed partial class BlockLayoutEngine : ILayoutEngine, IExclusionSpace, 
         _frames[_sp++] = frame;
     }
 
-    private void StrutAdd(double margin)
-    {
-        if (margin > _pos)
-        {
-            _pos = margin;
-        }
-        else if (margin < _neg)
-        {
-            _neg = margin;
-        }
-    }
-
     /// <summary>
     /// CSS2 §8.3.1: ends the run of adjoining margins and returns the offset it adds before the next border edge. When the
     /// current frame (and the frames above its first non-pending ancestor) were still waiting for their top margin to be settled,
@@ -513,7 +648,7 @@ public sealed partial class BlockLayoutEngine : ILayoutEngine, IExclusionSpace, 
     private double ResolveStrut()
     {
         double s = _pos + _neg;
-        _pos = _neg = 0;
+        StrutClear();
         int i = _sp - 1;
         if ((_frames[i].Flags & FrameFlags.TopPending) == 0)
         {

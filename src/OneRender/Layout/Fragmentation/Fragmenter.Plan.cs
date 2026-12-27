@@ -16,6 +16,9 @@ internal struct PlanInput
     public int Columns;
     public bool Balance;
     public double Height;
+
+    /// <summary><see cref="Height"/> is the container's maximum height, not its height: the columns end with their content below it.</summary>
+    public bool HeightIsMax;
     public double StripH;
 
     /// <summary>The fixed block size of every column (Multicol 2 column-height), or NaN when it follows the content or the container.</summary>
@@ -33,6 +36,15 @@ internal struct PlanInput
     /// next outer column.
     /// </summary>
     public bool Nested;
+
+    /// <summary>
+    /// A wrapping container inside a column-filling one: it lays out its own rows of columns (Multicol 2 column-wrap), and the outer
+    /// columns cut them between rows.
+    /// </summary>
+    public bool CutRows;
+
+    /// <summary>The nested container holds absolutely positioned boxes.</summary>
+    public bool NestOof;
 
     /// <summary>The room left in the outer column where the container's first row of columns starts.</summary>
     public double NestFirstH;
@@ -143,6 +155,7 @@ internal sealed partial class Fragmenter
     {
         PlanInput inp = input;
         UnshiftRelative(tree, inp.Frag, inp.ColW);
+        _overflownSpanners.Clear();
         if (!inp.Nested)
         {
             inp.StripH += LiftSpanners(tree, inp.Frag);
@@ -152,6 +165,7 @@ internal sealed partial class Fragmenter
         _parallelDone = 0;
         _ufN = 0;
         _ufBN = 0;
+        double unfoldedAt = double.NaN;
         while (true)
         {
             _flexCollect = true;
@@ -169,7 +183,17 @@ internal sealed partial class Fragmenter
                     continue;
                 }
 
+                if (inp.Balance && !inp.Wrap && !inp.Nested && !double.IsNaN(unfoldedAt) && _plans[_planN - 1].RowCount == 1)
+                {
+                    NoteUnfoldHeight(inp.Box, unfoldedAt, _rows[rowMark].H, _rows[rowMark].FkCount > inp.Columns);
+                }
+
                 return outH;
+            }
+
+            if (double.IsNaN(unfoldedAt))
+            {
+                unfoldedAt = _ufH;
             }
 
             // A flex container the plan cuts through was unfolded, so the strip changed: plan it again.
@@ -212,6 +236,19 @@ internal sealed partial class Fragmenter
         return false;
     }
 
+    // The column height as far as it is known before the content is cut, for the limit on repeated table groups: the set or definite
+    // height, and no more than an even share of the content when the columns are balanced.
+    private static double ExpectedColumnHeight(in PlanInput inp)
+    {
+        double h = !double.IsNaN(inp.ColHeight) ? inp.ColHeight : !double.IsNaN(inp.Height) ? inp.Height : double.PositiveInfinity;
+        if (inp.Nested)
+        {
+            h = Math.Min(h, inp.NestH);
+        }
+
+        return inp.Balance && inp.Columns > 0 ? Math.Min(h, inp.StripH / inp.Columns) : h;
+    }
+
     private double PlanOnce(FragmentTree tree, in PlanInput inp, CancellationToken ct)
     {
         bool wrap = inp.Wrap && inp.Columns > 0 && !double.IsNaN(inp.ColHeight);
@@ -224,7 +261,9 @@ internal sealed partial class Fragmenter
 
         _heightDefinite = definite;
         _collectNested = inp.Nested;
+        _repeatLimit = ExpectedColumnHeight(in inp) / 4;
         _floatsBreak = !inp.Balance;
+        _leadTop = double.NegativeInfinity;
         Collect(tree, inp.Frag, inp.ContentTop, FragmentationKind.Column, true, ct);
         Finish();
         int spans = SpannerCount;
@@ -267,17 +306,25 @@ internal sealed partial class Fragmenter
             if (RowHasChildren(r))
             {
                 double cs = RowFirst(r), ce = Math.Max(cs, RowLast(r));
+                double overflowEnd = double.NaN;
+                if (!last && RowOverflowsInto(SpannerAt(r).Frag, out double above))
+                {
+                    ce = Math.Max(cs, SpannerAt(r).Top - above);
+                    overflowEnd = ce;
+                }
+
                 // The first row's columns start at the container's content edge, so the first child's leading margin is inside the first
                 // column (it is a block formatting context root: Multicol 1 section 2; the margin is not truncated at the container's
                 // top) and a later column starts at the break (Fragmentation 3 section 5.2: margins at an unforced break are truncated).
                 double rs = r == 0 ? stripPos : cs;
+                _leadTop = r == 0 && !inp.Nested && !wrap ? cs : double.NegativeInfinity;
                 if (!wrap)
                 {
                     cursor += rs - stripPos;
                 }
 
                 int c0 = r == 0 ? 0 : LowerBound(SpannerAt(r - 1).Bottom - Eps);
-                int c1 = last ? CandidateCount : LowerBound(SpannerAt(r).Top - Eps);
+                int c1 = last ? CandidateCount : LowerBound((double.IsNaN(overflowEnd) ? SpannerAt(r).Top : Math.Max(SpannerAt(r).Top, overflowEnd + (2 * Eps))) - Eps);
                 if (c1 < c0)
                 {
                     c1 = c0;
@@ -342,7 +389,7 @@ internal sealed partial class Fragmenter
                     if (balance)
                     {
                         _balIvN = 0;
-                        if (last && double.IsInfinity(avail) && !inp.Nested)
+                        if (last && spans == 0 && double.IsInfinity(avail) && !inp.Nested)
                         {
                             LoadHints(inp.Box);
                         }
@@ -350,7 +397,13 @@ internal sealed partial class Fragmenter
                         {
                             // Multicol 1 section 7.1: a positioned box in a row of a container with spanners makes that row's columns tall
                             // enough for it, no taller than what the container's height leaves.
-                            LoadHints(inp.Box, rs, ce + Eps);
+                            LoadHints(inp.Box, rs, last ? double.PositiveInfinity : ce + Eps);
+                        }
+
+                        // Room kept for a trailing margin is given up when the content does not fit the columns without it.
+                        if (last && !double.IsInfinity(avail) && inp.StripH > ce && !Fits(c0, c1, rs, ce, avail, inp.Columns, false))
+                        {
+                            avail = Math.Max(avail, inp.Height - cursor);
                         }
 
                         h = Balance(c0, c1, rs, ce, inp.Columns, avail);
@@ -369,6 +422,12 @@ internal sealed partial class Fragmenter
 
                             balancedLast = true;
                         }
+
+                        // Containers unfolded for a height keep it: with their pushes made, a lower balance would cut them elsewhere.
+                        if (spans == 0 && !inp.Nested && UnfoldHeight(inp.Box) is double kept && h < kept)
+                        {
+                            h = Math.Min(kept, avail);
+                        }
                     }
                     else
                     {
@@ -383,7 +442,7 @@ internal sealed partial class Fragmenter
 
                     ClearRecord();
                     SliceResult sr = Slice(c0, c1, rs, ce, h, int.MaxValue, true);
-                    if (h >= 1e29 || (!last && h < sr.MaxExtent))
+                    if (h >= 1e29 || (!last && h < sr.MaxExtent) || (!balance && inp.HeightIsMax && sr.Count == 1 && !sr.Overflow && sr.MaxExtent < h))
                     {
                         h = sr.MaxExtent;
                     }
@@ -519,7 +578,7 @@ internal sealed partial class Fragmenter
 
         plan.OutH = cursor;
         plan.Columns = colBase;
-        if (inp.Nested && spans > 0 && !wrap)
+        if (inp.Nested && spans > 0 && !wrap || inp.CutRows && wrap && spans == 0)
         {
             if (_nm.Length <= inp.Frag)
             {
@@ -530,6 +589,7 @@ internal sealed partial class Fragmenter
             _nmUsed = true;
         }
 
+        _leadTop = double.NegativeInfinity;
         _plans[_planN++] = plan;
         return cursor;
     }
@@ -577,7 +637,8 @@ internal sealed partial class Fragmenter
         SliceResult res = Slice(0, CandidateCount, 0, ce, new ReadOnlySpan<double>(_nestSizes, 0, n), int.MaxValue, true);
         _emptyOk = false;
         balancedH = double.NaN;
-        if (balance && _fkN > 0)
+        // Content that overflows the rows of a definite height leaves nothing to balance: the columns keep the height of their row.
+        if (balance && _fkN > 0 && (!definite || _fkN <= rows * cols))
         {
             // Multicol 1 section 7: the columns of the row that ends the content are balanced, within the room the outer column leaves.
             int lastRow = (_fkN - 1) / cols;
@@ -595,7 +656,9 @@ internal sealed partial class Fragmenter
 
         _monoH = 0;
         _nestMode = false;
-        cost = res.Overflow ? 3 : res.MaxLevel;
+        cost = res.Overflow ? 4 : res.MaxLevel;
+        // Content that does not fit a whole outer column, cut or not.
+        _nestedDidNotFit |= res.Overflow || res.MaxExtent > rest + Eps;
     }
 
     internal bool IsNested(int frag) => frag < _nm.Length && _nm[frag] > 0;
@@ -695,6 +758,12 @@ internal sealed partial class Fragmenter
             double before = lead + (contentRows == 1 ? 0 : first + ((contentRows - 2) * rest));
             colLastH = Math.Min(lastCap, Math.Max(colLastH, inp.NestMinH - before));
             total = before + colLastH + Math.Max(0, inp.StripH - ce);
+            if (inp.NestOof && ce - cs < 1)
+            {
+                // With nothing in the flow the columns still have the outer column's room for positioned content to be cut by
+                // (CSS Break 3 section 5.1); they add nothing to the container's height.
+                colLastH = lastCap;
+            }
         }
 
         if (_pN + count > _pYs.Length)

@@ -10,6 +10,9 @@ using Xunit;
 namespace OneRender.Tests;
 
 /// <summary>Text editing in text fields and textareas: keys, selection, undo, clipboard, IME composition and their events.</summary>
+// Not run beside other classes: until the runtime has optimized a method its unoptimized code boxes values the optimized code does not,
+// and it only optimizes once no other test has been compiling for a moment, so the zero-allocation tests here would count the neighbours.
+[Collection("ProcessMemory")]
 public class TextEditingTests
 {
     private sealed class MemoryClipboard : ITextClipboard
@@ -156,7 +159,8 @@ public class TextEditingTests
     {
         InteractivePage p = Focused("<input id=t type=number>");
         Type(p, "1a2.5e");
-        Assert.Equal("12.5e", p.GetValue(Field(p)));
+        Assert.Equal(string.Empty, p.GetValue(Field(p)));
+        Assert.True(p.GetValidity(Field(p)).BadInput);
     }
 
     [Fact]
@@ -500,7 +504,7 @@ public class TextEditingTests
         for (int i = 0; i < list.Count; i++)
         {
             DisplayItem it = list[i];
-            if (it.Kind == ItemKind.FillRect && it.Paint.Color.B > 0.9f && it.Paint.Color.R < 0.3f && it.RootBounds.Width > 20)
+            if (it.Kind == ItemKind.FillRect && it.Paint.Color.B > 0.8f && it.Paint.Color.R < 0.3f && it.RootBounds.Width > 20 && fill < 0)
             {
                 fill = i;
             }

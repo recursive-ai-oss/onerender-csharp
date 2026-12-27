@@ -33,7 +33,8 @@ public sealed partial class DisplayList
 
     /// <summary>
     /// Adds to <paramref name="damage"/> the root bounds of every <see cref="ItemKind.Image"/> item that draws <paramref name="image"/>:
-    /// plain images, tiled backgrounds, the pieces of a nine-slice border image, all of them. Use it when the host replaced the pixels
+    /// plain images, tiled backgrounds, the pieces of a nine-slice border image, all of them, and what follows from their pixels: the reach of
+    /// filters around them and the box of every backdrop filter over them. Use it when the host replaced the pixels
     /// behind a handle and kept the size: nothing is laid out or painted again, no item changes, and the call allocates nothing.
     /// </summary>
     /// <param name="image">The handle whose pixels changed.</param>
@@ -41,18 +42,59 @@ public sealed partial class DisplayList
     /// <returns>The number of items that draw the handle.</returns>
     public int InvalidateImage(ImageHandle image, DamageRegion? damage)
     {
+        DamageRegion? into = damage is not null && _spreads ? SpreadScratch : damage;
         int n = 0;
         for (int i = 0; i < _count; i++)
         {
             ref ItemRecord r = ref _items[i];
-            if (r.Kind == ItemKind.Image && r.A == image.Value)
+            if (Draws(in r, image.Value))
             {
-                damage?.Add(r.Device);
+                into?.Add(r.Device);
                 n++;
             }
         }
 
+        if (damage is not null && into != damage)
+        {
+            SpreadDamage(into!);
+            damage.Add(into!);
+        }
+
         return n;
+    }
+
+    /// <summary>
+    /// Collects the handles of the image items: every one the list draws, and those whose bounds meet the viewport at the origin.
+    /// Used to tell an image source which of its images anyone can see.
+    /// </summary>
+    internal void CollectImageHandles(double viewWidth, double viewHeight, List<int> drawn, List<int> inView)
+    {
+        for (int i = 0; i < _count; i++)
+        {
+            ref ItemRecord r = ref _items[i];
+            if (!NamesImage(i))
+            {
+                continue;
+            }
+
+            RectF d = r.Device;
+            bool seen = d.X < viewWidth && d.Y < viewHeight && d.X + d.Width > 0 && d.Y + d.Height > 0;
+            bool svg = r.Kind == ItemKind.SvgImage;
+            for (int k = 0; k < (svg ? r.E : 1); k++)
+            {
+                int handle = svg ? _handles[r.D + k] : r.A;
+                if (svg && handle == NoPicture)
+                {
+                    continue;
+                }
+
+                drawn.Add(handle);
+                if (seen)
+                {
+                    inView.Add(handle);
+                }
+            }
+        }
     }
 
     // ---------------------------------------------------------------- content keys

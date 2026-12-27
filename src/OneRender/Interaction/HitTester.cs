@@ -73,6 +73,13 @@ public readonly struct HitResult
 
             Document? doc = Element.Tree!.SourceDocument;
             int src = Element.SourceIndex;
+
+            // A part the engine adds to a control (the file button, the date fields, a popup entry) has no node of its own: events go to the control.
+            for (StyledNode part = Element.Parent; src < 0 && !part.IsNull; part = part.Parent)
+            {
+                src = part.SourceIndex;
+            }
+
             return doc is null || src < 0 ? default : doc.GetNode(src);
         }
     }
@@ -125,6 +132,24 @@ public sealed class HitTester
     private const ushort FlagSnap = 1024;
     private const ushort FlagAnchorShift = 2048;
 
+    // The entry's area cannot be bounded; it is always tried.
+    private const ushort FlagUnbounded = 4096;
+
+    // The entry is bounded in another space than its list's: a query maps the point into that space before it compares.
+    private const ushort FlagForeign = 8192;
+
+    // The unit lists, itself or through a unit below it, something its clip and scrolling do not apply to (a positioned box whose containing
+    // block is further out): nothing around it may take its box for the area of what it lists.
+    private const ushort FlagLeaks = 16384;
+
+    // Effects of a box's own that move the point before it reaches the box. A clip-path only leaves points out.
+    private const ushort FlagMoves = FlagTransform | FlagSticky | FlagAnchorShift;
+
+    // Lists at least this long get a bounding tree; shorter ones are scanned.
+    private const int TreeThreshold = 32;
+    private const int LeafSize = 8;
+    private const double BoundSlack = 1e-3;
+
     private readonly FragmentTree _tree;
     private readonly BoxTree _boxes;
     private readonly ScrollState? _scroll;
@@ -140,11 +165,38 @@ public sealed class HitTester
     private int[] _effectParent = new int[64];
     private double[] _absX = new double[64];
     private double[] _absY = new double[64];
-    private int[] _head = new int[64 * PhaseCount];
-    private int[] _tail = new int[64 * PhaseCount];
-    private int[] _prev = new int[64];
+    // Each unit's paint lists, one per phase, as runs of one array: slot = unit * PhaseCount + phase covers _items[_slotStart[slot] .. _slotStart[slot + 1]).
+    private int[] _slotStart = new int[(64 * PhaseCount) + 1];
+    private int[] _slotTree = new int[64 * PhaseCount];
+    private int[] _items = new int[64];
+    private int[] _pairSlot = new int[64];
+    private int[] _pairFrag = new int[64];
+    private int _pairCount;
+    private int[] _listOwner = new int[64];
+    private int[] _order = new int[64];
+    private int _orderCount;
+
+    // Where each entry can be hit, in the layout space of the unit that lists it, or in its own when that differs (FlagForeign, see BoundOf);
+    // empty for unbounded entries.
+    private double[] _bx0 = new double[64];
+    private double[] _by0 = new double[64];
+    private double[] _bx1 = new double[64];
+    private double[] _by1 = new double[64];
+
+    // Bounding trees of the long lists: heap-ordered nodes of four doubles each, leaves holding LeafSize entries.
+    private double[] _tb = Array.Empty<double>();
+    private int _treeUsed;
+    private int[] _bigBase = new int[8];
+    private int[] _bigLeaves = new int[8];
+    private int[] _bigInfStart = new int[8];
+    private int[] _bigInfCount = new int[8];
+    private int _bigCount;
+    private int[] _infPos = new int[64];
+    private int _infUsed;
     private ScrollRange[] _range = new ScrollRange[64];
     private long[] _sortKeys = new long[64];
+    private readonly ClipEscapes _escapes = new();
+    private readonly OutOfFlowOrder _outOfFlowOrder = new();
     private int[] _sortFrags = new int[64];
     private int _sortCount;
     private int _vpSource = -1;
@@ -154,11 +206,62 @@ public sealed class HitTester
     private int[] _unit = new int[32];
     private int[] _unitPhase = new int[32];
     private int[] _unitCur = new int[32];
+    private double[] _unitQx = new double[32];
+    private double[] _unitQy = new double[32];
+    private bool[] _unitQv = new bool[32];
 
-    private readonly int[] _chain = new int[MaxEffectChain + 2];
-    private readonly double[] _chainDx = new double[MaxEffectChain + 2];
-    private readonly double[] _chainDy = new double[MaxEffectChain + 2];
+    private int[] _chain = new int[8]; // these five are grown together by GrowChain
+    private double[] _chainDx = new double[8];
+    private double[] _chainDy = new double[8];
+    private double[] _chainStuckX = new double[8]; // what the sticky boxes from each link outward have moved it
+    private double[] _chainStuckY = new double[8];
     private readonly HitResult[] _one = new HitResult[1];
+
+    // The transforms of the chain being mapped through, so that each is worked out once for a rectangle's four corners.
+    private bool[] _chainMoves = new bool[8];
+    private System.Numerics.Matrix4x4[] _chainMatrix = new System.Numerics.Matrix4x4[8];
+
+    // Transforms already worked out, while a caller that changes nothing asks about many boxes.
+    private readonly Dictionary<int, (bool Has, System.Numerics.Matrix4x4 Matrix)> _transforms = [];
+    private bool _remembering;
+
+    internal void RememberTransforms(bool on)
+    {
+        _remembering = on;
+        _transforms.Clear();
+    }
+
+    // The query's point in the spaces of foreign entries, each mapped once per query: slot 2a is the space inside the effect a, slot 2f+1 the
+    // space of the box f behind its own transform or shift. Nothing is kept between queries, so scrolling and animating cost nothing here.
+    private int[] _mapStamp = [];
+    private bool[] _mapOk = [];
+    private double[] _mapX = [];
+    private double[] _mapY = [];
+    private int _query;
+    private double _queryX, _queryY;
+
+    // Tests and measurements: fragments examined by queries, and a switch that visits every listed entry as the walk did before the index.
+    internal long TestedFragments;
+    internal bool DisableIndex;
+
+    internal int UnboundedEntries
+    {
+        get
+        {
+            EnsureBuilt();
+            EnsureIndex();
+            int n = 0;
+            for (int i = 0; i < _built; i++)
+            {
+                if ((_flags[i] & FlagUnbounded) != 0)
+                {
+                    n++;
+                }
+            }
+
+            return n;
+        }
+    }
 
     /// <summary>Creates a hit tester for a laid-out tree.</summary>
     /// <param name="tree">The fragment tree. Call <see cref="Rebuild"/> again after layout changes it.</param>
@@ -192,27 +295,710 @@ public sealed class HitTester
         _vh = height;
     }
 
+    /// <summary>
+    /// Brings the index up to date after a change that was laid out on one box alone (an edit, an animation tick): when the last layout rewrote one subtree in place and the index was
+    /// current before it, only that subtree's positions and scroll ranges are read again; otherwise the next query reads what it needs.
+    /// </summary>
+    /// <summary>How many times <see cref="RebuildAfterSplice"/> brought the index up to date by refreshing one subtree (a diagnostic for tests).</summary>
+    internal int RefreshedInPlace { get; private set; }
+
+    /// <summary>Why the last <see cref="RebuildAfterSplice"/> indexed in full (bits: no fragments, the last layout was not of one box, the index was not current before it; 8 when the refresh itself gave up) (a diagnostic for tests).</summary>
+    internal int LastRefreshWhy { get; private set; }
+
+    internal void RebuildAfterSplice()
+    {
+        int n = _tree.Count;
+        LastRefreshWhy = (n > 0 ? 0 : 1) + (_tree.SpliceVersion == _tree.Version ? 0 : 2) + (_builtVersion == _tree.Version - 1 ? 0 : 4);
+        if (n > 0 && !_indexPending && _tree.SpliceVersion == _tree.Version && _builtVersion == _tree.Version - 1)
+        {
+            bool done = _tree.ShiftVersion == _tree.Version ? ShiftEnabled && RefreshShifted(_tree.SpliceRoot)
+                : _tree.ReshapeVersion == _tree.Version ? RefreshReshaped(_tree.SpliceRoot) : n == _built && RefreshBelow(_tree.SpliceRoot);
+            if (done)
+            {
+                _builtVersion = _tree.Version;
+                RefreshedInPlace++;
+                return;
+            }
+
+            if (LastRefreshWhy < 100000)
+            {
+                LastRefreshWhy = 8;
+            }
+        }
+
+        Invalidate();
+    }
+
+    /// <summary>Tests and timings turn the in-place refresh after a shift off to measure the full rebuild.</summary>
+    internal static bool ShiftEnabled = true;
+
+    // The viewport's scroll range follows the document's extent, which a shift changes. The index only needs the range to say the same about whether
+    // the viewport scrolls (that decides which entries are scrollable); a shift takes the new range.
+    private bool ViewportStays(bool shifted)
+    {
+        ViewportOverflow.Resolve(_boxes, out _, out _, out int source);
+        if (source != _vpSource)
+        {
+            return false;
+        }
+
+        ScrollRange range = ScrollState.GetViewportRange(_tree, _vw, _vh);
+        if (shifted)
+        {
+            return range.CanScroll == _vpRange.CanScroll;
+        }
+
+        return range.Equals(_vpRange);
+    }
+
+    private int[] _moved = new int[64];
+    private int _movedCount;
+
+    // The last layout gave a box another outer size: the siblings after it (with everything below them) moved along the block axis and the boxes above it
+    // took the new size. The box itself is refreshed as after any splice; the moved subtrees are read again for their positions and bounds (no entry changes list
+    // or place); the boxes above are bounded again from the top of the change to the root. False, with the index to be built in full, when anything else changed.
+    private bool RefreshFail([System.Runtime.CompilerServices.CallerLineNumber] int line = 0)
+    {
+        LastRefreshWhy = 100000 + line;
+        return false;
+    }
+
+    private bool RefreshShifted(int root)
+    {
+        int count = _tree.Count;
+        bool reshaped = _tree.ReshapeVersion == _tree.Version;
+        if (_built <= 0 || (uint)root >= (uint)_built || (!reshaped && count != _built))
+        {
+            return RefreshFail();
+        }
+
+        bool done = reshaped ? RefreshReshaped(root, shifted: true) : RefreshBelow(root, shifted: true);
+        if (!done)
+        {
+            return false;
+        }
+
+        if (_scroll is not null)
+        {
+            _vpRange = ScrollState.GetViewportRange(_tree, _vw, _vh);
+        }
+
+        // The moved subtrees in pre-order.
+        _movedCount = 0;
+        for (int r = 0; r < _tree.ShiftRunCount; r++)
+        {
+            for (int s = _tree.ShiftRunFirst(r); s >= 0; s = _tree.NextSiblingOf(s))
+            {
+                int i = s;
+                while (i >= 0)
+                {
+                    if ((uint)i >= (uint)_built)
+                    {
+                        return RefreshFail();
+                    }
+
+                    if (_movedCount == _moved.Length)
+                    {
+                        Array.Resize(ref _moved, _movedCount * 2);
+                    }
+
+                    _moved[_movedCount++] = i;
+                    int parent = _tree.ParentOf(i);
+                    Rect bb = _tree.BorderBoxOf(i);
+                    _absX[i] = _absX[parent] + bb.X;
+                    _absY[i] = _absY[parent] + bb.Y;
+                    int c = _tree.FirstChildOf(i);
+                    if (c >= 0)
+                    {
+                        i = c;
+                        continue;
+                    }
+
+                    while (true)
+                    {
+                        if (i == s)
+                        {
+                            i = -1;
+                            break;
+                        }
+
+                        int next = _tree.NextSiblingOf(i);
+                        if (next >= 0)
+                        {
+                            i = next;
+                            break;
+                        }
+
+                        i = _tree.ParentOf(i);
+                    }
+                }
+            }
+        }
+
+        // Entries first (children before parents), then the trees over the lists of the units among them. Scroll ranges of what moved are relative to the box and stand.
+        for (int k = _movedCount - 1; k >= 0; k--)
+        {
+            int f = _moved[k];
+            if (_listOwner[f] >= 0)
+            {
+                BoundOf(f);
+            }
+        }
+
+        for (int k = 0; k < _movedCount; k++)
+        {
+            int u = _moved[k];
+            if ((_flags[u] & FlagAtomic) == 0)
+            {
+                continue;
+            }
+
+            for (int phase = 0; phase < PhaseCount; phase++)
+            {
+                int slot = (u * PhaseCount) + phase;
+                if (_slotTree[slot] >= 0 && !BuildTree(slot, inPlace: true))
+                {
+                    return RefreshFail();
+                }
+            }
+        }
+
+        return RefreshChain(root);
+    }
+
+    private bool IsAncestor(int ancestor, int of)
+    {
+        for (int a = _tree.ParentOf(of); a >= 0; a = _tree.ParentOf(a))
+        {
+            if (a == ancestor)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    // From the changed box up to the root: scroll ranges follow the new size, the lists' trees take the new bounds, and the box's own bound (its list's
+    // union for a unit) follows.
+    private bool RefreshChain(int root)
+    {
+        for (int a = _tree.ParentOf(root); a >= 0; a = _tree.ParentOf(a))
+        {
+            if ((_flags[a] & FlagScroller) != 0)
+            {
+                ref readonly ComputedValues av = ref _boxes.Make(_tree.BoxOf(a)).Values;
+                ScrollRange ar = ScrollRange.Of(_tree, a, in av);
+                _range[a] = ar;
+                if (_scroll is not null && ar.CanScroll != ((_flags[a] & FlagScrollable) != 0))
+                {
+                    return RefreshFail();
+                }
+            }
+
+            if ((_flags[a] & FlagAtomic) != 0)
+            {
+                for (int phase = 0; phase < PhaseCount; phase++)
+                {
+                    int slot = (a * PhaseCount) + phase;
+                    if (_slotTree[slot] >= 0 && !BuildTree(slot, inPlace: true))
+                    {
+                        return RefreshFail();
+                    }
+                }
+            }
+
+            if (_listOwner[a] >= 0)
+            {
+                BoundOf(a);
+            }
+        }
+
+        return true;
+    }
+
+    // The unit root (a field, a text area, a scroller) came out with other fragments below it than it had. Nothing below it is a unit of its own, so
+    // everything it lists is the list of its slots: they are made again from its new subtree, and the entries of the slots after them move over by the
+    // difference. False, with the index to be built in full, when anything below the unit is more than a box, a line or text.
+    private bool RefreshReshaped(int root, bool shifted = false)
+    {
+        int count = _tree.Count;
+        if (_built <= 0 || (uint)root >= (uint)_built || (_flags[root] & FlagAtomic) == 0 || count > _flags.Length || _treeUsed > _treeUsedAtBuild + 4096 || _infUsed > _infUsedAtBuild + 4096)
+        {
+            return RefreshFail();
+        }
+
+        if (_scroll is not null && !ViewportStays(shifted))
+        {
+            return RefreshFail();
+        }
+
+        // What the removed fragments were: plain, or the index is built in full.
+        for (int k = 0; k < _tree.DeadCount; k++)
+        {
+            int dead = _tree.DeadAt(k);
+            if (dead < _built && (_flags[dead] & ~FlagText) != 0)
+            {
+                return RefreshFail();
+            }
+        }
+
+        int sortBefore = _sortCount;
+        _pairCount = 0;
+        if (_pairSlot.Length < count)
+        {
+            return RefreshFail();
+        }
+
+        // The new subtree in tree order, visited as the full build visits it.
+        int i = _tree.FirstChildOf(root);
+        while (i >= 0)
+        {
+            if (i < _built && (_flags[i] & ~FlagText) != 0)
+            {
+                return RefreshFail();
+            }
+
+            Visit(i);
+            if ((_flags[i] & ~FlagText) != 0 || _sortCount != sortBefore || _containing[i] != _tree.ParentOf(i))
+            {
+                return RefreshFail();
+            }
+
+            int c = _tree.FirstChildOf(i);
+            if (c >= 0)
+            {
+                i = c;
+                continue;
+            }
+
+            while (true)
+            {
+                int next = _tree.NextSiblingOf(i);
+                if (next >= 0)
+                {
+                    i = next;
+                    break;
+                }
+
+                i = _tree.ParentOf(i);
+                if (i == root || i < 0)
+                {
+                    i = -1;
+                    break;
+                }
+            }
+        }
+
+        int first = root * PhaseCount;
+        int[] perPhase = _reshapeCounts;
+        Array.Clear(perPhase);
+        for (int p = 0; p < _pairCount; p++)
+        {
+            int slot = _pairSlot[p];
+            if (slot < first || slot >= first + PhaseCount)
+            {
+                return RefreshFail();
+            }
+
+            perPhase[slot - first]++;
+        }
+
+        int oldBuiltSlots = _built * PhaseCount;
+        int total = _slotStart[oldBuiltSlots];
+        int s0 = _slotStart[first], s1 = _slotStart[first + PhaseCount];
+        int m = _pairCount;
+        int delta = m - (s1 - s0);
+        if (total + delta > _items.Length)
+        {
+            return RefreshFail();
+        }
+
+        if (delta != 0)
+        {
+            Array.Copy(_items, s1, _items, s0 + m, total - s1);
+        }
+
+        int at = s0;
+        for (int phase = 0; phase < PhaseCount; phase++)
+        {
+            _slotStart[first + phase] = at;
+            at += perPhase[phase];
+        }
+
+        // Entries go in tree order within a phase, as the full build lays them out.
+        Array.Clear(_reshapeFill);
+        for (int p = 0; p < _pairCount; p++)
+        {
+            int phase = _pairSlot[p] - first;
+            _items[_slotStart[first + phase] + _reshapeFill[phase]++] = _pairFrag[p];
+        }
+
+        if (delta != 0)
+        {
+            for (int s = first + PhaseCount; s <= oldBuiltSlots; s++)
+            {
+                _slotStart[s] += delta;
+            }
+        }
+
+        // Slots of fragments the tree has beyond what was indexed are empty.
+        int newSlots = count * PhaseCount;
+        if (newSlots > oldBuiltSlots)
+        {
+            int end = total + delta;
+            for (int s = oldBuiltSlots + 1; s <= newSlots; s++)
+            {
+                _slotStart[s] = end;
+            }
+
+            Array.Fill(_slotTree, -1, oldBuiltSlots, newSlots - oldBuiltSlots);
+            _built = count;
+        }
+
+        for (int k = 0; k < _tree.DeadCount; k++)
+        {
+            int dead = _tree.DeadAt(k);
+            if (dead < _built)
+            {
+                _flags[dead] = 0;
+                _listOwner[dead] = -1;
+            }
+        }
+
+        if ((_flags[root] & FlagScroller) != 0)
+        {
+            ref readonly ComputedValues rv = ref _boxes.Make(_tree.BoxOf(root)).Values;
+            ScrollRange rr = ScrollRange.Of(_tree, root, in rv);
+            _range[root] = rr;
+            if (_scroll is not null && rr.CanScroll != ((_flags[root] & FlagScrollable) != 0))
+            {
+                return RefreshFail();
+            }
+        }
+
+        return RefreshBounds(root, reshaped: true, shifted);
+    }
+
+    private readonly int[] _reshapeCounts = new int[PhaseCount];
+    private readonly int[] _reshapeFill = new int[PhaseCount];
+    private int _treeUsedAtBuild;
+    private int _infUsedAtBuild;
+
+    // The fragments below root keep their kinds, boxes and places in the lists; their positions, text and scroll ranges are read again.
+    // False when something an entry depends on changed.
+    private bool RefreshBelow(int root, bool shifted = false)
+    {
+        if ((uint)root >= (uint)_built)
+        {
+            return RefreshFail();
+        }
+
+        if (_scroll is not null && !ViewportStays(shifted))
+        {
+            return RefreshFail();
+        }
+
+        int i = _tree.FirstChildOf(root);
+        while (i >= 0)
+        {
+            int parent = _tree.ParentOf(i);
+            Rect bb = _tree.BorderBoxOf(i);
+            _absX[i] = _absX[parent] + bb.X;
+            _absY[i] = _absY[parent] + bb.Y;
+            if ((FragmentKind)_tree.KindOf(i) == FragmentKind.Text)
+            {
+                if (_tree.GlyphRunOf(i).IsValid != ((_flags[i] & FlagText) != 0))
+                {
+                    return RefreshFail();
+                }
+            }
+            else if ((_flags[i] & FlagScroller) != 0)
+            {
+                ref readonly ComputedValues v = ref _boxes.Make(_tree.BoxOf(i)).Values;
+                ScrollRange r = ScrollRange.Of(_tree, i, in v);
+                _range[i] = r;
+                if (_scroll is not null && r.CanScroll != ((_flags[i] & FlagScrollable) != 0))
+                {
+                    return RefreshFail();
+                }
+            }
+
+            int c = _tree.FirstChildOf(i);
+            if (c >= 0)
+            {
+                i = c;
+                continue;
+            }
+
+            while (true)
+            {
+                int next = _tree.NextSiblingOf(i);
+                if (next >= 0)
+                {
+                    i = next;
+                    break;
+                }
+
+                i = _tree.ParentOf(i);
+                if (i == root || i < 0)
+                {
+                    i = -1;
+                    break;
+                }
+            }
+        }
+
+        // The root's own scroll range follows its overflow (a textarea whose text grew).
+        if ((_flags[root] & FlagScroller) != 0)
+        {
+            ref readonly ComputedValues rv = ref _boxes.Make(_tree.BoxOf(root)).Values;
+            ScrollRange rr = ScrollRange.Of(_tree, root, in rv);
+            _range[root] = rr;
+            if (_scroll is not null && rr.CanScroll != ((_flags[root] & FlagScrollable) != 0))
+            {
+                return RefreshFail();
+            }
+        }
+
+        return RefreshBounds(root, reshaped: false, shifted);
+    }
+
+    // The bounds of what the list entries below root cover follow the new positions: entries first (children before parents), then the trees
+    // over the lists below root, then root's own bound. When that one differs from before, the lists above it would need new bounds as well
+    // (a walk over their whole length), so the caller indexes the page in full.
+    private bool RefreshBounds(int root, bool reshaped, bool shifted = false)
+    {
+        int sp = 0;
+        _refreshStack ??= new int[64];
+        _refreshStack[sp++] = root;
+        // Pre-order into a list, then bound it backwards.
+        var order = _refreshOrder ??= new List<int>();
+        order.Clear();
+        while (sp > 0)
+        {
+            int f = _refreshStack[--sp];
+            order.Add(f);
+            for (int c = _tree.FirstChildOf(f); c >= 0; c = _tree.NextSiblingOf(c))
+            {
+                if (sp == _refreshStack.Length)
+                {
+                    Array.Resize(ref _refreshStack, sp * 2);
+                }
+
+                _refreshStack[sp++] = c;
+            }
+        }
+
+        double ox0 = _bx0[root], oy0 = _by0[root], ox1 = _bx1[root], oy1 = _by1[root];
+        ushort oldFlags = _flags[root];
+        bool outside = false;
+        for (int k = order.Count - 1; k >= 0; k--)
+        {
+            int f = order[k];
+            if (_listOwner[f] < 0)
+            {
+                continue;
+            }
+
+            // An entry listed by a unit outside the subtree sits in a list whose tree this does not refresh: that is the unit above the box when the box is no
+            // unit itself (its text and inline boxes are listed by the unit around it), and the boxes above are then bounded again from the root up.
+            int o = f == root ? root : _listOwner[f];
+            while (o >= 0 && o != root)
+            {
+                o = _tree.ParentOf(o);
+            }
+
+            if (o < 0)
+            {
+                if (!IsAncestor(_listOwner[f], root))
+                {
+                    return RefreshFail();
+                }
+
+                outside = true;
+            }
+
+            if (f != root)
+            {
+                BoundOf(f);
+            }
+        }
+
+        // A tree over a list of a unit at or below root.
+        for (int k = 0; k < order.Count; k++)
+        {
+            int u = order[k];
+            if ((_flags[u] & FlagAtomic) == 0)
+            {
+                continue;
+            }
+
+            for (int phase = 0; phase < PhaseCount; phase++)
+            {
+                int slot = (u * PhaseCount) + phase;
+                if (reshaped && u == root)
+                {
+                    // The list has another length: its tree is made again beside the old one.
+                    _slotTree[slot] = -1;
+                    if (_slotStart[slot + 1] - _slotStart[slot] >= TreeThreshold)
+                    {
+                        BuildTree(slot);
+                    }
+                }
+                else if (_slotTree[slot] >= 0)
+                {
+                    if (!BuildTree(slot, inPlace: true))
+                    {
+                        return RefreshFail();
+                    }
+                }
+            }
+        }
+
+        bool boundSame = true;
+        if (_listOwner[root] >= 0)
+        {
+            BoundOf(root);
+            if (_flags[root] != oldFlags)
+            {
+                return RefreshFail();
+            }
+
+            boundSame = ((_flags[root] & FlagUnbounded) != 0) || (_bx0[root] == ox0 && _by0[root] == oy0 && _bx1[root] == ox1 && _by1[root] == oy1);
+        }
+
+        // The lists above hold entries whose bounds changed (the box's own, or the text and inline boxes it lists in the unit around it): their trees and the units'
+        // own bounds are made again from the box up.
+        return outside || shifted || !boundSame ? RefreshChain(root) : true;
+    }
+
+    private int[]? _refreshStack;
+    private List<int>? _refreshOrder;
+
+    // Since the last change nothing has asked about the whole page: a query then reads only its fragment and the ancestors, which is all that
+    // its position, clips, scrolls and transforms follow from. _seen marks the fragments read for _lazyVersion of the tree.
+    private int[] _seen = new int[64];
+    private int[] _path = new int[64];
+    private int _generation, _lazyVersion = -1, _lazyCount;
+    private bool _lazyVisit;
+
+    // Diagnostics for tests: walks of the whole tree, and fragments read one chain at a time.
+    internal int FullWalks, ChainVisits;
+
+    // The page changed: the next query reads what it needs again.
+    internal void Invalidate()
+    {
+        _built = -1;
+        _builtVersion = -1;
+        _lazyVersion = -1;
+        _indexPending = false;
+    }
+
+    // Brings up to date what a query about one fragment reads: it and its ancestors, or everything when that is current already or when a
+    // box follows the scrolling of an anchor, which is elsewhere in the tree.
+    private void EnsureAt(int fragment)
+    {
+        int n = _tree.Count;
+        if ((n == _built && _tree.Version == _builtVersion) || (uint)fragment >= (uint)n || _tree.AnyScrollShift)
+        {
+            EnsureBuilt();
+            return;
+        }
+
+        if (_lazyVersion != _tree.Version || _lazyCount != n || _stylesMoved)
+        {
+            Invalidate();
+            _stylesMoved = false;
+            EnsureCapacity(n);
+            if (_seen.Length < n)
+            {
+                _seen = new int[_flags.Length];
+            }
+
+            if (++_generation == int.MaxValue)
+            {
+                Array.Clear(_seen);
+                _generation = 1;
+            }
+
+            _sortCount = 0;
+            _pairCount = 0;
+            ResolveViewport();
+            _lazyVersion = _tree.Version;
+            _lazyCount = n;
+        }
+
+        // A slot a reshaped layout left unused is nobody's box.
+        if (_tree.IsDead(fragment))
+        {
+            _flags[fragment] = 0;
+            _containing[fragment] = -1;
+            _effectParent[fragment] = -1;
+            return;
+        }
+
+        int depth = 0;
+        for (int f = fragment; f >= 0 && _seen[f] != _generation; f = _tree.ParentOf(f))
+        {
+            if (depth == _path.Length)
+            {
+                Array.Resize(ref _path, depth * 2);
+            }
+
+            _path[depth++] = f;
+        }
+
+        _lazyVisit = true;
+        while (depth > 0)
+        {
+            int f = _path[--depth];
+            Visit(f);
+            _seen[f] = _generation;
+            ChainVisits++;
+        }
+
+        _lazyVisit = false;
+    }
+
+    private void ResolveViewport()
+    {
+        ViewportOverflow.Resolve(_boxes, out _, out _, out _vpSource);
+        _vpRange = _scroll is null ? default : ScrollState.GetViewportRange(_tree, _vw, _vh);
+    }
+
     /// <summary>Indexes the fragment tree. Call it after each layout; queries also call it when the fragment count changed.</summary>
     public void Rebuild()
+    {
+        RebuildForQueries();
+        EnsureIndex();
+    }
+
+    // Rebuild without the spatial index, which only a hit test and the in-place refresh read: a script that changes a page and measures it
+    // would build it every time for nothing. The next hit test builds it.
+    internal void RebuildForQueries()
     {
         int n = _tree.Count;
         _built = n;
         _builtVersion = _tree.Version;
+        _lazyVersion = -1;
+        FullWalks++;
         if (n == 0)
         {
             return;
         }
 
         EnsureCapacity(n);
-        Array.Fill(_head, -1, 0, n * PhaseCount);
-        Array.Fill(_tail, -1, 0, n * PhaseCount);
         _sortCount = 0;
-        ViewportOverflow.Resolve(_boxes, out _, out _, out _vpSource);
-        _vpRange = _scroll is null ? default : ScrollState.GetViewportRange(_tree, _vw, _vh);
+        _escapes.Clear();
+        _pairCount = 0;
+        _orderCount = 0;
+        ResolveViewport();
 
         int i = 0;
         while (i >= 0)
         {
+            _order[_orderCount++] = i;
             Visit(i);
             int c = _tree.FirstChildOf(i);
             if (c >= 0)
@@ -234,7 +1020,17 @@ public sealed class HitTester
             }
         }
 
+        // Slots no fragment uses carry nothing from an earlier index.
+        for (int k = 0; k < _tree.DeadCount; k++)
+        {
+            int dead = _tree.DeadAt(k);
+            _flags[dead] = 0;
+            _listOwner[dead] = -1;
+        }
+
         // Entries a stacking context paints at its z-order steps are ordered by (z-index, tree order) once, then linked in that order.
+        _outOfFlowOrder.Apply(_tree, _boxes, _sortKeys, _sortFrags, _sortCount);
+        _escapes.Apply(_tree, _context, _sortKeys, _sortFrags, _sortCount);
         Array.Sort(_sortKeys, _sortFrags, 0, _sortCount);
         for (int k = 0; k < _sortCount; k++)
         {
@@ -242,13 +1038,54 @@ public sealed class HitTester
             int z = (int)((_sortKeys[k] >> 32) - 0x80000000L);
             int p = _tree.ParentOf(f);
             int context = p < 0 ? f : _context[p];
-            if (IsTopLayer(f) || EscapesClippedContext(f, context))
+            if (IsTopLayer(f))
             {
                 context = 0;
+            }
+            else if (_escapes.TargetOf(f) is var escape and >= 0)
+            {
+                context = _context[_tree.ParentOf(escape)];
             }
 
             AddEntry(context, z < 0 ? PhaseNegative : (z == 0 ? PhaseZero : PhasePositive), f);
         }
+
+        _indexPending = true;
+    }
+
+    private bool _indexPending;
+
+    private void EnsureIndex()
+    {
+        if (!_indexPending)
+        {
+            return;
+        }
+
+        _indexPending = false;
+        BuildIndex(_built);
+        _treeUsedAtBuild = _treeUsed;
+        _infUsedAtBuild = _infUsed;
+    }
+
+    // Frees the index; the next query builds it again.
+    internal void TrimMemory()
+    {
+        AllocateScratch(64);
+        _built = -1;
+        _builtVersion = -1;
+        _indexPending = false;
+        _lazyVersion = -1;
+        _seen = new int[64];
+        _mapStamp = [];
+        _mapOk = [];
+        _mapX = [];
+        _mapY = [];
+        _sortCount = 0;
+        _tb = Array.Empty<double>();
+        _treeUsed = 0;
+        _bigCount = 0;
+        _pairCount = 0;
     }
 
     private void EnsureCapacity(int n)
@@ -258,20 +1095,76 @@ public sealed class HitTester
             return;
         }
 
-        int size = Math.Max(n, _flags.Length * 2);
+        AllocateScratch(Math.Max(n, _flags.Length * 2));
+    }
+
+    private void AllocateScratch(int size)
+    {
         _flags = new ushort[size];
+        _indexedStyle = new long[size];
         _owner = new int[size];
         _context = new int[size];
         _containing = new int[size];
         _effectParent = new int[size];
         _absX = new double[size];
         _absY = new double[size];
-        _head = new int[size * PhaseCount];
-        _tail = new int[size * PhaseCount];
-        _prev = new int[size];
+        _slotStart = new int[(size * PhaseCount) + 1];
+        _slotTree = new int[size * PhaseCount];
+        _items = new int[size];
+        _pairSlot = new int[size];
+        _pairFrag = new int[size];
+        _listOwner = new int[size];
+        _order = new int[size];
+        _bx0 = new double[size];
+        _by0 = new double[size];
+        _bx1 = new double[size];
+        _by1 = new double[size];
         _range = new ScrollRange[size];
         _sortKeys = new long[size];
         _sortFrags = new int[size];
+    }
+
+    // What the index takes from each box's style (see IndexedStyle), and whether styles were rewritten since without the tree changing.
+    private long[] _indexedStyle = new long[64];
+    private bool _stylesMoved;
+
+    /// <summary>
+    /// Styles were rewritten without laying anything out: a box may have gained or lost a transform, a clip path or a stacking
+    /// context, or moved in the stacking order. The next query looks, and indexes again where one did.
+    /// </summary>
+    internal void StylesMoved() => _stylesMoved = true;
+
+    // Everything Visit reads from a box's style, packed: the flags, the paint phase, the stacking context and the containing blocks follow from it.
+    private static long IndexedStyle(in ComputedValues v)
+    {
+        long bits = (v.HasTransform ? 1L : 0)
+            | (v.ClipPath.Kind != ClipPathKind.None ? 1L << 1 : 0)
+            | (v.CreatesEffectContext ? 1L << 2 : 0)
+            | (v.CreatesTransformContext ? 1L << 3 : 0)
+            | (v.CreatesFilterContainingBlock ? 1L << 4 : 0)
+            | (v.ZIndexAuto ? 1L << 5 : 0)
+            | (v.WillChangeZIndex ? 1L << 6 : 0)
+            | (v.OverflowX != OverflowKind.Visible || v.OverflowY != OverflowKind.Visible || v.HasPaintContainment ? 1L << 7 : 0)
+            | (v.IsScrollContainer ? 1L << 8 : 0)
+            | (v.ScrollSnapType != ScrollSnapAxis.None ? 1L << 9 : 0)
+            | (HasInset(v.Top) || HasInset(v.Right) || HasInset(v.Bottom) || HasInset(v.Left) ? 1L << 10 : 0)
+            | (v.TopLayerOrder > 0 ? 1L << 11 : 0)
+            | (v.Floating != FloatKind.None ? 1L << 12 : 0)
+            | ((long)v.Position << 16);
+        return bits | ((long)v.ZIndex << 32);
+    }
+
+    private bool IndexedStylesDiffer()
+    {
+        for (int i = 0; i < _built; i++)
+        {
+            if ((FragmentKind)_tree.KindOf(i) == FragmentKind.Box && _tree.BoxOf(i) is var box and >= 0 && _indexedStyle[i] != IndexedStyle(in _boxes.Make(box).Values))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private void Visit(int i)
@@ -281,7 +1174,7 @@ public sealed class HitTester
         _absX[i] = parent < 0 ? bb.X : _absX[parent] + bb.X;
         _absY[i] = parent < 0 ? bb.Y : _absY[parent] + bb.Y;
         _flags[i] = 0;
-        _prev[i] = -1;
+        _listOwner[i] = -1;
         FragmentKind kind = (FragmentKind)_tree.KindOf(i);
         int owner = parent < 0 ? i : _owner[parent];
         int context = parent < 0 ? i : _context[parent];
@@ -309,6 +1202,7 @@ public sealed class HitTester
 
         Box box = _boxes.Make(boxIndex);
         ref readonly ComputedValues v = ref box.Values;
+        _indexedStyle[i] = IndexedStyle(in v);
         bool propagated = boxIndex == _vpSource;
         bool clips = !propagated && (v.OverflowX != OverflowKind.Visible || v.OverflowY != OverflowKind.Visible || v.HasPaintContainment);
         if (clips)
@@ -360,7 +1254,7 @@ public sealed class HitTester
         // Positioned boxes belong to the containing-block chain, not to the tree parent, for clips and scrolling (CSS2 §10.1).
         if (parent >= 0 && v.Position is PositionKind.Absolute or PositionKind.Fixed)
         {
-            _containing[i] = ContainingBlockOf(i, v.Position);
+            _containing[i] = AnchorScroll.ContainingBlockOf(_tree, i, v.Position);
             _effectParent[i] = _containing[i] < 0 ? -1 : (IsEffect(_containing[i]) ? _containing[i] : _effectParent[_containing[i]]);
         }
 
@@ -439,38 +1333,6 @@ public sealed class HitTester
 
     // The nearest ancestor box that contains an absolutely positioned box: the nearest positioned one, or the root. Fixed boxes
     // are contained by the viewport, which neither clips nor scrolls them.
-    private int ContainingBlockOf(int f, PositionKind position)
-    {
-        for (int a = _tree.ParentOf(f); a >= 0; a = _tree.ParentOf(a))
-        {
-            if ((FragmentKind)_tree.KindOf(a) != FragmentKind.Box)
-            {
-                continue;
-            }
-
-            ref readonly ComputedValues av = ref _boxes.Make(_tree.BoxOf(a)).Values;
-            // Transforms 1 §2 and Filter Effects 1 §5: a transform, perspective, filter or will-change that implies one makes its box the
-            // containing block of fixed boxes as well as absolute ones, so a fixed box scrolls with the scroll container that is that block.
-            bool formsBlock = av.CreatesTransformContext || (av.CreatesFilterContainingBlock && a != 0);
-            if (position == PositionKind.Fixed)
-            {
-                if (formsBlock)
-                {
-                    return a;
-                }
-
-                continue;
-            }
-
-            if (a == 0 || av.Position != PositionKind.Static || formsBlock)
-            {
-                return a;
-            }
-        }
-
-        return -1;
-    }
-
     private bool IsTopLayer(int f) => TopLayerRankOf(f) > 0;
 
     // The ranking of a top-layer box among the others (modal dialogs, popovers, the open drop-down list); 0 for everything else.
@@ -485,16 +1347,23 @@ public sealed class HitTester
         return v.Control == Forms.ControlKind.SelectPopup ? Style.TopLayerRank.Popup : v.TopLayerOrder;
     }
 
-    // CSS Position 3 §3: the overflow clip of a scroller above the stacking context of a fixed box does not clip it (its containing block is
-    // the viewport), so it takes part in the root context, as the painter does.
-    private bool EscapesClippedContext(int f, int context)
+    // As the painter does: a fixed box that a clip above its stacking context must not cut stands beside the outermost clipped context, at
+    // that context's z-order. Returns that context, or -1 for a box that stays.
+    private int ClipEscape(int f)
     {
-        if (context <= 0 || (_flags[f] & FlagFixed) == 0 || _containing[f] >= 0)
+        if ((_flags[f] & FlagFixed) == 0 || _containing[f] >= 0)
         {
-            return false;
+            return -1;
         }
 
-        bool clipped = false;
+        int parent = _tree.ParentOf(f);
+        int context = parent < 0 ? -1 : _context[parent];
+        if (context <= 0)
+        {
+            return -1;
+        }
+
+        int below = context, target = -1;
         for (int a = context, steps = 0; a > 0 && steps < 4096; a = _tree.ParentOf(a), steps++)
         {
             if ((FragmentKind)_tree.KindOf(a) != FragmentKind.Box)
@@ -505,13 +1374,21 @@ public sealed class HitTester
             ref readonly ComputedValues av = ref _boxes.Make(_tree.BoxOf(a)).Values;
             if (av.CreatesEffectContext || av.CreatesFilterContainingBlock)
             {
-                return false;
+                return -1;
             }
 
-            clipped |= (_flags[a] & (FlagClips | FlagScroller)) != 0;
+            if ((_flags[a] & FlagStacking) != 0)
+            {
+                below = a;
+            }
+
+            if ((_flags[a] & (FlagClips | FlagScroller)) != 0)
+            {
+                target = below;
+            }
         }
 
-        return clipped;
+        return target;
     }
 
     private bool IsEffect(int f) =>
@@ -519,6 +1396,12 @@ public sealed class HitTester
 
     private void Defer(int fragment, int z)
     {
+        // Paint order is for hit tests, which index the whole tree.
+        if (_lazyVisit)
+        {
+            return;
+        }
+
         if (_sortCount == _sortKeys.Length)
         {
             Array.Resize(ref _sortKeys, _sortKeys.Length * 2);
@@ -527,6 +1410,11 @@ public sealed class HitTester
 
         uint order = (uint)_sortCount;
         int rank = TopLayerRankOf(fragment);
+        if (rank == 0 && ClipEscape(fragment) is var escape and >= 0)
+        {
+            _escapes.Add(fragment, escape);
+        }
+
         if (rank > 0)
         {
             // The top layer sorts after every z-index, by its own ranking and then tree order.
@@ -541,14 +1429,15 @@ public sealed class HitTester
 
     private void AddEntry(int owner, int phase, int fragment)
     {
-        int slot = (owner * PhaseCount) + phase;
-        _prev[fragment] = _tail[slot];
-        if (_tail[slot] < 0)
+        if (_lazyVisit)
         {
-            _head[slot] = fragment;
+            return;
         }
 
-        _tail[slot] = fragment;
+        _listOwner[fragment] = owner;
+        _pairSlot[_pairCount] = (owner * PhaseCount) + phase;
+        _pairFrag[_pairCount] = fragment;
+        _pairCount++;
     }
 
     // ------------------------------------------------------------------ queries
@@ -587,15 +1476,37 @@ public sealed class HitTester
 
         ref readonly ComputedValues v = ref hit.Fragment.Box.Values;
         CursorKind kind = v.Cursor;
+        if (kind == CursorKind.Auto && v.Control is Forms.ControlKind.DateIndicator or Forms.ControlKind.ClockIndicator or Forms.ControlKind.PickerItem or Forms.ControlKind.PickerNav)
+        {
+            // The picker indicator and the entries of a popup keep the keyword the page's style sheet gives them: the host draws its own cursor there.
+            return new CursorInfo(CursorKind.Auto, v.CursorUrl, v.CursorHasHotspot, v.CursorHotspotX, v.CursorHotspotY);
+        }
+
         if (kind == CursorKind.Auto)
         {
             // CSS UI 4: auto is text over selectable text or an editable text control, the default cursor elsewhere.
-            kind = hit.IsText || v.Control is Forms.ControlKind.TextField or Forms.ControlKind.Password or Forms.ControlKind.TextArea
+            kind = (hit.IsText && !InNonTextControl(hit.Fragment)) || v.Control is Forms.ControlKind.TextField or Forms.ControlKind.Password or Forms.ControlKind.TextArea
                 ? CursorKind.Text
                 : CursorKind.Default;
         }
 
         return new CursorInfo(kind, v.CursorUrl, v.CursorHasHotspot, v.CursorHotspotX, v.CursorHotspotY);
+    }
+
+    // The text of a date or time field keeps the default arrow, as in Chrome 156 (it is edited by keys and the picker, not as a text run).
+    private static bool InNonTextControl(Fragment fragment)
+    {
+        Fragment f = fragment;
+        for (int depth = 0; depth < 12 && !f.IsNull; depth++, f = f.Parent)
+        {
+            Box box = f.Box;
+            if (!box.IsNull && box.Values.Control is Forms.ControlKind.Temporal or Forms.ControlKind.TemporalField)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     // CSS UI 4 §5.1 on an SVG shape: the last keyword of the list is the fallback and the first url() is the image; auto is text over text.
@@ -670,17 +1581,75 @@ public sealed class HitTester
     /// <returns>The number of results written.</returns>
     public int HitTestAll(double x, double y, Span<HitResult> results) => Collect(x, y, results);
 
+    // A page with a foreignObject may need results below the topmost one to order them (see OrderForeignHits), so a short buffer is widened.
+    private readonly HitResult[] _wide = new HitResult[64];
+
     private int Collect(double x, double y, Span<HitResult> results)
+    {
+        if (results.Length >= _wide.Length || results.IsEmpty || !_boxes.Styled.HasForeign)
+        {
+            return CollectCore(x, y, results);
+        }
+
+        int n = CollectCore(x, y, _wide);
+        int kept = Math.Min(n, results.Length);
+        _wide.AsSpan(0, kept).CopyTo(results);
+        _wide.AsSpan(0, n).Clear();
+        return kept;
+    }
+
+    // Tests set this to check every query against the walk that tries each listed entry; a difference throws.
+    internal static bool CrossCheck;
+    private HitResult[] _reference = new HitResult[64];
+
+    private int CollectCore(double x, double y, Span<HitResult> results)
+    {
+        if (!CrossCheck || DisableIndex)
+        {
+            return CollectIndexed(x, y, results);
+        }
+
+        int n = CollectIndexed(x, y, results);
+        long tested = TestedFragments;
+        if (_reference.Length < results.Length)
+        {
+            _reference = new HitResult[results.Length];
+        }
+
+        Span<HitResult> reference = _reference;
+        reference = reference[..results.Length];
+        DisableIndex = true;
+        int m;
+        try
+        {
+            m = CollectIndexed(x, y, reference);
+        }
+        finally
+        {
+            DisableIndex = false;
+            TestedFragments = tested;
+        }
+
+        bool same = n == m;
+        for (int i = 0; same && i < n; i++)
+        {
+            same = results[i].Element.Equals(reference[i].Element) && results[i].Fragment.Equals(reference[i].Fragment)
+                && results[i].LocalX == reference[i].LocalX && results[i].LocalY == reference[i].LocalY && results[i].TextOffset == reference[i].TextOffset;
+        }
+
+        reference[..Math.Max(n, m)].Clear();
+        return same ? n : throw new InvalidOperationException($"Indexed hit test differs from the full walk at ({x}, {y}): {n} results against {m}.");
+    }
+
+    private int CollectIndexed(double x, double y, Span<HitResult> results)
     {
         if (results.IsEmpty || double.IsNaN(x) || double.IsNaN(y))
         {
             return 0;
         }
 
-        if (_tree.Count != _built || _tree.Version != _builtVersion)
-        {
-            Rebuild();
-        }
+        EnsureBuilt();
+        EnsureIndex();
 
         if (_tree.Count == 0)
         {
@@ -695,9 +1664,18 @@ public sealed class HitTester
             return 0;
         }
 
+        if (_query == int.MaxValue)
+        {
+            Array.Clear(_mapStamp);
+            _query = 0;
+        }
+
+        _query++;
+        _queryX = x;
+        _queryY = y;
         int found = 0;
         int sp = 0;
-        PushUnit(ref sp, 0);
+        PushUnit(ref sp, 0, x, y);
         while (sp > 0 && found < results.Length)
         {
             int top = sp - 1;
@@ -711,8 +1689,14 @@ public sealed class HitTester
                 continue;
             }
 
+            int slot = (u * PhaseCount) + phase;
             int cur = _unitCur[top];
-            cur = cur == -2 ? _tail[(u * PhaseCount) + phase] : _prev[cur];
+            if (cur == -2)
+            {
+                cur = _slotStart[slot + 1] - _slotStart[slot];
+            }
+
+            cur = PrevCandidate(slot, cur, _unitQx[top], _unitQy[top], _unitQv[top]);
             if (cur < 0)
             {
                 _unitPhase[top] = phase - 1;
@@ -721,14 +1705,20 @@ public sealed class HitTester
             }
 
             _unitCur[top] = cur;
-            if ((_flags[cur] & FlagAtomic) != 0 && cur != u)
+            int fragment = _items[_slotStart[slot] + cur];
+            if ((_flags[fragment] & FlagAtomic) != 0 && fragment != u)
             {
-                PushUnit(ref sp, cur);
+                PushUnit(ref sp, fragment, x, y);
             }
             else
             {
-                TestFragment(cur, x, y, results, ref found);
+                TestFragment(fragment, x, y, results, ref found);
             }
+        }
+
+        if (found > 1 && _boxes.Styled.HasForeign)
+        {
+            OrderForeignHits(results, found);
         }
 
         // The root element stands for the canvas: whatever else is under the point, it is too (CSS Backgrounds 3 §2.11.2).
@@ -744,19 +1734,566 @@ public sealed class HitTester
         return found;
     }
 
-    private void PushUnit(ref int sp, int fragment)
+    // SVG 2 §13.5: a foreignObject is painted in the svg's paint order, so a shape drawn after it (after the root child that holds it) is above it and takes the
+    // pointer. The page's boxes put the object's content over the whole svg, so a shape found by the svg's own geometry that comes later in the drawing is moved
+    // in front of the object's results.
+    private void OrderForeignHits(Span<HitResult> results, int found)
+    {
+        Document? doc = _boxes.Styled.SourceDocument;
+        if (doc is null)
+        {
+            return;
+        }
+
+        for (int i = 0; i < found; i++)
+        {
+            Node fo = ForeignObjectOf(results[i].Element, doc);
+            if (fo.IsNull)
+            {
+                continue;
+            }
+
+            Node svg = fo.Parent;
+            while (!svg.IsNull && !(svg.IsElement && svg.Namespace == ElementNamespace.Svg && svg.LocalName.Equals("svg", StringComparison.Ordinal)))
+            {
+                svg = svg.Parent;
+            }
+
+            if (svg.IsNull)
+            {
+                continue;
+            }
+
+            int foOrder = RootChildOrder(svg, fo);
+            for (int j = i + 1; j < found; j++)
+            {
+                Node target = results[j].Node;
+                if (results[j].Element.IsNull || target.IsNull || results[j].Element.SourceIndex != svg.Index || target.Index == svg.Index || RootChildOrder(svg, target) <= foOrder)
+                {
+                    continue;
+                }
+
+                HitResult moved = results[j];
+                for (int k = j; k > i; k--)
+                {
+                    results[k] = results[k - 1];
+                }
+
+                results[i] = moved;
+                return;
+            }
+
+            return;
+        }
+    }
+
+    private static Node ForeignObjectOf(StyledNode element, Document doc)
+    {
+        for (StyledNode a = element; !a.IsNull; a = a.Parent)
+        {
+            int src = a.SourceIndex;
+            if (src < 0)
+            {
+                continue;
+            }
+
+            Node n = doc.GetNode(src);
+            if (!n.IsNull && n.IsElement && n.Namespace == ElementNamespace.Svg && n.LocalName.Equals("foreignObject", StringComparison.Ordinal))
+            {
+                return n;
+            }
+        }
+
+        return default;
+    }
+
+    // The position, among the svg's element children, of the child that holds the node.
+    private static int RootChildOrder(Node svg, Node node)
+    {
+        Node a = node;
+        while (!a.Parent.IsNull && a.Parent.Index != svg.Index)
+        {
+            a = a.Parent;
+        }
+
+        int order = 0;
+        for (Node s = a.PreviousElementSibling; !s.IsNull; s = s.PreviousElementSibling)
+        {
+            order++;
+        }
+
+        return order;
+    }
+
+    // Starts a unit's walk. Its list entries are bounded in the space the point has once the unit's own scroll, transform and clip are undone,
+    // which is the space of its parent unit when it has none of its own.
+    private void PushUnit(ref int sp, int fragment, double x, double y)
     {
         if (sp == _unit.Length)
         {
-            Array.Resize(ref _unit, sp * 2);
-            Array.Resize(ref _unitPhase, sp * 2);
-            Array.Resize(ref _unitCur, sp * 2);
+            int size = sp * 2;
+            Array.Resize(ref _unit, size);
+            Array.Resize(ref _unitPhase, size);
+            Array.Resize(ref _unitCur, size);
+            Array.Resize(ref _unitQx, size);
+            Array.Resize(ref _unitQy, size);
+            Array.Resize(ref _unitQv, size);
+        }
+
+        int inner = RefOf(fragment);
+        if (sp > 0 && inner == _effectParent[fragment] && inner == RefOf(_unit[sp - 1]))
+        {
+            _unitQx[sp] = _unitQx[sp - 1];
+            _unitQy[sp] = _unitQy[sp - 1];
+            _unitQv[sp] = _unitQv[sp - 1];
+        }
+        else
+        {
+            _unitQv[sp] = !DisableIndex && MapThrough(inner, x, y, out _unitQx[sp], out _unitQy[sp]);
         }
 
         _unit[sp] = fragment;
         _unitPhase[sp] = PhasePositive;
         _unitCur[sp] = -2;
         sp++;
+    }
+
+    // The effect whose space a unit's list entries live in: the unit itself when it clips, scrolls or transforms, else the one around it.
+    private int RefOf(int unit) => IsEffect(unit) ? unit : _effectParent[unit];
+
+    // The nearest entry before position `limit` in a list that can contain the point, or -1. `valid` is false when the unit's own clip or
+    // transform leaves no point for the entries that share its space; only unbounded entries are then tried.
+    private int PrevCandidate(int slot, int limit, double qx, double qy, bool valid)
+    {
+        int start = _slotStart[slot];
+        if (DisableIndex)
+        {
+            return limit - 1;
+        }
+
+        int big = _slotTree[slot];
+        if (big < 0)
+        {
+            for (int k = limit - 1; k >= 0; k--)
+            {
+                int f = _items[start + k];
+                ushort flags = _flags[f];
+                if ((flags & FlagUnbounded) != 0
+                    || ((flags & FlagForeign) != 0 ? ForeignCanHit(f) : valid && qx >= _bx0[f] && qx < _bx1[f] && qy >= _by0[f] && qy < _by1[f]))
+                {
+                    return k;
+                }
+            }
+
+            return -1;
+        }
+
+        int best = -1;
+        if (valid)
+        {
+            int leaves = _bigLeaves[big];
+            best = TreeFind(big, 1, 0, leaves * LeafSize, limit, start, _slotStart[slot + 1] - start, qx, qy);
+        }
+
+        // Unbounded and foreign positions are kept in order apart from the tree; the last one before the limit that can be hit competes with the
+        // tree's answer.
+        int lo = _bigInfStart[big], hi = lo + _bigInfCount[big];
+        while (lo < hi)
+        {
+            int mid = (lo + hi) >>> 1;
+            if (_infPos[mid] < limit)
+            {
+                lo = mid + 1;
+            }
+            else
+            {
+                hi = mid;
+            }
+        }
+
+        for (int i = lo - 1; i >= _bigInfStart[big] && _infPos[i] > best; i--)
+        {
+            int f = _items[start + _infPos[i]];
+            if ((_flags[f] & FlagUnbounded) != 0 || ForeignCanHit(f))
+            {
+                return _infPos[i];
+            }
+        }
+
+        return best;
+    }
+
+    // Whether the query's point, mapped into the space a foreign entry is bounded in, lies within its bound.
+    private bool ForeignCanHit(int f)
+    {
+        bool own = (_flags[f] & FlagMoves) != 0;
+        int effect = _effectParent[f];
+        double qx = _queryX, qy = _queryY;
+        if (own || effect >= 0)
+        {
+            int slot = own ? (f * 2) + 1 : effect * 2;
+            if (slot >= _mapStamp.Length)
+            {
+                int size = _flags.Length * 2;
+                Array.Resize(ref _mapStamp, size);
+                Array.Resize(ref _mapOk, size);
+                Array.Resize(ref _mapX, size);
+                Array.Resize(ref _mapY, size);
+            }
+
+            if (_mapStamp[slot] != _query)
+            {
+                _mapStamp[slot] = _query;
+                _mapOk[slot] = own ? MapToFragment(f, _queryX, _queryY, out _mapX[slot], out _mapY[slot]) : MapThrough(effect, _queryX, _queryY, out _mapX[slot], out _mapY[slot]);
+            }
+
+            if (!_mapOk[slot])
+            {
+                return false;
+            }
+
+            qx = _mapX[slot];
+            qy = _mapY[slot];
+        }
+
+        return qx >= _bx0[f] && qx < _bx1[f] && qy >= _by0[f] && qy < _by1[f];
+    }
+
+    private int TreeFind(int big, int node, int lo, int hi, int limit, int start, int count, double qx, double qy)
+    {
+        if (lo >= limit || lo >= count)
+        {
+            return -1;
+        }
+
+        int o = (_bigBase[big] + node) * 4;
+        if (!(qx >= _tb[o] && qx < _tb[o + 2] && qy >= _tb[o + 1] && qy < _tb[o + 3]))
+        {
+            return -1;
+        }
+
+        if (node >= _bigLeaves[big])
+        {
+            int end = Math.Min(Math.Min(hi, limit), count);
+            for (int k = end - 1; k >= lo; k--)
+            {
+                int f = _items[start + k];
+                if (qx >= _bx0[f] && qx < _bx1[f] && qy >= _by0[f] && qy < _by1[f])
+                {
+                    return k;
+                }
+            }
+
+            return -1;
+        }
+
+        int mid = (lo + hi) >>> 1;
+        int r = TreeFind(big, (node * 2) + 1, mid, hi, limit, start, count, qx, qy);
+        return r >= 0 ? r : TreeFind(big, node * 2, lo, mid, limit, start, count, qx, qy);
+    }
+
+    // Lays the entries out as runs per list, bounds each, and builds trees over the long lists.
+    private void BuildIndex(int n)
+    {
+        int slots = n * PhaseCount;
+        Array.Clear(_slotStart, 0, slots + 1);
+        for (int p = 0; p < _pairCount; p++)
+        {
+            _slotStart[_pairSlot[p]]++;
+        }
+
+        for (int s = 1; s < slots; s++)
+        {
+            _slotStart[s] += _slotStart[s - 1];
+        }
+
+        _slotStart[slots] = _pairCount;
+        for (int p = _pairCount - 1; p >= 0; p--)
+        {
+            _items[--_slotStart[_pairSlot[p]]] = _pairFrag[p];
+        }
+
+        // Children come after their parents in tree order, so walking backwards bounds a unit after everything it lists.
+        for (int k = _orderCount - 1; k >= 0; k--)
+        {
+            int f = _order[k];
+            if (_listOwner[f] >= 0)
+            {
+                BoundOf(f);
+            }
+        }
+
+        _treeUsed = 0;
+        _bigCount = 0;
+        _infUsed = 0;
+        Array.Fill(_slotTree, -1, 0, slots);
+        for (int k = 0; k < _orderCount; k++)
+        {
+            int u = _order[k];
+            if ((_flags[u] & FlagAtomic) == 0)
+            {
+                continue;
+            }
+
+            for (int phase = 0; phase < PhaseCount; phase++)
+            {
+                int slot = (u * PhaseCount) + phase;
+                if (_slotStart[slot + 1] - _slotStart[slot] >= TreeThreshold)
+                {
+                    BuildTree(slot);
+                }
+            }
+        }
+    }
+
+    private void SetUnbounded(int f)
+    {
+        _flags[f] |= FlagUnbounded;
+        _bx0[f] = _by0[f] = double.PositiveInfinity;
+        _bx1[f] = _by1[f] = double.NegativeInfinity;
+    }
+
+    // Where the entry, and for a unit everything it lists, can be hit. An entry that sits in another effect's space than its list (a positioned
+    // box in a scroll container), or that its own transform or shift moves, is bounded in its own space and marked foreign. A unit that lists
+    // something its own bound cannot cover is left unbounded and always tried.
+    private void BoundOf(int f)
+    {
+        ushort flags = _flags[f];
+        Rect bb = _tree.BorderBoxOf(f);
+        double x0 = _absX[f], y0 = _absY[f], x1 = x0 + bb.Width, y1 = y0 + bb.Height;
+        bool unit = (flags & FlagAtomic) != 0;
+        if (!double.IsFinite(x0) || !double.IsFinite(y0) || !double.IsFinite(x1) || !double.IsFinite(y1)
+            || (!unit && (flags & (FlagClips | FlagScrollable)) != 0))
+        {
+            SetUnbounded(f);
+            return;
+        }
+
+        if ((flags & FlagMoves) != 0 || !SameSpace(f, RefOf(_listOwner[f])))
+        {
+            _flags[f] |= FlagForeign;
+        }
+
+        // A stacking context also lists positioned boxes its clip does not apply to (CSS Overflow 3 §3): its box says nothing about those.
+        if (unit && Leaks(f))
+        {
+            _flags[f] |= FlagLeaks;
+            SetUnbounded(f);
+            return;
+        }
+
+        if (unit && (flags & FlagClips) != 0)
+        {
+            // What a clipping unit lists is seen only through its clip, which lies within its border box widened by the clip margin.
+            Box box = _boxes.Make(_tree.BoxOf(f));
+            ref readonly ComputedValues v = ref box.Values;
+            if (v.OverflowX == OverflowKind.Visible || v.OverflowY == OverflowKind.Visible)
+            {
+                SetUnbounded(f);
+                return;
+            }
+
+            v.ClipMarginFor(v.OverflowX, out _, out double mx);
+            v.ClipMarginFor(v.OverflowY, out _, out double my);
+            double m = Math.Max(Math.Abs(mx), Math.Abs(my));
+            x0 -= m;
+            y0 -= m;
+            x1 += m;
+            y1 += m;
+        }
+        else if (unit)
+        {
+            int u = f;
+            for (int slot = u * PhaseCount; slot < (u + 1) * PhaseCount; slot++)
+            {
+                for (int k = _slotStart[slot]; k < _slotStart[slot + 1]; k++)
+                {
+                    int e = _items[k];
+                    if ((_flags[e] & (FlagUnbounded | FlagForeign)) != 0)
+                    {
+                        SetUnbounded(f);
+                        return;
+                    }
+
+                    x0 = Math.Min(x0, _bx0[e]);
+                    y0 = Math.Min(y0, _by0[e]);
+                    x1 = Math.Max(x1, _bx1[e]);
+                    y1 = Math.Max(y1, _by1[e]);
+                }
+            }
+        }
+
+        _bx0[f] = x0 - BoundSlack;
+        _by0[f] = y0 - BoundSlack;
+        _bx1[f] = x1 + BoundSlack;
+        _by1[f] = y1 + BoundSlack;
+    }
+
+    private bool Leaks(int unit)
+    {
+        int space = RefOf(unit);
+        for (int k = _slotStart[unit * PhaseCount], end = _slotStart[(unit + 1) * PhaseCount]; k < end; k++)
+        {
+            int e = _items[k];
+            if ((_flags[e] & FlagLeaks) != 0 || !IsWithin(e, space))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    // Whether the effect applies to the fragment (-1, the page, always does); false also when that takes too long to tell.
+    private bool IsWithin(int f, int effect)
+    {
+        if (effect < 0)
+        {
+            return true;
+        }
+
+        int a = _effectParent[f];
+        for (int guard = 0; a >= 0 && guard < 16; guard++, a = _effectParent[a])
+        {
+            if (a == effect)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    // Whether a point reaches the fragment's layout space as it is in the space `inner`: the fragment's effect chain is `inner`'s, or differs
+    // from it only by plain clips, which leave the point where it is (a positioned box inside a clipping box that is not its list's owner).
+    private bool SameSpace(int f, int inner)
+    {
+        int a = _effectParent[f];
+        for (int guard = 0; a != inner; guard++)
+        {
+            if (a <= 0 || guard == 8 || (_flags[a] & (FlagTransform | FlagClipPath | FlagSticky | FlagAnchorShift | FlagFixed | FlagScrollable)) != 0)
+            {
+                return false;
+            }
+
+            a = _effectParent[a];
+        }
+
+        return true;
+    }
+
+    // With inPlace the slot's existing tree is written again over its own storage (same entries, new bounds); false when it no longer fits.
+    private bool BuildTree(int slot, bool inPlace = false)
+    {
+        int start = _slotStart[slot];
+        int count = _slotStart[slot + 1] - start;
+        int blocks = (count + LeafSize - 1) / LeafSize;
+        int leaves = 1;
+        while (leaves < blocks)
+        {
+            leaves <<= 1;
+        }
+
+        int id, baseNode, infAt;
+        if (inPlace)
+        {
+            id = _slotTree[slot];
+            baseNode = _bigBase[id];
+            if (_bigLeaves[id] != leaves)
+            {
+                return false;
+            }
+
+            infAt = _bigInfStart[id];
+        }
+        else
+        {
+            id = _bigCount++;
+            if (id == _bigBase.Length)
+            {
+                int size = id * 2;
+                Array.Resize(ref _bigBase, size);
+                Array.Resize(ref _bigLeaves, size);
+                Array.Resize(ref _bigInfStart, size);
+                Array.Resize(ref _bigInfCount, size);
+            }
+
+            baseNode = _treeUsed;
+            _treeUsed += leaves * 2;
+            if (_tb.Length < _treeUsed * 4)
+            {
+                Array.Resize(ref _tb, Math.Max(_treeUsed * 4, _tb.Length * 2));
+            }
+
+            _bigBase[id] = baseNode;
+            _bigLeaves[id] = leaves;
+            _slotTree[slot] = id;
+            _bigInfStart[id] = _infUsed;
+            infAt = _infUsed;
+        }
+
+        for (int node = 1; node < leaves * 2; node++)
+        {
+            SetNode((baseNode + node) * 4, double.PositiveInfinity, double.PositiveInfinity, double.NegativeInfinity, double.NegativeInfinity);
+        }
+
+        for (int k = 0; k < count; k++)
+        {
+            int f = _items[start + k];
+            if ((_flags[f] & (FlagUnbounded | FlagForeign)) != 0)
+            {
+                if (inPlace)
+                {
+                    if (infAt - _bigInfStart[id] >= _bigInfCount[id])
+                    {
+                        return false;
+                    }
+
+                    _infPos[infAt++] = k;
+                    continue;
+                }
+
+                if (_infUsed == _infPos.Length)
+                {
+                    Array.Resize(ref _infPos, _infPos.Length * 2);
+                }
+
+                _infPos[_infUsed++] = k;
+                infAt = _infUsed;
+                continue;
+            }
+
+            int o = (baseNode + leaves + (k / LeafSize)) * 4;
+            _tb[o] = Math.Min(_tb[o], _bx0[f]);
+            _tb[o + 1] = Math.Min(_tb[o + 1], _by0[f]);
+            _tb[o + 2] = Math.Max(_tb[o + 2], _bx1[f]);
+            _tb[o + 3] = Math.Max(_tb[o + 3], _by1[f]);
+        }
+
+        if (inPlace ? infAt - _bigInfStart[id] != _bigInfCount[id] : false)
+        {
+            return false;
+        }
+
+        _bigInfCount[id] = infAt - _bigInfStart[id];
+        for (int node = leaves - 1; node >= 1; node--)
+        {
+            int o = (baseNode + node) * 4, l = (baseNode + (node * 2)) * 4, r = l + 4;
+            _tb[o] = Math.Min(_tb[l], _tb[r]);
+            _tb[o + 1] = Math.Min(_tb[l + 1], _tb[r + 1]);
+            _tb[o + 2] = Math.Max(_tb[l + 2], _tb[r + 2]);
+            _tb[o + 3] = Math.Max(_tb[l + 3], _tb[r + 3]);
+        }
+
+        return true;
+    }
+
+    private void SetNode(int o, double x0, double y0, double x1, double y1)
+    {
+        _tb[o] = x0;
+        _tb[o + 1] = y0;
+        _tb[o + 2] = x1;
+        _tb[o + 3] = y1;
     }
 
     private static bool Contains(Span<HitResult> results, int count, StyledNode element)
@@ -775,6 +2312,7 @@ public sealed class HitTester
     // Tests one fragment's own area and, when it hits, adds it unless the element is already listed.
     private void TestFragment(int f, double px, double py, Span<HitResult> results, ref int found)
     {
+        TestedFragments++;
         FragmentKind kind = (FragmentKind)_tree.KindOf(f);
         int boxIndex = _tree.BoxOf(f);
         if (boxIndex < 0 || _tree.IsHiddenByPosition(f))
@@ -786,6 +2324,12 @@ public sealed class HitTester
         ref readonly ComputedValues v = ref box.Values;
         // Columns and column groups only carry borders, backgrounds, width and visibility (CSS2 §17.3); the cells above them are the targets.
         if (v.Visibility != VisibilityKind.Visible || v.PointerEvents == PointerEventsKind.None || box.Context is FormattingContext.TableColumn or FormattingContext.TableColumnGroup)
+        {
+            return;
+        }
+
+        // HTML §6.6.3: an inert element is not a hit target; what lies under it (or the modal's backdrop over it) is.
+        if (ElementOf(f) is { IsNull: false } owner && IsInert(box.Node, owner))
         {
             return;
         }
@@ -917,12 +2461,7 @@ public sealed class HitTester
             return default;
         }
 
-        StyledNode n = box.Node;
-        while (!n.IsNull && n.Kind != StyledNodeKind.Element)
-        {
-            n = n.Parent;
-        }
-
+        StyledNode n = ElementOfNode(box.Node);
         if (!n.IsNull && Style.TopLayerRank.IsBackdrop(box.Values.TopLayerOrder))
         {
             // CSS Position 4: the originating element of a ::backdrop is the element it backs, and that is its target. The backdrop box is the
@@ -939,6 +2478,41 @@ public sealed class HitTester
         return n;
     }
 
+    private static StyledNode ElementOfNode(StyledNode n)
+    {
+        while (!n.IsNull && n.Kind != StyledNodeKind.Element)
+        {
+            // CSS Overflow 5 section 3: a scroll button, marker group or marker is not an element; it is hit as the element it was made for,
+            // which is not always the element around it in the tree.
+            int owner = n.Tree?.PartOwnerOf(n.Index) ?? -1;
+            if (owner >= 0 && n.Tree!.FindBySource(owner) is { IsNull: false } originating)
+            {
+                return originating;
+            }
+
+            n = n.Parent;
+        }
+
+        return n;
+    }
+
+    // Whether what a box of the node `made` draws takes no events. That is the element's inertness, except for pseudo-elements with a style of
+    // their own (CSS UI 4 section 6.3) and for scroll markers, which are as inert as the group that holds them, not as the element they stand for.
+    private static bool IsInert(StyledNode made, StyledNode element)
+    {
+        for (StyledNode n = made; !n.IsNull && n.Kind != StyledNodeKind.Element; n = n.Parent)
+        {
+            if (n.Kind == StyledNodeKind.ScrollMarker)
+            {
+                StyledNode group = n.Parent;
+                return group.Values.Ext.InteractivityInert || (ElementOfNode(group) is { IsNull: false } scroller && scroller.Values.Inert)
+                    || (n.Values.Ext.InteractivityInert && !element.Values.Ext.InteractivityInert);
+            }
+        }
+
+        return element.Values.Inert || (!made.IsNull && made.Values.Ext.InteractivityInert);
+    }
+
     // Applies, from the outermost to the fragment itself, the inverse of every scroll, transform and clip on the way, leaving the
     // point in the fragment's layout (absolute, untransformed) space. False when a clip excludes it or a transform cannot be inverted.
     private bool MapToFragment(int f, double px, double py, out double qx, out double qy)
@@ -946,11 +2520,31 @@ public sealed class HitTester
         qx = px;
         qy = py;
         int count = GatherChain(f, out bool selfFirst);
-        if (count < 0)
+        return count >= 0 && MapChain(count, selfFirst, ref qx, ref qy);
+    }
+
+    // The point in the space inside the effect `start` and those around it, as MapToFragment leaves it for a fragment whose nearest effect
+    // ancestor is `start`. A negative start is the page itself.
+    private bool MapThrough(int start, double px, double py, out double qx, out double qy)
+    {
+        qx = px;
+        qy = py;
+        int count = 0;
+        for (int a = start; a >= 0; a = _effectParent[a])
         {
-            return false;
+            if (count >= MaxEffectChain)
+            {
+                return false;
+            }
+
+            AddToChain(count++, a);
         }
 
+        return MapChain(count, false, ref qx, ref qy);
+    }
+
+    private bool MapChain(int count, bool selfFirst, ref double qx, ref double qy)
+    {
         ComputeStickyShifts(count);
         for (int k = count - 1; k >= 0; k--)
         {
@@ -997,6 +2591,23 @@ public sealed class HitTester
         return true;
     }
 
+    private void AddToChain(int at, int fragment)
+    {
+        if (at == _chain.Length)
+        {
+            int size = Math.Min(at * 2, MaxEffectChain + 2);
+            Array.Resize(ref _chain, size);
+            _chainDx = new double[size];
+            _chainDy = new double[size];
+            _chainStuckX = new double[size];
+            _chainStuckY = new double[size];
+            _chainMoves = new bool[size];
+            _chainMatrix = new System.Numerics.Matrix4x4[size];
+        }
+
+        _chain[at] = fragment;
+    }
+
     // Collects the effectful fragments that apply to f: itself first when it is one, then the chain of effectful containing blocks.
     private int GatherChain(int f, out bool selfFirst)
     {
@@ -1004,7 +2615,7 @@ public sealed class HitTester
         selfFirst = false;
         if (IsEffect(f))
         {
-            _chain[count++] = f;
+            AddToChain(count++, f);
             selfFirst = true;
         }
 
@@ -1015,7 +2626,7 @@ public sealed class HitTester
                 return -1;
             }
 
-            _chain[count++] = a;
+            AddToChain(count++, a);
         }
 
         return count;
@@ -1036,7 +2647,7 @@ public sealed class HitTester
             double dx = 0, dy = 0;
             if ((_flags[a] & FlagSticky) != 0)
             {
-                StickyShift(a, bx, by, out dx, out dy);
+                StickyShift(a, k, count, bx, by, out dx, out dy);
                 bx += dx;
                 by += dy;
             }
@@ -1055,6 +2666,9 @@ public sealed class HitTester
             {
                 bx = by = 0;
             }
+
+            _chainStuckX[k] = bx;
+            _chainStuckY[k] = by;
         }
 
         _stickyTotalX = bx;
@@ -1073,49 +2687,17 @@ public sealed class HitTester
             return;
         }
 
-        double sx = 0, sy = 0;
-        bool underFixed = false;
-        for (int s = _tree.ParentOf(a), steps = 0; s >= 0 && steps < 4096; s = _tree.ParentOf(s), steps++)
-        {
-            bool inside = false;
-            for (int p = f, n = 0; p >= 0 && n < 4096; p = _tree.ParentOf(p), n++)
-            {
-                if (p == s)
-                {
-                    inside = true;
-                    break;
-                }
-            }
-
-            if (inside)
-            {
-                break;
-            }
-
-            underFixed |= (_flags[s] & FlagFixed) != 0;
-            if ((_flags[s] & FlagScrollable) != 0)
-            {
-                ScrollOffset(s, out double ox, out double oy);
-                sx += ox;
-                sy += oy;
-            }
-        }
-
-        if ((_flags[f] & FlagFixed) != 0 && !underFixed && _vpRange.CanScroll)
-        {
-            sx += _vpRange.ClampX(_scroll!.ViewportX);
-            sy += _vpRange.ClampY(_scroll.ViewportY);
-        }
-
+        AnchorScroll.Of(_tree, _scroll!, a, _containing[f], (_flags[f] & FlagFixed) != 0, _vpSource, _vw, _vh, out double sx, out double sy);
+        (double usedX, double usedY) = _tree.ScrollShiftUsedOf(f);
         int axes = _tree.ScrollShiftAxesOf(f);
-        dx = (axes & 1) != 0 ? -sx : 0;
-        dy = (axes & 2) != 0 ? -sy : 0;
+        dx = (axes & 1) != 0 ? sx - usedX : 0;
+        dy = (axes & 2) != 0 ? sy - usedY : 0;
     }
 
     /// <summary>The distance sticky positioning (CSS Position 3 §3.4) currently shifts a fragment from where layout put it, counting the sticky boxes it sits in; (0, 0) for one that is not shifted.</summary>
     internal void StickyShiftOf(int fragment, out double dx, out double dy)
     {
-        EnsureBuilt();
+        EnsureAt(fragment);
         dx = dy = 0;
         int count = GatherChain(fragment, out _);
         if (count < 0)
@@ -1128,53 +2710,29 @@ public sealed class HitTester
         dy = _stickyTotalY;
     }
 
-    private void StickyShift(int a, double bx, double by, out double dx, out double dy)
+    private void StickyShift(int a, int k, int count, double bx, double by, out double dx, out double dy)
     {
         dx = dy = 0;
-        int p = _tree.ParentOf(a);
-        if (p < 0 || (FragmentKind)_tree.KindOf(p) != FragmentKind.Box)
+        int p = StickyPositioning.ContainingBlockOf(_tree, a);
+        if (p < 0)
         {
             return;
         }
 
-        int s = -1;
-        for (int c = _containing[a]; c >= 0; c = _containing[c])
+        int across = StickyScrollerOf(a, vertical: false), down = StickyScrollerOf(a, vertical: true);
+        if (!StickyPortOf(a, across, out Rect port, out double sx, out double sy))
         {
-            if ((_flags[c] & FlagScroller) != 0)
-            {
-                s = c;
-                break;
-            }
+            return;
         }
 
-        Rect port;
-        double sx = 0, sy = 0;
-        if (s < 0)
+        if (down != across)
         {
-            if (!(_vw > 0) || !(_vh > 0))
+            if (!StickyPortOf(a, down, out Rect other, out _, out sy))
             {
                 return;
             }
 
-            port = new Rect(0, 0, _vw, _vh);
-            if (_vpRange.CanScroll && _scroll is not null)
-            {
-                sx = _vpRange.ClampX(_scroll.ViewportX);
-                sy = _vpRange.ClampY(_scroll.ViewportY);
-            }
-        }
-        else
-        {
-            Rect sb = _tree.BorderBoxOf(s);
-            Insets si = _tree.BorderOf(s);
-            // The insets are measured from the scroll container's content edges: its padding keeps a stuck box clear of the container's border
-            // edge, the way a box that is not stuck is (the interoperable reading of the scrollport in CSS Position 3 section 3.4).
-            Insets sPad = _tree.PaddingOf(s);
-            port = new Rect(_absX[s] + si.Left + sPad.Left, _absY[s] + si.Top + sPad.Top, Math.Max(0, sb.Width - si.Horizontal - sPad.Horizontal), Math.Max(0, sb.Height - si.Vertical - sPad.Vertical));
-            if ((_flags[s] & FlagScrollable) != 0)
-            {
-                ScrollOffset(s, out sx, out sy);
-            }
+            port = new Rect(port.X, other.Y, port.Width, other.Height);
         }
 
         ref readonly ComputedValues v = ref _boxes.Make(_tree.BoxOf(a)).Values;
@@ -1185,22 +2743,88 @@ public sealed class HitTester
         Insets pPad = _tree.PaddingOf(p);
         double cbW = Math.Max(0, pb.Width - pBorder.Horizontal - pPad.Horizontal);
         double cbH = Math.Max(0, pb.Height - pBorder.Vertical - pPad.Vertical), cbRectW = cbW;
-        if (p == s && s >= 0)
+        double fromX = 0, fromY = 0;
+        // A box whose containing block is the scroll container itself is held to the container's scrollable overflow, not to the content box
+        // that scrolls away under it (the content box is only the first screenful).
+        if (p == across && across >= 0)
         {
-            // A box whose containing block is the scroll container itself is held to the container's scrollable overflow, not to the content box
-            // that scrolls away under it (the content box is only the first screenful).
-            ScrollRange pr = _range[s];
-            cbRectW = Math.Max(cbW, port.Width + (pr.MaxX - pr.MinX));
-            cbH = Math.Max(cbH, port.Height + (pr.MaxY - pr.MinY));
+            cbRectW = Math.Max(cbW, port.Width + (_range[across].MaxX - _range[across].MinX));
+            fromX = _range[across].MinX;
         }
 
-        var cb = new Rect(_absX[p] + pBorder.Left + pPad.Left, _absY[p] + pBorder.Top + pPad.Top, cbRectW, cbH);
+        if (p == down && down >= 0)
+        {
+            cbH = Math.Max(cbH, port.Height + (_range[down].MaxY - _range[down].MinY));
+            fromY = _range[down].MinY;
+        }
+
+        var cb = new Rect(_absX[p] + pBorder.Left + pPad.Left + fromX, _absY[p] + pBorder.Top + pPad.Top + fromY, cbRectW, cbH);
         Rect bb = _tree.BorderBoxOf(a);
         var box = new Rect(_absX[a], _absY[a], bb.Width, bb.Height);
+        // The containing block has moved only by what the sticky boxes from it outward moved: one between it and the box moves the box alone.
+        double cbx = 0, cby = 0;
+        for (int i = k + 1; i < count; i++)
+        {
+            if (_chain[i] == p)
+            {
+                (cbx, cby) = (_chainStuckX[i], _chainStuckY[i]);
+                break;
+            }
+        }
+
         StickyPositioning.ReversedAxes(in _boxes.Make(_tree.BoxOf(p)).Values, out bool endX, out bool endY);
         StickyPositioning.Offset(
             box.Translate(bx, by), MarginOf(v.MarginTop, cbW), MarginOf(v.MarginRight, cbW), MarginOf(v.MarginBottom, cbW), MarginOf(v.MarginLeft, cbW),
-            cb.Translate(bx, by), port, sx, sy, top, right, bottom, left, out dx, out dy, endX, endY);
+            cb.Translate(cbx, cby), port, sx, sy, top, right, bottom, left, out dx, out dy, endX, endY);
+    }
+
+    private int StickyScrollerOf(int a, bool vertical)
+    {
+        for (int c = _containing[a]; c >= 0; c = _containing[c])
+        {
+            if ((_flags[c] & FlagScroller) != 0 && StickyPositioning.ScrollsAlong(in _boxes.Make(_tree.BoxOf(c)).Values, vertical))
+            {
+                return c;
+            }
+        }
+
+        return -1;
+    }
+
+    // The view a sticky box stays within, and how far it is scrolled: from a scroll container, or the viewport.
+    private bool StickyPortOf(int a, int s, out Rect port, out double sx, out double sy)
+    {
+        sx = sy = 0;
+        if (s < 0)
+        {
+            port = new Rect(0, 0, _vw, _vh);
+            if (!(_vw > 0) || !(_vh > 0))
+            {
+                return false;
+            }
+
+            if (_vpRange.CanScroll && _scroll is not null && !InFixedChain(a))
+            {
+                sx = _vpRange.ClampX(_scroll.ViewportX);
+                sy = _vpRange.ClampY(_scroll.ViewportY);
+            }
+
+            return true;
+        }
+
+        Rect sb = _tree.BorderBoxOf(s);
+        Insets si = _tree.BorderOf(s);
+        // The insets are measured from the scroll container's content edges: its padding keeps a stuck box clear of the container's border
+        // edge, the way a box that is not stuck is (the interoperable reading of the scrollport in CSS Position 3 section 3.4).
+        Insets sPad = _tree.PaddingOf(s);
+        ScrollbarBits.PhysicalGuttersOf(_boxes, _tree.BoxOf(s), in _boxes.Make(_tree.BoxOf(s)).Values, out double gl, out double gr, out double gb);
+        port = new Rect(_absX[s] + si.Left + gl + sPad.Left, _absY[s] + si.Top + sPad.Top, Math.Max(0, sb.Width - si.Horizontal - gl - gr - sPad.Horizontal), Math.Max(0, sb.Height - si.Vertical - gb - sPad.Vertical));
+        if ((_flags[s] & FlagScrollable) != 0)
+        {
+            ScrollOffset(s, out sx, out sy);
+        }
+
+        return true;
     }
 
     private static double MarginOf(Length l, double basis)
@@ -1218,6 +2842,23 @@ public sealed class HitTester
     }
 
     private bool TransformOf(int a, out System.Numerics.Matrix4x4 m)
+    {
+        if (!_remembering)
+        {
+            return ComputeTransform(a, out m);
+        }
+
+        if (!_transforms.TryGetValue(a, out (bool Has, System.Numerics.Matrix4x4 Matrix) known))
+        {
+            known.Has = ComputeTransform(a, out known.Matrix);
+            _transforms.Add(a, known);
+        }
+
+        m = known.Matrix;
+        return known.Has;
+    }
+
+    private bool ComputeTransform(int a, out System.Numerics.Matrix4x4 m)
     {
         ref readonly ComputedValues v = ref _boxes.Make(_tree.BoxOf(a)).Values;
         Rect bb = _tree.BorderBoxOf(a);
@@ -1302,7 +2943,13 @@ public sealed class HitTester
 
     private bool InverseTransform(int a, ref double qx, ref double qy)
     {
-        if (!TransformOf(a, out System.Numerics.Matrix4x4 m) || !TransformGeometry.UnmapPoint(in m, (float)qx, (float)qy, out float ox, out float oy))
+        // No transform (the value ended at none since the index was made) maps a point to itself; one that cannot be inverted takes no hit.
+        if (!TransformOf(a, out System.Numerics.Matrix4x4 m))
+        {
+            return true;
+        }
+
+        if (!TransformGeometry.UnmapPoint(in m, (float)qx, (float)qy, out float ox, out float oy))
         {
             return false;
         }
@@ -1745,9 +3392,12 @@ public sealed class HitTester
                 return CaretInLines(f, ax, ay, out result);
             }
 
-            // Block children that hold text: the first whose bottom is below the point (the point is in it or in the gap before it).
-            int pick = -1, last = -1;
+            // Block children that hold text. Children laid out side by side (flex and grid items, floats) share a vertical band, so a point
+            // inside one child's box takes that child; otherwise the first child whose bottom is below the point (the point is in it or in the gap
+            // before it), and among those sharing that band the one nearest the point horizontally.
+            int pick = -1, last = -1, aside = -1;
             bool inside = false;
+            double bestGap = double.PositiveInfinity;
             for (int c = _tree.FirstChildOf(f); c >= 0; c = _tree.NextSiblingOf(c))
             {
                 FragmentKind k = (FragmentKind)_tree.KindOf(c);
@@ -1756,18 +3406,57 @@ public sealed class HitTester
                     continue;
                 }
 
-                last = c;
                 Rect b = _tree.BorderBoxOf(c);
-                if (ay < _absY[c] + b.Height)
+                double top = _absY[c];
+                double left = _absX[c];
+                double gap = ax < left ? left - ax : ax >= left + b.Width ? ax - (left + b.Width) : 0;
+
+                // A float or positioned box beside the point is no part of the run of blocks the point stands in: a tall one, early in
+                // the document, would otherwise take every gap between the paragraphs next to it.
+                if (gap > 0 && IsOutOfFlow(c))
+                {
+                    aside = c;
+                    continue;
+                }
+
+                last = c;
+                if (ay >= top + b.Height)
+                {
+                    continue;
+                }
+
+                if (pick < 0)
                 {
                     pick = c;
-                    inside = ay >= _absY[c];
-                    break;
+                    inside = ay >= top;
+                    bestGap = gap;
+                    if (!inside)
+                    {
+                        break;
+                    }
+                }
+                else if (ay >= top && gap < bestGap)
+                {
+                    pick = c;
+                    bestGap = gap;
+                }
+            }
+
+            if (!inside)
+            {
+                // A child whose own box misses the point may still hold text under it: an absolutely positioned block, or content that
+                // overflows a box with no height. The point then belongs to that text's block, not to the next one.
+                int over = PickByTextExtent(f, ax, ay);
+                if (over >= 0)
+                {
+                    f = over;
+                    continue;
                 }
             }
 
             if (pick < 0)
             {
+                last = last >= 0 ? last : aside;
                 return last >= 0 && CaretAtEdge(last, atEnd: true, out result);
             }
 
@@ -1780,6 +3469,84 @@ public sealed class HitTester
         }
 
         return false;
+    }
+
+    private bool IsOutOfFlow(int fragment)
+    {
+        int box = _tree.BoxOf(fragment);
+        if (box < 0)
+        {
+            return false;
+        }
+
+        ref readonly ComputedValues v = ref _boxes.Make(box).Values;
+        return v.Floating != FloatKind.None || v.Position is PositionKind.Absolute or PositionKind.Fixed;
+    }
+
+    // Among the block children of a fragment, the one whose text covers the point vertically (the nearest horizontally when several do), or -1.
+    private int PickByTextExtent(int f, double ax, double ay)
+    {
+        int pick = -1;
+        double bestGap = double.PositiveInfinity;
+        for (int c = _tree.FirstChildOf(f); c >= 0; c = _tree.NextSiblingOf(c))
+        {
+            if ((FragmentKind)_tree.KindOf(c) is not (FragmentKind.Box or FragmentKind.Column))
+            {
+                continue;
+            }
+
+            double top = double.PositiveInfinity, bottom = double.NegativeInfinity, left = double.PositiveInfinity, right = double.NegativeInfinity;
+            int i = _tree.FirstChildOf(c);
+            while (i >= 0)
+            {
+                if ((FragmentKind)_tree.KindOf(i) == FragmentKind.Text && _tree.GlyphRunOf(i).IsValid)
+                {
+                    Rect tb = _tree.BorderBoxOf(i);
+                    top = Math.Min(top, _absY[i]);
+                    bottom = Math.Max(bottom, _absY[i] + tb.Height);
+                    left = Math.Min(left, _absX[i]);
+                    right = Math.Max(right, _absX[i] + tb.Width);
+                }
+
+                int d = _tree.FirstChildOf(i);
+                if (d >= 0)
+                {
+                    i = d;
+                    continue;
+                }
+
+                while (i >= 0 && i != c)
+                {
+                    int n = _tree.NextSiblingOf(i);
+                    if (n >= 0)
+                    {
+                        i = n;
+                        break;
+                    }
+
+                    i = _tree.ParentOf(i);
+                }
+
+                if (i == c)
+                {
+                    break;
+                }
+            }
+
+            if (ay < top || ay >= bottom)
+            {
+                continue;
+            }
+
+            double gap = ax < left ? left - ax : ax >= right ? ax - right : 0;
+            if (gap < bestGap && !(gap > 0 && IsOutOfFlow(c)))
+            {
+                pick = c;
+                bestGap = gap;
+            }
+        }
+
+        return pick;
     }
 
     // The first or last text fragment with glyphs under a fragment, or -1.
@@ -2175,21 +3942,27 @@ public sealed class HitTester
     /// <param name="rect">A rectangle in absolute layout space, usually the fragment's border box.</param>
     /// <returns>The bounding box in viewport space.</returns>
     /// <exception cref="ArgumentException">The fragment is not in this tester's tree.</exception>
-    public Rect ToViewport(Fragment fragment, Rect rect)
+    public Rect ToViewport(Fragment fragment, Rect rect) => ToViewport(fragment, rect, ownTransform: true);
+
+    // Without its own transform: a rectangle already given in the space the fragment is placed in.
+    internal Rect ToViewport(Fragment fragment, Rect rect, bool ownTransform)
     {
         if (fragment.IsNull || !ReferenceEquals(fragment.Tree, _tree))
         {
             throw new ArgumentException("The fragment is not in this tree.", nameof(fragment));
         }
 
-        if (_tree.Count != _built || _tree.Version != _builtVersion)
-        {
-            Rebuild();
-        }
+        EnsureAt(fragment.Index);
 
         int f = fragment.Index;
         int count = GatherChain(f, out bool selfFirst);
         ComputeStickyShifts(count);
+        for (int k = 0; k < count; k++)
+        {
+            int a = _chain[k];
+            _chainMoves[k] = (_flags[a] & FlagTransform) != 0 && (ownTransform || !(selfFirst && k == 0)) && TransformOf(a, out _chainMatrix[k]);
+        }
+
         double minX = double.PositiveInfinity, minY = double.PositiveInfinity, maxX = double.NegativeInfinity, maxY = double.NegativeInfinity;
         for (int corner = 0; corner < 4; corner++)
         {
@@ -2206,9 +3979,10 @@ public sealed class HitTester
                     y -= sy;
                 }
 
-                if ((_flags[a] & FlagTransform) != 0)
+                if (_chainMoves[k] && TransformGeometry.MapPoint(in _chainMatrix[k], (float)x, (float)y, out float tx, out float ty))
                 {
-                    ForwardTransform(a, ref x, ref y);
+                    x = tx;
+                    y = ty;
                 }
 
                 x += _chainDx[k];
@@ -2236,7 +4010,7 @@ public sealed class HitTester
     /// </summary>
     internal Rect BoundsWithinScroller(int fragment, int scroller)
     {
-        EnsureBuilt();
+        EnsureAt(fragment);
         Rect box = AbsoluteBox(fragment);
         int count = GatherChain(fragment, out _);
         if (count < 0)
@@ -2285,10 +4059,90 @@ public sealed class HitTester
         }
     }
 
+    // Whether a scroll container's content is shown away from where layout put it.
+    internal bool IsScrolledAway(int fragment)
+    {
+        EnsureAt(fragment);
+        if ((_flags[fragment] & FlagScrollable) == 0)
+        {
+            return false;
+        }
+
+        ScrollOffset(fragment, out double x, out double y);
+        return x != 0 || y != 0;
+    }
+
     // ------------------------------------------------------------------ scrolling support
 
     /// <summary>The fragment whose clip and scroll offset apply to <paramref name="fragment"/>: its containing block (the parent, or the positioned ancestor for absolutely positioned boxes); -1 for the viewport.</summary>
-    internal int ContainingOf(int fragment) => _containing[fragment];
+    internal int ContainingOf(int fragment)
+    {
+        EnsureAt(fragment);
+        return _containing[fragment];
+    }
+
+    // IsFixedToViewport for use while the index is being built.
+    private bool InFixedChain(int fragment)
+    {
+        for (int f = fragment; f >= 0; f = _containing[f])
+        {
+            if ((_flags[f] & FlagFixed) != 0 && _containing[f] < 0)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Whether the fragment is, or sits in, a fixed box whose containing block is the viewport, so that scrolling the viewport does not move it.</summary>
+    internal bool IsFixedToViewport(int fragment)
+    {
+        EnsureAt(fragment);
+        for (int f = fragment; f >= 0; f = _containing[f])
+        {
+            if ((_flags[f] & FlagFixed) != 0 && _containing[f] < 0)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Whether scrolling the viewport can bring a fragment into sight. A box fixed to the viewport stays where it is, unless it follows a
+    /// default anchor that scrolls with the document (CSS Anchor Positioning 1 §3.5).
+    /// </summary>
+    internal bool ViewportScrollMoves(int fragment)
+    {
+        EnsureAt(fragment);
+        for (int f = fragment; f >= 0; f = _containing[f])
+        {
+            if ((_flags[f] & FlagFixed) != 0 && _containing[f] < 0)
+            {
+                int box = _tree.AnyScrollShift ? _tree.ScrollShiftBoxOf(f) : -1;
+                int anchor = box < 0 ? -1 : _tree.FirstFragmentOfBox(box);
+                if (anchor < 0)
+                {
+                    return false;
+                }
+
+                // An anchor that is itself held by a fixed box does not move either.
+                for (int a = anchor; a >= 0; a = _tree.ParentOf(a))
+                {
+                    if ((FragmentKind)_tree.KindOf(a) == FragmentKind.Box && _tree.BoxOf(a) >= 0 && _tree.Boxes.Make(_tree.BoxOf(a)).Values.Position == PositionKind.Fixed)
+                    {
+                        return false;
+                    }
+                }
+
+                return true;
+            }
+        }
+
+        return true;
+    }
 
     /// <summary>A viewport point in a fragment's own layout space (undoing the scrolls and transforms above it); false when a clip above excludes it.</summary>
     internal bool MapPoint(int fragment, double x, double y, out double qx, out double qy)
@@ -2298,28 +4152,55 @@ public sealed class HitTester
     }
 
     /// <summary>Whether the fragment's box is a scroll container with a <c>scroll-snap-type</c>.</summary>
-    internal bool IsSnapContainer(int fragment) => (_flags[fragment] & (FlagScroller | FlagSnap)) == (FlagScroller | FlagSnap);
+    internal bool IsSnapContainer(int fragment)
+    {
+        EnsureAt(fragment);
+        return (_flags[fragment] & (FlagScroller | FlagSnap)) == (FlagScroller | FlagSnap);
+    }
 
-    internal bool IsScrollContainer(int fragment) => (_flags[fragment] & FlagScroller) != 0;
+    internal bool IsScrollContainer(int fragment)
+    {
+        EnsureAt(fragment);
+        return (_flags[fragment] & FlagScroller) != 0;
+    }
 
     /// <summary>Whether the fragment's box clips its content (an <c>overflow</c> other than visible, not propagated to the viewport).</summary>
-    internal bool ClipsContent(int fragment) => (_flags[fragment] & FlagClips) != 0;
+    internal bool ClipsContent(int fragment)
+    {
+        EnsureAt(fragment);
+        return (_flags[fragment] & FlagClips) != 0;
+    }
 
-    internal ScrollRange RangeOf(int fragment) => _range[fragment];
+    internal ScrollRange RangeOf(int fragment)
+    {
+        EnsureAt(fragment);
+        return _range[fragment];
+    }
 
-    internal ScrollRange ViewportRange => _vpRange;
+    internal ScrollRange ViewportRange
+    {
+        get
+        {
+            EnsureAt(0);
+            return _vpRange;
+        }
+    }
 
     internal Rect AbsoluteBox(int fragment)
     {
+        EnsureAt(fragment);
         Rect bb = _tree.BorderBoxOf(fragment);
         return new Rect(_absX[fragment], _absY[fragment], bb.Width, bb.Height);
     }
 
     internal void EnsureBuilt()
     {
-        if (_tree.Count != _built || _tree.Version != _builtVersion)
+        if (_tree.Count != _built || _tree.Version != _builtVersion || (_stylesMoved && IndexedStylesDiffer()))
         {
-            Rebuild();
+            // The index by place is made by the hit test that wants it.
+            RebuildForQueries();
         }
+
+        _stylesMoved = false;
     }
 }

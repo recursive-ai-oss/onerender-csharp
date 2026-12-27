@@ -79,6 +79,13 @@ public sealed partial class BlockLayoutEngine
         double originY = _frames[ni].ContentTop;
         double specH = _frames[ni].SpecH;
         double minH = _frames[ni].MinH;
+        if (_quirks && L.GroupCount == 0 && L.CaptionCount == 0)
+        {
+            // Quirks section 3.10: a table with no row group and no caption has a used height of 0 (Chrome 156 keeps its border).
+            _frames[ni].SpecH = specH = 0;
+            _frames[ni].MinH = minH = 0;
+        }
+
         int tableFrag = _frames[ni].Frag;
         var tableFragment = new Fragment(_out, tableFrag);
         bool fixedLayout = IsFixedLayout(in tv);
@@ -128,6 +135,37 @@ public sealed partial class BlockLayoutEngine
         }
 
         double gridTop = y;
+        if (_frames[ni].WrapperHeight && !double.IsNaN(specH))
+        {
+            // CSS Tables 3 §3: a height the flex algorithm gave the table is the wrapper box's, which holds the captions; the grid takes
+            // what they leave.
+            double bottomCaptions = 0;
+            for (int i = 0; i < L.CaptionCount; i++)
+            {
+                Box cap = _boxes.Make(L.Captions[i]);
+                if (cap.Values.CaptionSide != CaptionSideKind.Bottom)
+                {
+                    continue;
+                }
+
+                FragmentMark mark = _out.Mark(tableFragment);
+                int absMark = _absCount;
+                Fragment cf = RunIndependent(cap, tableFragment, borderW, double.NaN, out Insets cm);
+                if (!cf.IsNull)
+                {
+                    bottomCaptions += _out.BorderBoxOf(cf.Index).Height + cm.Top + cm.Bottom;
+                }
+
+                _out.Truncate(mark);
+                MemoTruncate(mark.Count);
+                _frag.DropPlansFrom(mark.Count);
+                _frag.DropPlansFrom(mark.Count);
+                _absCount = absMark;
+            }
+
+            specH = Math.Max(0, specH - gridTop - bottomCaptions);
+        }
+
         int visibleRows = 0;
         for (int r = 0; r < R; r++)
         {
@@ -187,7 +225,8 @@ public sealed partial class BlockLayoutEngine
             Fragment rowParent = groupFrag.IsNull ? tableFragment : groupFrag;
             Fragment rowFrag = _out.AddBox(rowParent, _boxes.Make(row.Box), new Rect(0, 0, 0, 0));
             row.Frag = rowFrag.Index;
-            double h = 0, asc = 0, below = 0;
+            // A cell shorter than its baseline is deep has a negative part below it, which counts: alone it must not make its row taller (CSS2 §17.5.3).
+            double h = 0, asc = 0, below = double.NegativeInfinity;
             row.SpecifiedHeight = !double.IsNaN(row.Spec);
             for (int k = 0; k < row.CellCount; k++)
             {
@@ -201,7 +240,8 @@ public sealed partial class BlockLayoutEngine
                 if (cell.RowSpan == 1)
                 {
                     row.SpecifiedHeight |= _boxes.Make(cell.Box).Values.Height.Kind == LengthKind.Px;
-                    if (IsBaselineAligned(_boxes.Make(cell.Box).Values.VerticalAlign))
+                    // A cell with nothing in it has no baseline for the row to line up with.
+                    if (IsBaselineAligned(_boxes.Make(cell.Box).Values.VerticalAlign) && !(cell.Synth && _boxes.Make(cell.Box).FirstChild.IsNull))
                     {
                         asc = Math.Max(asc, cell.Baseline);
                         below = Math.Max(below, cell.Height - cell.Baseline);
@@ -408,6 +448,8 @@ public sealed partial class BlockLayoutEngine
                 redone = true;
                 // The positioned boxes the discarded cells queued point at fragments that no longer exist; the redo queues them again.
                 _out.Truncate(rowsMark);
+                MemoTruncate(_out.Count);
+                _frag.DropPlansFrom(_out.Count);
                 _absCount = Math.Min(_absCount, rowsAbs);
                 goto RedoRows;
             }
@@ -518,19 +560,17 @@ public sealed partial class BlockLayoutEngine
 
                 PlaceCell(L, ref cell, rowX, rowAbsY, originY, ref ovL, ref ovT, ref ovR, ref ovB);
                 ShiftRelative(L, cell.Frag, cell.Box, cell.Width, row.Spec);
-                if (double.IsNaN(firstBaseline) && r == FirstVisibleRow(L))
-                {
-                    double bl = row.Ascent > 0 ? row.Ascent : cell.Baseline;
-                    if (row.Ascent <= 0 && cell.Synth)
-                    {
-                        // CSS2 §17.5.3: an empty cell's baseline is the bottom of its content, wherever the row's height put that.
-                        bl = row.Height - cell.SynthBelow;
-                    }
+            }
 
-                    if (!double.IsNaN(bl))
-                    {
-                        firstBaseline = originY + row.Y + bl;
-                    }
+            if (double.IsNaN(firstBaseline) && r == FirstVisibleRow(L))
+            {
+                // Vertical text keeps the baseline of the first cell's own content, which central alignment is measured from.
+                double bl = row.Ascent > 0 ? row.Ascent
+                    : _boxes.Make(L.BoxIndex).Values.OwnFrame == FlowFrame.HorizontalTb || row.CellCount == 0 ? LowestContentBottom(L, in row)
+                    : L.Cells[row.FirstCell].Synth ? row.Height - L.Cells[row.FirstCell].SynthBelow : L.Cells[row.FirstCell].Baseline;
+                if (!double.IsNaN(bl))
+                {
+                    firstBaseline = originY + row.Y + bl;
                 }
             }
         }
@@ -594,6 +634,7 @@ public sealed partial class BlockLayoutEngine
         f.OvT = Math.Min(f.OvT, ovT);
         f.OvR = Math.Max(f.OvR, ovR);
         f.OvB = Math.Max(f.OvB, ovB);
+        RememberTable(table, L, fixedLayout, redone, specH, minH, contentW, rowX, rowW, borderW);
     }
 
     private TableBorderPaint CollapsedPaint(in TableEdge top, in TableEdge right, in TableEdge bottom, in TableEdge left)
@@ -665,6 +706,28 @@ public sealed partial class BlockLayoutEngine
     private bool IsOrthogonalCell(TableLevel L, in ComputedValues cv) =>
         cv.IsFlowRoot && (cv.OwnFrame == FlowFrame.HorizontalTb) != (_boxes.Make(L.BoxIndex).Values.OwnFrame == FlowFrame.HorizontalTb);
 
+    // CSS2 section 17.5.3: a row with no baseline-aligned content has its baseline at the lowest content box edge of its cells, from the
+    // row's top. A cell that spans further rows ends outside this one. A row with no cell at all has its baseline at its top; one
+    // whose cells all span further has none (NaN).
+    private double LowestContentBottom(TableLevel L, in TableRow row)
+    {
+        double lowest = row.CellCount == 0 ? 0 : double.NaN;
+        for (int k = 0; k < row.CellCount; k++)
+        {
+            ref TableCell cell = ref L.Cells[row.FirstCell + k];
+            if (cell.Frag < 0 || cell.RowSpan != 1)
+            {
+                continue;
+            }
+
+            Fragment f = new(_out, cell.Frag);
+            double bottom = row.Height - f.Border.Bottom - f.Padding.Bottom;
+            lowest = double.IsNaN(lowest) ? bottom : Math.Max(lowest, bottom);
+        }
+
+        return lowest;
+    }
+
     private static bool IsBaselineAligned(VerticalAlignKind k) => k is not (VerticalAlignKind.Top or VerticalAlignKind.Bottom or VerticalAlignKind.Middle);
 
     private double PlaceCaption(int ni, Fragment tableFragment, Box cap, double tableBorderW, double originY, double y)
@@ -680,7 +743,7 @@ public sealed partial class BlockLayoutEngine
         // CSS2 §9.4.3: a relatively positioned caption is moved after it is placed; the space it took stays where it was.
         RelativeOffset(in cap.Values, tableBorderW, double.NaN, (_frames[ni].Flags & FrameFlags.Rtl) != 0, out double cdx, out double cdy);
         _out.SetBorderBox(cf, new Rect(m.Left + cdx, originY + y + cdy, r.Width, r.Height));
-        Rect ov = _out.OverflowOf(cf.Index);
+        Rect ov = ClippedOverflow(in cap.Values, _out.OverflowOf(cf.Index), r.Width, r.Height);
         ref Frame f = ref _frames[ni];
         f.OvL = Math.Min(f.OvL, m.Left + Math.Min(0, ov.X));
         f.OvR = Math.Max(f.OvR, m.Left + Math.Max(r.Width, ov.X + ov.Width));
@@ -734,12 +797,12 @@ public sealed partial class BlockLayoutEngine
         if (cell.ForceH > 0)
         {
             ref readonly ComputedValues fv = ref cb.Values;
-            _absH = Math.Max(0, cell.ForceH - cell.Bt - cell.Bb - Pad(fv.PaddingTop, tableContentW) - Pad(fv.PaddingBottom, tableContentW));
+            _absH = Math.Max(0, cell.ForceH - cell.Bt - cell.Bb - BlockPad(fv.PaddingTop, tableContentW) - BlockPad(fv.PaddingBottom, tableContentW));
         }
         else if (!double.IsNaN(L.RowBasisH) && cell.RowSpan == 1 && cb.Values.Height.Kind == LengthKind.Percent)
         {
             ref readonly ComputedValues pv = ref cb.Values;
-            _absH = Math.Max(0, (L.RowBasisH * pv.Height.Value / 100) - cell.Bt - cell.Bb - Pad(pv.PaddingTop, tableContentW) - Pad(pv.PaddingBottom, tableContentW));
+            _absH = Math.Max(0, (L.RowBasisH * pv.Height.Value / 100) - cell.Bt - cell.Bb - BlockPad(pv.PaddingTop, tableContentW) - BlockPad(pv.PaddingBottom, tableContentW));
         }
 
         int savedAbs = _absCount;
@@ -768,7 +831,7 @@ public sealed partial class BlockLayoutEngine
         if (double.IsNaN(bl))
         {
             // CSS2 §17.5.3: a cell without a line box has its baseline at the bottom of its content.
-            cell.SynthBelow = cell.Bb + Pad(cb.Values.PaddingBottom, tableContentW);
+            cell.SynthBelow = cell.Bb + BlockPad(cb.Values.PaddingBottom, tableContentW);
             bl = r.Height - cell.SynthBelow;
             cell.Synth = true;
         }
@@ -781,6 +844,9 @@ public sealed partial class BlockLayoutEngine
         if (inCollapsed)
         {
             _out.Truncate(collapsedMark);
+            MemoTruncate(_out.Count);
+            _frag.DropPlansFrom(_out.Count);
+            ForgetRecord(cb.Index);
             _absCount = Math.Min(_absCount, savedAbs);
             cell.Frag = _out.AddBox(rowFrag, cb, new Rect(0, 0, 0, 0)).Index;
         }
@@ -913,7 +979,7 @@ public sealed partial class BlockLayoutEngine
                 inner = Math.Max(inner, cb.Y + cb.Height);
             }
 
-            used = Math.Min(used, inner + cell.Bb + Pad(cv.PaddingBottom, cell.Width));
+            used = Math.Min(used, inner + cell.Bb + BlockPad(cv.PaddingBottom, cell.Width));
         }
 
         switch (va)
@@ -937,6 +1003,9 @@ public sealed partial class BlockLayoutEngine
 
         if ((dy > 0 || (unsafeShift && dy < 0)) && !double.IsNaN(dy))
         {
+            // The content is moved where it lies, so a copy of it would be moved a second time.
+            ForgetRecord(cell.Box);
+
             for (int c = _out.FirstChildOf(cell.Frag); c >= 0; c = _out.NextSiblingOf(c))
             {
                 Rect cb = _out.BorderBoxOf(c);
@@ -946,6 +1015,15 @@ public sealed partial class BlockLayoutEngine
                     3 => new Rect(cb.X - dy, cb.Y, cb.Width, cb.Height),
                     _ => new Rect(cb.X, cb.Y + dy, cb.Width, cb.Height),
                 });
+            }
+
+            // The static position of a positioned child moves with the content it would have been among (CSS Align 3 §7.1).
+            for (int i = _absCount - 1; orthAxis < 2 && va is VerticalAlignKind.Middle or VerticalAlignKind.Bottom && i >= 0; i--)
+            {
+                if (_abs[i].Parent == cell.Frag)
+                {
+                    _abs[i].StaticTop += dy;
+                }
             }
 
             double bl = _out.BaselineOf(cell.Frag);
@@ -982,6 +1060,19 @@ public sealed partial class BlockLayoutEngine
 
         _out.SetScrollableOverflow(frag, new Rect(ov.X, top, ov.Width, bottom - top));
         _ = old;
+        // The cell keeps its own overflow; what it clips the table does not take.
+        ref readonly ComputedValues cellValues = ref _boxes.Make(_out.BoxOf(cell.Frag)).Values;
+        if (cellValues.ContainsOverflow || cellValues.OverflowX != OverflowKind.Visible)
+        {
+            ov = new Rect(0, ov.Y, cell.Width, ov.Height);
+        }
+
+        if (cellValues.ContainsOverflow || cellValues.OverflowY != OverflowKind.Visible)
+        {
+            top = 0;
+            bottom = h;
+        }
+
         double ax = cx, ay = rowAbsY;
         ovL = Math.Min(ovL, ax + Math.Min(0, ov.X));
         ovT = Math.Min(ovT, ay + top);

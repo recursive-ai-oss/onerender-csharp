@@ -53,7 +53,7 @@ internal sealed partial class Rasterizer
             return;
         }
 
-        Path shape = Shapes.RoundedRect(s, spread > 0f ? OutsetRadii(radii, spread, box.Width, box.Height) : GrowRadii(radii, spread));
+        Path shape = Shapes.RoundedRect(s, spread > 0f ? radii.Outset(spread, box.Width, box.Height) : GrowRadii(radii, spread));
         Path boxDevice = Shapes.RoundedRect(box, radii).Transform(_ctm);
         RectF dev = s.Transform(_ctm);
         RectI region = LayerRegion(dev, margin);
@@ -63,7 +63,7 @@ internal sealed partial class Rasterizer
         }
 
         // Only the area outside the border box is shadowed (§7.1: the shadow is clipped inside the border-box edge).
-        Path basis = _clip.Path ?? Path.Rectangle(region.X, region.Y, region.Width, region.Height);
+        Path basis = _clip.Path ?? RectPaths.Get(region.X, region.Y, region.Width, region.Height);
         Path clip = PathBoolean.Subtract(basis, boxDevice);
         if (clip.IsEmpty)
         {
@@ -77,7 +77,12 @@ internal sealed partial class Rasterizer
             return;
         }
 
-        byte[] mask = BlurredMask(region, sigma, white: false, shape, null, _ctm);
+        if (!PayForBlurredShape(region))
+        {
+            return;
+        }
+
+        byte[] mask = BlurredMask(region, sigma, white: false, shape, _ctm);
         FillMask(color, mask, region, clip);
     }
 
@@ -93,14 +98,14 @@ internal sealed partial class Rasterizer
             return;
         }
 
-        Path basis = _clip.Path ?? Path.Rectangle(region.X, region.Y, region.Width, region.Height);
+        Path basis = _clip.Path ?? RectPaths.Get(region.X, region.Y, region.Width, region.Height);
         Path clip = PathBoolean.Intersect(basis, padDevice);
         if (clip.IsEmpty)
         {
             return;
         }
 
-        Path? holePath = hole.IsEmpty ? null : Shapes.RoundedRect(hole, GrowRadii(radii, -spread));
+        Path? holePath = hole.IsEmpty ? null : Shapes.RoundedRect(hole, spread < 0f ? radii.Outset(-spread, box.Width, box.Height) : GrowRadii(radii, -spread));
         if (!blurred)
         {
             Brush solid = Brush.Solid(ToRgba(color));
@@ -118,7 +123,12 @@ internal sealed partial class Rasterizer
             return;
         }
 
-        byte[] mask = BlurredMask(region, sigma, white: true, holePath, null, _ctm);
+        if (!PayForBlurredShape(region))
+        {
+            return;
+        }
+
+        byte[] mask = BlurredMask(region, sigma, white: true, holePath, _ctm);
         FillMask(color, mask, region, clip);
     }
 
@@ -126,41 +136,6 @@ internal sealed partial class Rasterizer
     private static CornerRadii GrowRadii(in CornerRadii r, float by) => new(
         G(r.TopLeftX, by), G(r.TopLeftY, by), G(r.TopRightX, by), G(r.TopRightY, by),
         G(r.BottomRightX, by), G(r.BottomRightY, by), G(r.BottomLeftX, by), G(r.BottomLeftY, by));
-
-    // CSS Borders 4 (outset-adjusted border radius): an outer shadow's spread grows a corner by the full spread when the radius exceeds it or the
-    // corner covers more than half the edge, and by less otherwise, so a small radius with a big spread is not made disproportionally round.
-    private static CornerRadii OutsetRadii(in CornerRadii r, float by, float width, float height)
-    {
-        static void One(float rx, float ry, float by, float w, float h, out float gx, out float gy)
-        {
-            if (rx <= 0f || ry <= 0f)
-            {
-                gx = gy = 0f;
-                return;
-            }
-
-            double coverage = 2.0 * Math.Min(w > 0f ? rx / w : 1.0, h > 0f ? ry / h : 1.0);
-            gx = rx + (float)Dim(coverage, rx, by);
-            gy = ry + (float)Dim(coverage, ry, by);
-        }
-
-        static double Dim(double coverage, double radius, double outset)
-        {
-            if (radius > outset || coverage > 1.0)
-            {
-                return outset;
-            }
-
-            double q = 1.0 - (radius / outset);
-            return outset * (1.0 - (q * q * q * (1.0 - (coverage * coverage * coverage))));
-        }
-
-        One(r.TopLeftX, r.TopLeftY, by, width, height, out float tlx, out float tly);
-        One(r.TopRightX, r.TopRightY, by, width, height, out float trx, out float try_);
-        One(r.BottomRightX, r.BottomRightY, by, width, height, out float brx, out float bry);
-        One(r.BottomLeftX, r.BottomLeftY, by, width, height, out float blx, out float bly);
-        return new CornerRadii(tlx, tly, trx, try_, brx, bry, blx, bly);
-    }
 
     private static float G(float v, float by) => v > 0f ? Math.Max(0f, v + by) : 0f;
 
@@ -186,7 +161,8 @@ internal sealed partial class Rasterizer
 
         if ((x1 - x0) * (y1 - y0) > MaxPixels)
         {
-            throw new RasterizationException("A shadow layer would be larger than " + MaxPixels + " pixels.");
+            // Too large a layer: the shadow is left out.
+            return default;
         }
 
         return new RectI((int)x0, (int)y0, (int)(x1 - x0), (int)(y1 - y0));
@@ -196,9 +172,12 @@ internal sealed partial class Rasterizer
 
     // Renders the shape as 255 on black (or, when white is true, the complement: 255 everywhere except inside the shape), blurs it
     // and returns the 8-bit coverage.
-    private static byte[] BlurredMask(in RectI region, float sigma, bool white, Path? shape, Path? unused, in Matrix3x2 ctm)
+    // A blurred shadow that the effect budget cannot pay for is left out.
+    private bool PayForBlurredShape(in RectI region) => _budget.TryCharge((long)region.Width * region.Height, EffectBudget.Shadow, _diagnostics);
+
+    private byte[] BlurredMask(in RectI region, float sigma, bool white, Path? shape, in Matrix3x2 ctm)
     {
-        _ = unused;
+        _ct.ThrowIfCancellationRequested();
         using Canvas layer = new(region.Width, region.Height, PixelFormat.Rgba8);
         Rgba32 hi = new(255, 255, 255, 255), lo = new(0, 0, 0, 255);
         layer.Fill(white ? hi : lo, 1f, OneImage.BlendMode.Normal, OneImage.AlphaComposition.Src);
@@ -208,13 +187,19 @@ internal sealed partial class Rasterizer
             layer.Fill(white ? lo : hi, shape, true, IntersectionRule.NonZero, 1f, OneImage.BlendMode.Normal, OneImage.AlphaComposition.Src, false, m);
         }
 
-        OneImage.Image blurredImage = layer.Snapshot().GaussianBlur(sigma, sigma, false);
-        Rgba32[] px = blurredImage.ToArray<Rgba32>();
-        byte[] mask = new byte[px.Length];
+        // Blurred from a view, not a snapshot: a snapshot keeps the layer's tiles until a finalizer runs, so every drawing until then
+        // allocates its tiles afresh.
+        OneImage.Image blurred = layer.AsImage().GaussianBlur(sigma, sigma, false);
+        Rgba32[] px = EffectArrays<Rgba32>.Take(region.Width * region.Height);
+        blurred.CopyPixelsTo<Rgba32>(px, new OneImage.ImageRect(0, 0, region.Width, region.Height), 0, _ct);
+        blurred.ReleaseDecodedPixels();
+        byte[] mask = EffectArrays<byte>.Take(px.Length);
         for (int i = 0; i < px.Length; i++)
         {
             mask[i] = px[i].R;
         }
+
+        EffectArrays<Rgba32>.Give(px);
 
         return mask;
     }
@@ -229,6 +214,7 @@ internal sealed partial class Rasterizer
             return;
         }
 
-        _target.Fill(brush, Path.Rectangle(x0, y0, x1 - x0, y1 - y0), true, IntersectionRule.NonZero, 1f, OneImage.BlendMode.Normal, OneImage.AlphaComposition.SrcOver, false, null, clip, IntersectionRule.NonZero);
+        _target.Fill(brush, RectPaths.Get(x0, y0, x1 - x0, y1 - y0), true, IntersectionRule.NonZero, 1f, OneImage.BlendMode.Normal, OneImage.AlphaComposition.SrcOver, false, null, clip, IntersectionRule.NonZero);
+        EffectArrays<byte>.Give(mask);
     }
 }

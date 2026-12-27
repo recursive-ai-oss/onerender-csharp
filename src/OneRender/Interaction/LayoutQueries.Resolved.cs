@@ -34,6 +34,14 @@ public sealed partial class LayoutQueries
         // CSS Viewport 1 §4.1: resolved lengths are reported unscaled.
         double previous = CssText.Unzoom;
         CssText.Unzoom = node.Values.Zoom;
+        // A visited link paints with its :visited colors, but what a script can read is the unvisited style (Selectors 4 section 8.3).
+        StyleId painted = _styled.StyleOf(node.Index);
+        bool swapped = _styled.TryGetUnvisitedStyle(node.Index, out StyleId unvisited);
+        if (swapped)
+        {
+            _styled.ReplaceStyle(node.Index, unvisited);
+        }
+
         try
         {
             return ResolvedValue(node, name, f);
@@ -41,11 +49,85 @@ public sealed partial class LayoutQueries
         finally
         {
             CssText.Unzoom = previous;
+            if (swapped)
+            {
+                _styled.ReplaceStyle(node.Index, painted);
+            }
         }
+    }
+
+    private bool AutoIsZeroed(StyledNode node, string name, Fragment f)
+    {
+        bool vertical = name.EndsWith("top", StringComparison.Ordinal) || name.EndsWith("bottom", StringComparison.Ordinal);
+        if (f.IsNull || !_scroll.AutoIsZero.TryGetValue(node.Index, out int axes) || (axes & (vertical ? 2 : 1)) == 0)
+        {
+            return false;
+        }
+
+        ref readonly ComputedValues v = ref node.Values;
+        Length l = name switch
+        {
+            "top" => v.Top,
+            "right" => v.Right,
+            "bottom" => v.Bottom,
+            "left" => v.Left,
+            "margin-top" => v.MarginTop,
+            "margin-right" => v.MarginRight,
+            "margin-bottom" => v.MarginBottom,
+            _ => v.MarginLeft,
+        };
+        return l.IsAuto;
+    }
+
+    // What a position option or an anchor function gives the box is its computed value (CSS Anchor Positioning 1 §6.5).
+    private string? OptionValue(StyledNode node, string name, Fragment f)
+    {
+        if (f.IsNull || _scroll.Anchored.Find(node.Index, _styled.GenerationOf(node.Index)) is not { Set: not 0 } entry)
+        {
+            return null;
+        }
+
+        AnchorSlot? slot = name switch
+        {
+            "min-width" => AnchorSlot.MinWidth,
+            "min-height" => AnchorSlot.MinHeight,
+            "max-width" => AnchorSlot.MaxWidth,
+            "max-height" => AnchorSlot.MaxHeight,
+            "margin-top" => AnchorSlot.MarginTop,
+            "margin-right" => AnchorSlot.MarginRight,
+            "margin-bottom" => AnchorSlot.MarginBottom,
+            "margin-left" => AnchorSlot.MarginLeft,
+            _ => null,
+        };
+        if (slot is not { } s || (entry.Set & (1 << (int)s)) == 0)
+        {
+            return null;
+        }
+
+        Length l = entry.Resolved[(int)s];
+        return l.Kind switch
+        {
+            LengthKind.Px => ComputedStyleSerializer.Px(l.Value),
+            LengthKind.Percent => l.Value.ToString(System.Globalization.CultureInfo.InvariantCulture) + "%",
+            _ => null,
+        };
     }
 
     private string? ResolvedValue(StyledNode node, string name, Fragment f)
     {
+        if (name is "top" or "right" or "bottom" or "left" or "margin-top" or "margin-right" or "margin-bottom" or "margin-left" && AutoIsZeroed(node, name, f))
+        {
+            return "0px";
+        }
+
+        if (name.StartsWith("min-", StringComparison.Ordinal) || name.StartsWith("max-", StringComparison.Ordinal) || name.StartsWith("margin-", StringComparison.Ordinal))
+        {
+            if (OptionValue(node, name, f) is { } fromOption)
+            {
+                return fromOption;
+            }
+        }
+
         switch (name)
         {
             case "top":

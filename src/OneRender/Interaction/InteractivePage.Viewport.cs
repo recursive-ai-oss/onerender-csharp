@@ -111,8 +111,9 @@ public sealed partial class InteractivePage
         // features, the cascade (and the live one, with its hover and focus) is kept as it is.
         DocumentStyles before = CurrentView();
         StyleContext context = before.Context;
-        MediaFeatures media = context.Media with { Width = width, Height = height, DevicePixelRatio = devicePixelRatio };
-        bool sameCascade = !HtmlPage.MediaOutcomesMayDiffer(before, context.Media, media);
+        MediaFeatures media = CurrentMedia with { Width = width, Height = height, DevicePixelRatio = devicePixelRatio };
+        bool sameCascade = !HtmlPage.MediaOutcomesMayDiffer(before, CurrentMedia, media);
+        _hostMedia = media;
         HtmlPageOptions options = _options.WithViewport(width, height, devicePixelRatio);
         _options = options;
         _page.Options = options;
@@ -134,16 +135,15 @@ public sealed partial class InteractivePage
                 source = new StyleSource(styles);
             }
 
-            if (!DisableInPlaceRestyle && _page.TryResize(options, source, _motionNow, cancellationToken))
+            if (!DisableInPlaceRestyle && _page.TryResize(options, source, sameCascade, _motionNow, cancellationToken))
             {
-                _hits.Rebuild();
+                _hits.Invalidate();
             }
             else
             {
                 // A media query can change which elements are rendered, so styled node numbers can move; scroll positions follow their elements.
                 HtmlPage old = _page;
-                _page = old.Rebuild(source.ToSnapshot(), cancellationToken, _motionNow);
-                _page.Scroll.Remap(old.Styled, _page.Styled);
+                _page = Rebuilt(old, source.ToSnapshot(), "viewport", cancellationToken);
                 _hits = NewHitTester(_page);
                 _queries = new LayoutQueries(_page, _hits, this);
             }
@@ -153,19 +153,36 @@ public sealed partial class InteractivePage
         _viewportPending = false;
         _generation++;
         outcome |= InputOutcome.Relaid;
+
+        // HTML §4.8.4.3 "react to environment changes": the host may choose another picture for the new viewport or pixel ratio.
+        if (_page.ImageChoicesMoved())
+        {
+            outcome |= ImageAvailable(cancellationToken);
+        }
+
         if (_page.Motion is { } motion)
         {
             DispatchMotionEvents(motion);
         }
 
-        ResnapAll(0);
+        _holdSnapEvents = true;
+        try
+        {
+            ResnapAll(0);
+        }
+        finally
+        {
+            _holdSnapEvents = false;
+        }
+
+        UpdateAllSnapTargets();
         outcome |= ClampScrollPositions();
 
         // The content moved under a still pointer, as after a scroll: boundary events and :hover follow.
         RefreshHover();
 
         // HTML focus fixup: a focused element that stopped being focusable (a media query hid it) loses focus.
-        if (!_focused.IsNull && !FocusRules.IsFocusable(_focused, _page.Styled))
+        if (!_focused.IsNull && !IsFocusableNode(_focused))
         {
             outcome |= SetFocus(default, FocusReason.Script, false);
         }
@@ -176,6 +193,7 @@ public sealed partial class InteractivePage
         if (viewportBefore != Viewport)
         {
             RaiseViewportChanged(in viewportBefore);
+            EvaluateWatches();
         }
 
         return outcome | FlushStates(cancellationToken);

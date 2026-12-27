@@ -44,7 +44,9 @@ public class ContentEditTests
         return sb.ToString();
     }
 
-    private static string Describe(InteractivePage p) => p.Page.Styled.Dump() + "\n--\n" + p.Page.Boxes.Dump() + "\n--\n" + p.Page.Fragments.Dump();
+    // The fragment dump leaves out what scrolls: the ranges of the viewport and of every scroll container follow it.
+    private static string Describe(InteractivePage p) => p.Page.Styled.Dump() + "\n--\n" + p.Page.Boxes.Dump() + "\n--\n" + p.Page.Fragments.Dump()
+        + "\n--\n" + ScrollRangeEquality.Describe(p.Page.Fragments, 420, 3000);
 
     private static void AssertSameList(InteractivePage a, InteractivePage b, string where)
     {
@@ -69,6 +71,11 @@ public class ContentEditTests
         p.ScrollElementTo(Ix.Id(p, "scroller"), 0, 20);
         p.HandlePointer(Ix.Move(30, 20, 2));
     }
+
+    // As many more seeds as ONERENDER_EDIT_SEEDS asks for, with and without generated content.
+    [Theory]
+    [MemberData(nameof(EditSeeds.More), MemberType = typeof(EditSeeds))]
+    public void MoreRandomEditsEqualAPageBuiltFromTheEditedHtml(int seed) => RandomEditsEqualAPageBuiltFromTheEditedHtml(seed, false, (seed & 1) != 0);
 
     [Theory]
     [InlineData(1, false, false)]

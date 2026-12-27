@@ -41,11 +41,11 @@
     <Copyright>Copyright (c) Recursive AI, LLC</Copyright>
     <PackageLicenseExpression>MIT OR Apache-2.0</PackageLicenseExpression>
     <!-- The one place the package version lives. -->
-    <Version>1.7.0</Version>
+    <Version>1.13.1</Version>
     <RepositoryType>git</RepositoryType>
     <RepositoryUrl>https://github.com/recursive-ai-oss/onerender-csharp</RepositoryUrl>
-    <PackageProjectUrl>https://github.com/recursive-ai-oss/onerender-csharp</PackageProjectUrl>
-    <PackageTags>html;css;layout;rendering;pdf;onerender</PackageTags>
+    <PackageProjectUrl>https://recursiveai.org/onerender/</PackageProjectUrl>
+    <PackageTags>html;css;html-to-pdf;html-to-image;pdf;png;rendering;layout;headless-chrome;puppeteer;wkhtmltopdf;onerender</PackageTags>
   </PropertyGroup>
 
 </Project>

@@ -60,6 +60,9 @@ internal readonly record struct CaretLook(CaretShape Shape, bool Manual, bool Hi
         return new CaretLook(shape, manual, hidden, zero > 0 ? zero : (float)(v.FontSize / 2));
     }
 
+    /// <summary>A bar, which the painter may rewrite in place.</summary>
+    public bool IsPlainBar => Shape == CaretShape.Bar && !Hidden;
+
     /// <summary>The color of the caret: <paramref name="declared"/>, or for <c>auto</c> (transparent here) the text color, halved for a block so the glyph under it stays readable.</summary>
     public PaintColor Color(PaintColor declared, in ComputedValues v)
     {

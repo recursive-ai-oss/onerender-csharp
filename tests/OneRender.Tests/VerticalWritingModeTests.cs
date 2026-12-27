@@ -154,4 +154,76 @@ public class VerticalWritingModeTests
         v.WritingMode = OneRender.Style.WritingModeKind.VerticalRl;
         return v;
     }
+
+    [Theory]
+    [InlineData("start", "start", 0, 0, 20, 20)]
+    [InlineData("end", "center", 20, 10, 20, 20)]
+    [InlineData("normal", "self-end", 0, 20, 40, 20)]
+    public void APositionedOrthogonalBoxThatIsNotStretchedShrinksToItsContent(string justify, string align, int x, int y, int w, int h)
+    {
+        // CSS Position 3 §5.3: between two insets, a self-alignment other than normal and stretch leaves room to align the box in.
+        TableLayoutTests.Lay l = TableLayoutTests.Run(
+            "<div style='position:relative;width:40px;height:40px'><div id=a style='writing-mode:vertical-rl;position:absolute;inset:0;justify-self:"
+            + justify + ";align-self:" + align + "'><div style='width:20px;height:20px'></div></div></div>");
+        TableLayoutTests.Is(l, "a", x, y, w, h);
+    }
+
+    [Theory]
+    [InlineData("stretch", 0, 40)]
+    [InlineData("self-start", 20, 20)]
+    [InlineData("self-end", 0, 20)]
+    public void JustifySelfOfAVerticalBlockFollowsItsOwnSides(string justify, int x, int w)
+    {
+        // CSS Box Alignment 3 §6.1: the block of vertical-rl content starts at its right.
+        TableLayoutTests.Lay l = TableLayoutTests.Run(
+            "<div style='width:40px'><div id=a style='writing-mode:vertical-rl;justify-self:" + justify + "'><div style='width:20px;height:20px'></div></div></div>");
+        TableLayoutTests.Is(l, "a", x, 0, w, 20);
+    }
+
+    [Theory]
+    [InlineData("", 80, 0)]
+    [InlineData("", 120, 0)]
+    [InlineData("", 16, 22)]
+    [InlineData("unsafe ", 80, -10)]
+    public void AnOverflowingPositionedBoxStaysInsideItsContainingBlockUnlessUnsafe(string overflow, int size, int y)
+    {
+        // CSS Box Alignment 3 §4.4.1.2: centred between the insets (20 and 10 in 100) the box of 80 would start at -10.
+        TableLayoutTests.Lay l = TableLayoutTests.Run(
+            "<div style='position:relative;width:40px;height:100px'><div id=a style='position:absolute;top:20px;bottom:60px;width:40px;height:"
+            + size + "px;align-self:" + overflow + "center'></div></div>");
+        TableLayoutTests.Is(l, "a", 0, y, 40, size);
+    }
+
+    [Theory]
+    [InlineData("display:flex")]
+    [InlineData("display:flex;flex-direction:column")]
+    public void AVerticalFlexContainerIsLaidOutAsAnItemOfAHorizontalOne(string inner)
+    {
+        TableLayoutTests.Lay l = TableLayoutTests.Run(
+            "<div style='display:flex;align-items:flex-start'><div id=a style='writing-mode:vertical-lr;" + inner + "'><div style='width:20px;height:30px'></div></div></div>");
+        TableLayoutTests.Is(l, "a", 0, 0, 20, 30);
+    }
+
+    [Fact]
+    public void VerticalItemsOfAColumnShareTheirBaselines()
+    {
+        // CSS Box Alignment 3 §9: the central baselines of vertical-rl boxes, 5px in from their right edges, group at the column's right.
+        TableLayoutTests.Lay l = TableLayoutTests.Run(
+            "<div style='display:flex;flex-direction:column;width:200px;align-items:baseline;font:10px/10px Liberation Mono'>"
+            + "<div id=a style='writing-mode:vertical-rl;padding-left:30px'>two<br>lines</div><div id=b style='writing-mode:vertical-rl;margin-right:8px'>one</div></div>");
+        Assert.Equal(142, l["a"].X, 2);
+        Assert.Equal(182, l["b"].X, 2);
+    }
+
+    [Theory]
+    [InlineData("width:500px", "margin-top:50%", 0, 50)]
+    [InlineData("height:500px;writing-mode:vertical-lr", "margin-left:50%", 50, 0)]
+    public void APercentMarginOfAGridItemIsOfItsAreaWhenTheRowsAreSized(string grid, string margin, int x, int y)
+    {
+        // Grid 2 §6: the column is 100px, so the margin is 50px and the automatic row no larger than it and the item.
+        TableLayoutTests.Lay l = TableLayoutTests.Run(
+            "<div id=g style='display:grid;grid-template-columns:100px;justify-items:start;align-items:start;" + grid + "'><div id=a style='" + margin
+            + "'><div style='width:10px;height:10px'></div></div></div>");
+        TableLayoutTests.Is(l, "a", x, y, 10, 10);
+    }
 }

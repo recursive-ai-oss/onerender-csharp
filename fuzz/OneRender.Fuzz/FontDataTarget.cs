@@ -16,7 +16,7 @@ namespace OneRender.Fuzz;
 /// Input layout: byte 0 selects the mode (low two bits): 0 the rest is a font file; 1 a u16 length, then descriptor text
 /// (name, value, name, value ... separated by NUL bytes), then a font file served for every URL; 2 CSS text for the property parsers
 /// (families, weight, stretch, feature settings, split by NUL); 3 a data: URL source built from the rest. Bits 2-3 pick the text
-/// that is shaped, bit 4 right to left, bit 5 a language.
+/// that is shaped, bit 4 right to left, bit 5 a language; in mode 0, bit 6 serves the file as an installed font whose face index is the first byte.
 /// Nothing may escape the library but an <see cref="ArgumentException"/> for text longer than the shaper's limit; any other exception
 /// or a broken invariant is a finding.
 /// </summary>
@@ -29,6 +29,15 @@ internal static class FontDataTarget
         "e\u0301 \U0001F600 \u4E2D\u6587 \uE000 \u0928\u092E\u0938\u094D\u0924\u0947 \u200D\u200C",
         "\uD800 lone \uDC00 surrogates \u0000 and controls \u0007\n\t",
     ];
+
+    private sealed class Installed(SystemFontFace face) : ISystemFontProvider
+    {
+        public IReadOnlyList<SystemFontFace> GetFaces(string family) => string.Equals(family, face.Family, StringComparison.OrdinalIgnoreCase) ? [face] : [];
+
+        public SystemFontFace? FindByName(string name) => string.Equals(name, face.FullName, StringComparison.OrdinalIgnoreCase) ? face : null;
+
+        public SystemFontFace? FindFallback(int codePoint) => face;
+    }
 
     private sealed class ServeAll(byte[] data) : IFontResourceResolver
     {
@@ -52,6 +61,16 @@ internal static class FontDataTarget
 
         switch (flags & 3)
         {
+            case 0 when (flags & 0x40) != 0 && rest.Length > 1:
+                {
+                    // An installed font: the first byte picks the face of a collection, and the same file answers fallback for any language.
+                    byte[] file = rest[1..].ToArray();
+                    catalog.SystemFonts = new Installed(new SystemFontFace("Fuzz", 400, FontStyleKind.Normal, 100, "Fuzz Full", null, () => file, rest[0]));
+                    catalog.AddFontFace(FontFaceRule.Create([new("font-family", "L"), new("src", "local(\"Fuzz Full\")")], null, catalog.Diagnostics)!);
+                    ShapeWith(catalog, "Fuzz, L, Seed", text, rtl, language);
+                    break;
+                }
+
             case 0:
                 FontLoadResult r = FontLoader.Load(rest.ToArray(), catalog.Limits);
                 Check(r.Face is null == (r.Status != FontLoadStatus.Ok), "face and status disagree");

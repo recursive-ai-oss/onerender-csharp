@@ -9,7 +9,8 @@
 # 2. Replay, without libFuzzer: every committed input for the target runs once and must not throw. Those are the seed
 #    folder of the target (fuzz/OneRender.Fuzz.Values/seeds/<target>/, which includes the inputs that were once findings)
 #    and testdata/fuzz/<target>-*.bin (a minimized input of a finding, named after its target).
-# 3. A bounded run: the seeds plus a corpus that grows in $ONERENDER_FUZZ_HOME/work. A crash, hang or out-of-memory input
+# 3. A bounded run: the seeds plus a corpus that grows in $ONERENDER_FUZZ_HOME/work. The corpus is replayed first, within
+#    FUZZ_REPLAY_LIMIT seconds (default 300), and new inputs are then tried for [seconds]. A crash, hang or out-of-memory input
 #    fails the script and is left under $ONERENDER_FUZZ_HOME/work/<harness>/findings/<target>/ (or .../crashes/).
 #
 # The result line (target, executions, coverage features, findings) goes to stdout, to $ONERENDER_FUZZ_HOME/summary/<target>.txt
@@ -19,8 +20,8 @@
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-values_targets=(values tree html layout inline positioning paint flex fragmentation motion)
-main_targets=(displaylist fontdata colorglyphs grid flow table effects incremental paged pdf)
+values_targets=(values tree html layout inline positioning paint flex fragmentation motion temporal)
+main_targets=(displaylist fontdata colorglyphs colorsbix colorsvg colorcolr colormorx grid flow table effects incremental paged pdf)
 
 if [[ "${1:-}" == "--list" ]]; then
   printf '%s\n' "${values_targets[@]}" "${main_targets[@]}"
@@ -84,7 +85,8 @@ tail -n 12 "$log"
 execs=$(grep -E '^(stat::)?number_of_executed_units' "$log" | tail -1 | awk '{print $2}' || true)
 cov=$(grep -oE 'cov: [0-9]+ ft: [0-9]+' "$log" | tail -1 || true)
 found=$(find "$findings" -type f 2>/dev/null | wc -l)
-line="$target: ${seconds}s, ${execs:-?} executions, ${cov:-cov: ?}, findings: $found, exit $status"
+times=$(grep -a '^fuzz-time: ' "$log" | tail -1 | sed 's/^fuzz-time: //' || true)
+line="$target: ${seconds}s, ${times:-times: ?}, ${execs:-?} executions, ${cov:-cov: ?}, findings: $found, exit $status"
 echo "$line" | tee "$home/summary/$target.txt"
 if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then echo "- $line" >>"$GITHUB_STEP_SUMMARY"; fi
 if [[ $status -ne 0 || $found -gt 0 ]]; then

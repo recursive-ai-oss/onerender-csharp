@@ -44,6 +44,15 @@ public sealed partial class FragmentTree
         }
     }
 
+    private void CopyTableBorders(FragmentTree source, int s, int d)
+    {
+        if (source._tbCount > 0 && s < source._tbIndex.Length && source._tbIndex[s] >= 0)
+        {
+            TableBorderPaint paint = source._tb[source._tbIndex[s]];
+            SetTableBorders(d, in paint);
+        }
+    }
+
     /// <summary>Records the collapsed-border winners that fragment <paramref name="fragment"/> paints instead of its own style's borders.</summary>
     internal void SetTableBorders(int fragment, in TableBorderPaint paint)
     {

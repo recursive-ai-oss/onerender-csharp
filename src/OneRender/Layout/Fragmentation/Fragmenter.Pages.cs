@@ -22,9 +22,16 @@ internal sealed partial class Fragmenter
     /// </summary>
     internal void BeginPages(FragmentTree tree, int root, CancellationToken ct)
     {
+        _pageRoot = root;
+        _pageCt = ct;
+        _repeatLimit = double.PositiveInfinity;
+        _avoidLimit = double.PositiveInfinity;
         Collect(tree, root, 0, FragmentationKind.Page, false, ct);
         Finish();
     }
+
+    private int _pageRoot;
+    private CancellationToken _pageCt;
 
     /// <summary>
     /// Plans the pages of the flow collected by <see cref="BeginPages"/>. The strip is cut into pages by the rules of CSS Fragmentation 3
@@ -41,6 +48,25 @@ internal sealed partial class Fragmenter
     /// <returns>The number of pages.</returns>
     internal int PlanPages(double contentWidth, ReadOnlySpan<double> sizes, bool cyclic, bool firstPageRight, int maxPages, double stride, out bool truncated)
     {
+        _nameCursors.Clear();
+
+        // The lowest page decides, so that no page gets a group that is more than a quarter of it.
+        double minH = double.PositiveInfinity, maxH = 0;
+        for (int i = 0; i < sizes.Length; i++)
+        {
+            minH = Math.Min(minH, sizes[i]);
+            maxH = Math.Max(maxH, sizes[i]);
+        }
+
+        _repeatLimit = minH / 4;
+        _avoidLimit = maxH;
+        if (_tallestRepeated > _repeatLimit + Eps || _shortestNotRepeated <= _repeatLimit + Eps
+            || _tallestKept > _avoidLimit + Eps || _shortestTooTall <= _avoidLimit + Eps)
+        {
+            Collect(_t, _pageRoot, 0, FragmentationKind.Page, false, _pageCt);
+            Finish();
+        }
+
         ClearPlans();
         _cyclic = cyclic;
         _sidesOn = true;
@@ -49,12 +75,6 @@ internal sealed partial class Fragmenter
         if (_planN == _plans.Length)
         {
             Array.Resize(ref _plans, _planN * 2);
-        }
-
-        double maxH = 1;
-        for (int i = 0; i < sizes.Length; i++)
-        {
-            maxH = Math.Max(maxH, sizes[i]);
         }
 
         var plan = new PlanRecord
@@ -71,7 +91,7 @@ internal sealed partial class Fragmenter
             SpanStart = _spanN,
             SpanCount = 0,
         };
-        var row = new RowRecord { FkStart = _pN, ColBase = 0, H = maxH, OutY = 0 };
+        var row = new RowRecord { FkStart = _pN, ColBase = 0, H = Math.Max(1, maxH), OutY = 0 };
         truncated = false;
         if (RowHasChildren(0) || _oofEnd > 0)
         {
@@ -146,7 +166,7 @@ internal sealed partial class Fragmenter
         }
 
         _t = tree;
-        _boxes = tree.Boxes;
+        UseBoxes(tree.Boxes);
         ComputeOofExtent(0, 0);
         bool moved = OpenAbsBreaks(0, in _plans[0], ct);
         if (moved)
@@ -157,6 +177,9 @@ internal sealed partial class Fragmenter
         return moved;
     }
 
+    // For each node PageNameAt has walked: the strip offset asked for and the first child that reached past it, -1 for none.
+    private readonly Dictionary<int, (double Y, int Child)> _nameCursors = [];
+
     /// <summary>
     /// The page name (Paged Media 3 §7.3) of the first in-flow content at or after strip offset <paramref name="y"/>: the used name of the
     /// innermost box reached by always taking the first child that extends past <paramref name="y"/>. Null for <c>auto</c>.
@@ -164,7 +187,7 @@ internal sealed partial class Fragmenter
     internal string? PageNameAt(FragmentTree tree, int root, double y)
     {
         _t = tree;
-        _boxes = tree.Boxes;
+        UseBoxes(tree.Boxes);
         int node = root;
         double off = 0;
         string? name = null;
@@ -172,7 +195,14 @@ internal sealed partial class Fragmenter
         {
             int next = -1;
             double nextOff = off;
-            for (int c = tree.FirstChildOf(node); c >= 0; c = tree.NextSiblingOf(c))
+            // Pages ask in order: the children that ended above an earlier page need not be looked at again.
+            int first = tree.FirstChildOf(node);
+            if (_nameCursors.TryGetValue(node, out (double Y, int Child) cursor) && y >= cursor.Y)
+            {
+                first = cursor.Child;
+            }
+
+            for (int c = first; c >= 0; c = tree.NextSiblingOf(c))
             {
                 if ((FragmentKind)tree.KindOf(c) != FragmentKind.Box || !InFlowBox(c))
                 {
@@ -188,6 +218,7 @@ internal sealed partial class Fragmenter
                 }
             }
 
+            _nameCursors[node] = (y, next);
             if (next < 0)
             {
                 return name;

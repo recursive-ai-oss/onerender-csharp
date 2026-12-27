@@ -68,6 +68,13 @@ public readonly struct ScrollIntoViewOptions
     public ScrollIntoViewContainer Container { get; init; }
 
     /// <summary>
+    /// Treats <see cref="Block"/> and <see cref="Inline"/> as wishes for an element that is out of sight, as <c>scrollIntoViewIfNeeded()</c> does:
+    /// in each scrolling box and on each axis, an element wholly inside the scrollport stays where it is, one partly inside moves the least that shows it,
+    /// and only one wholly outside is aligned as asked. Default false.
+    /// </summary>
+    public bool OnlyIfNeeded { get; init; }
+
+    /// <summary>
     /// Options that only reveal the element: <see cref="ScrollLogicalPosition.Nearest"/> on both axes, so nothing moves when the element is already
     /// inside every scrolling box. This is what <see cref="InteractivePage.ScrollIntoView(RecursiveAI.OneHtml.Node)"/> uses.
     /// </summary>

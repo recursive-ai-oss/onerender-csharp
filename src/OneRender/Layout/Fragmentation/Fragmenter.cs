@@ -58,6 +58,9 @@ internal struct BreakCandidate
     /// <summary>The candidate sits before a float that follows an in-flow sibling; it takes the strictest level of the candidates at the same place.</summary>
     public bool FloatTop;
 
+    /// <summary>For a candidate inside a table row: the row's block size.</summary>
+    public double RowH;
+
     /// <summary>For a line candidate: the lines of its block above the break, the block's fragment, and its orphans (a break must leave that many lines of the block in the fragmentainer it ends).</summary>
     public int LineNo;
     public int Block;
@@ -177,12 +180,50 @@ internal sealed partial class Fragmenter
     internal const int MaxFragmentainers = 100_000;
     internal const int MaxPieces = 4_000_000;
 
+    // The fragments that copies of fixed boxes may add over a whole document: RepeatedFragments, plus RepeatedFragmentsPerPage for
+    // each page on which content of the document's own starts, and never more than MaxRepeatedFragments. Pages that only an empty
+    // tall box makes earn nothing, so a few bytes cannot buy copies; a long report earns as many as its headers need.
+    internal const int RepeatedFragments = 200_000;
+    internal const int RepeatedFragmentsPerPage = 4_000;
+    internal const int MaxRepeatedFragments = 2_000_000;
+
+    // What each copy counts beyond its fragments: a fixed box is painted as a layer of its own, so thousands of tiny ones cost
+    // several times their fragments.
+    internal const int RepeatedBoxCost = 5;
+
     private FragmentTree _t = null!;
     private BoxTree _boxes = null!;
+    private int _viewportSource;
     private bool _noWidows;
     private FragmentationKind _kind;
 
-    internal static bool Monolithic(Box b)
+    // CSS Overflow 3 section 3.3: the box whose overflow went to the viewport behaves as if it were visible, so it neither is a scroll
+    // container nor hides what spills past it.
+    private void UseBoxes(BoxTree boxes)
+    {
+        _boxes = boxes;
+        ViewportOverflow.Resolve(boxes, out _, out _, out _viewportSource);
+    }
+
+    private bool ScrollContainer(Box b) => b.Values.IsScrollContainer && b.Index != _viewportSource;
+
+    // CSS Break 3 section 4.1: a scroll container may be kept whole. On pages one that only hides what overflows it, and grows with
+    // its content, is cut like any block, as shipping browsers print it; in columns they keep it whole.
+    private bool KeptWholeScroller(Box b)
+    {
+        if (!ScrollContainer(b))
+        {
+            return false;
+        }
+
+        ref readonly ComputedValues v = ref b.Values;
+        return _kind != FragmentationKind.Page || v.OverflowX is OverflowKind.Scroll or OverflowKind.Auto || v.OverflowY is OverflowKind.Scroll or OverflowKind.Auto
+            || v.Height.Kind != LengthKind.Auto || v.MaxHeight.Kind != LengthKind.None;
+    }
+
+    private bool ClipsBlockOverflow(Box b) => b.Index == _viewportSource ? b.Values.ClipsDescendantPaint : b.Values.ClipsBlockOverflow;
+
+    private bool Monolithic(Box b)
     {
         // §4.1: replaced content and scroll containers have no break points inside; flex, grid and table containers and nested
         // multi-column containers are treated the same until they learn to fragment.
@@ -206,19 +247,21 @@ internal sealed partial class Fragmenter
 
         // §4.1: rows of a table row group are block-level siblings for breaking, so a table and its row groups fragment between
         // rows. A row stays whole (its cells are not split), so a row taller than a fragmentainer overflows it.
-        // A header or footer group stays whole: a break inside it would leave a table page with half a header, and the group is
-        // the thing a break repeats (CSS 2 §17.5.2.2).
-        if (b.Context is FormattingContext.TableHeaderGroup or FormattingContext.TableFooterGroup)
+        // A header or footer group that avoids breaks inside, as thead and tfoot do in print, stays whole: a break inside it would
+        // leave a table page with half a header, and the group is the thing a break repeats (CSS 2 §17.5.2.2). One that does not
+        // avoid them breaks between its rows like a row group.
+        if (b.Context is FormattingContext.TableHeaderGroup or FormattingContext.TableFooterGroup && AvoidInside(b.Values.BreakInside)
+            && FitsAPage(_t.BorderBoxOf(_t.FragmentOf(b).Index).Height))
         {
             return true;
         }
 
         // CSS Tables 3 §17: a row taller than the fragmentainer breaks inside its cells, which fragment side by side. The walk offers
         // the places inside a row only as a last resort (see Walk.RowUp), so rows still move whole when they fit on the next page.
-        if (b.Context is FormattingContext.Table or FormattingContext.TableRowGroup or FormattingContext.TableRow or FormattingContext.TableCell
-            or FormattingContext.TableColumn or FormattingContext.TableColumnGroup)
+        if (b.Context is FormattingContext.Table or FormattingContext.TableRowGroup or FormattingContext.TableHeaderGroup or FormattingContext.TableFooterGroup
+            or FormattingContext.TableRow or FormattingContext.TableCell or FormattingContext.TableColumn or FormattingContext.TableColumnGroup)
         {
-            return b.Values.IsScrollContainer || b.Values.IsMulticol;
+            return ScrollContainer(b) || b.Values.IsMulticol;
         }
 
         // CSS Flexbox 1 §12: a flex container fragments between its flex lines, and the items fragment inside. Items of one line sit
@@ -226,7 +269,7 @@ internal sealed partial class Fragmenter
         // crosses the break, which is what each item's own fragmentation would do for items that start together.
         if (b.Context is FormattingContext.Flex or FormattingContext.Grid)
         {
-            return b.Values.IsScrollContainer || b.Values.IsMulticol;
+            return ScrollContainer(b) || b.Values.IsMulticol;
         }
 
         // A table caption is a block container: its lines and children break like a block's (CSS Tables 3 §17).
@@ -236,14 +279,14 @@ internal sealed partial class Fragmenter
         }
 
         ref readonly ComputedValues v = ref b.Values;
-        return v.IsScrollContainer || v.IsMulticol;
+        return KeptWholeScroller(b) || v.IsMulticol;
     }
 
     // A box with size containment and nothing in it is monolithic but its (empty) box can still be cut where it overflows the
     // fragmentainer ("monolithic overflow", CSS Break 4 §4.1): it is walked like an empty box, with a filler that is only used when
     // the box is taller than a fragmentainer. Everything else that is monolithic stays whole.
     private bool IsMono(int frag, Box b) =>
-        Monolithic(b) && !IsNested(frag) && !IsSpanNested(frag) && !(b.Kind == BoxKind.Container && b.Values.HasSizeContainment && !b.Values.IsScrollContainer && !b.Values.IsMulticol
+        Monolithic(b) && !IsNested(frag) && !IsSpanNested(frag) && !(b.Kind == BoxKind.Container && b.Values.HasSizeContainment && !ScrollContainer(b) && !b.Values.IsMulticol
             && (b.Context is FormattingContext.Block or FormattingContext.FlowRoot or FormattingContext.Flex or FormattingContext.Grid) && _t.FirstChildOf(frag) < 0);
 
     private static BreakBits Map(BreakKind k) => k switch

@@ -21,6 +21,9 @@ public sealed partial class BlockLayoutEngine
 
     private AnchorEvalEnv? _anEnv;
 
+    /// <summary>The page's scroll positions, which anchored boxes are placed by; null when the page keeps none.</summary>
+    internal ScrollState? AnchorScrollState { get; set; }
+
     // Boxes that declare anchor names, in tree order; rebuilt once per layout pass, on first use.
     private int[] _anNamed = new int[16];
     private int _anNamedCount;
@@ -44,12 +47,18 @@ public sealed partial class BlockLayoutEngine
     private int _anDefault = -2; // -2 not looked up yet, -1 none
     private double _anDefL, _anDefT, _anDefR, _anDefB;
     private bool _anDefaultMissing;
+    private double _anScrollX, _anScrollY; // the default anchor's scroll and sticky displacement that its rectangle includes
+    private bool _anScrolls; // whether anything that scrolls or sticks lies between the default anchor and the box
     private int _anRefAxes; // page axes an anchor() on the default anchor was evaluated in (bit 0 horizontal, bit 1 vertical)
 
     // What the resolution of one box leaves for the fallback loop and for position-visibility.
     private double _anFitL, _anFitT, _anFitR, _anFitB; // margin box, document space
     private double _anImL, _anImT, _anImR, _anImB; // inset-modified containing block, document space
     private bool _anImNegative;
+
+    private int[] _anRank = []; // each box's place in tree order
+
+    private bool ComesAfter(int a, int b) => _anRank[a] > _anRank[b];
 
     private void BeginAnchors(int boxCount)
     {
@@ -85,22 +94,39 @@ public sealed partial class BlockLayoutEngine
         }
 
         int n = _boxes.Count;
-        for (int i = 0; i < n; i++)
+        if (_anRank.Length < n)
         {
+            _anRank = new int[Math.Max(n, _anRank.Length * 2)];
+        }
+
+        // Tree order, walked: boxes added by an edit take numbers at the end wherever they stand.
+        int rank = 0;
+        for (int i = n > 0 ? 0 : -1; i >= 0;)
+        {
+            _anRank[i] = rank++;
             // anchor-name applies to elements that generate a principal box (Anchor Positioning 1 §2.1), which a ::marker does not.
-            if (_boxes.Make(i).Values.AnchorData?.Names is null || (_boxes.Make(i).Flags & BoxTraits.Continuation) != 0 || _boxes.Make(i).Kind == BoxKind.Marker)
+            if (_boxes.Make(i).Values.AnchorData?.Names is not null && (_boxes.Make(i).Flags & BoxTraits.Continuation) == 0 && _boxes.Make(i).Kind != BoxKind.Marker)
             {
-                continue;
+                if (_anNamedCount == _anNamed.Length)
+                {
+                    Array.Resize(ref _anNamed, _anNamed.Length * 2);
+                }
+
+                _anNamed[_anNamedCount++] = i;
             }
 
-            if (_anNamedCount == _anNamed.Length)
+            int next = _boxes.FirstChildOf(i);
+            for (int up = i; next < 0 && up > 0; up = _boxes.ParentOf(up))
             {
-                Array.Resize(ref _anNamed, _anNamed.Length * 2);
+                next = _boxes.NextSiblingOf(up);
             }
 
-            _anNamed[_anNamedCount++] = i;
+            i = next;
         }
     }
+
+    // anchor-scope limits the names of its own tree only (CSS Anchor Positioning 1 section 2.2). An unknown tree matches any.
+    private static bool SameTree(int a, int b) => a == 0 || b == 0 || a == b;
 
     private static bool HasName(AnchorStyle? a, string name)
     {
@@ -157,23 +183,38 @@ public sealed partial class BlockLayoutEngine
     }
 
     // The nearest ancestor-or-self whose anchor-scope covers the name, or -1.
-    private int NearestScope(int box, string name, bool includeSelf)
+    // The nearest element whose anchor-scope covers the name. Walked over elements, not boxes: a display: contents element scopes too.
+    private StyledNode NearestScope(int box, string name, bool includeSelf, int tree)
     {
-        for (int b = includeSelf ? box : _boxes.ParentOf(box); b >= 0; b = _boxes.ParentOf(b))
+        StyledNode n = _boxes.NodeOf(box);
+        if (!n.IsNull && !includeSelf)
         {
-            AnchorStyle? a = _boxes.Make(b).Values.AnchorData;
-            if (a is null || a.ScopeKind == 0)
-            {
-                continue;
-            }
+            n = n.Parent;
+        }
 
-            if (a.ScopeKind == 1 || HasScopeName(a, name))
+        for (; !n.IsNull; n = n.Parent)
+        {
+            AnchorStyle? a = n.Values.AnchorData;
+            if (a is not null && a.ScopeKind != 0 && SameTree(DeclaredTree(a.ScopeTree, n), tree) && (a.ScopeKind == 1 || HasScopeName(a, name)))
             {
-                return b;
+                return n;
             }
         }
 
-        return -1;
+        return default;
+    }
+
+    private bool IsInside(int box, StyledNode ancestor)
+    {
+        for (StyledNode n = _boxes.NodeOf(box); !n.IsNull; n = n.Parent)
+        {
+            if (n == ancestor)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static bool HasScopeName(AnchorStyle a, string name)
@@ -197,15 +238,17 @@ public sealed partial class BlockLayoutEngine
     /// <summary>Anchor Positioning 1 §2.3: whether <paramref name="anchor"/> is an acceptable anchor element for the positioned box <paramref name="query"/>.</summary>
     // CSS Anchor Positioning 1 §2.1 (anchor names are tree-scoped names, CSS Scoping 1 §3.1): a reference sees the names declared in its own
     // tree and in the trees that contain it (a shadow tree sees its host's tree and above), never those of a tree below it. The tree of a
-    // name is taken to be the tree of the element that carries it.
-    private bool NameVisibleFrom(int anchor, int query)
+    // name and of a reference is that of the declaration; where that is unknown, that of the element.
+    private bool NameVisibleFrom(int anchor, int query, int reference)
     {
         if (_boxes.Styled.SourceDocument is not { } doc)
         {
             return true;
         }
 
-        int ta = TreeOfBox(doc, anchor), tq = TreeOfBox(doc, query);
+        int named = NameTreeOf(anchor);
+        reference = DeclaredTree(reference, _boxes.NodeOf(query));
+        int ta = named == 0 ? TreeOfBox(doc, anchor) : RootOfTree(doc, named), tq = reference == 0 ? TreeOfBox(doc, query) : RootOfTree(doc, reference);
         for (int guard = 0; ta != tq && guard < 256; guard++)
         {
             if (tq < 0)
@@ -218,6 +261,50 @@ public sealed partial class BlockLayoutEngine
 
         return ta == tq;
     }
+
+    private int NameTreeOf(int anchor) => DeclaredTree(_boxes.Make(anchor).Values.AnchorData?.NameTree ?? 0, _boxes.NodeOf(anchor));
+
+    // Elements with equal styles may share one computed style, which then names the sheet of only one of their trees. A tree that cannot
+    // style the element (not one containing it, its own shadow tree or its slot's) is another tree with the same rule: the element's own.
+    private int DeclaredTree(int tree, StyledNode node)
+    {
+        while (!node.IsNull && node.SourceIndex < 0)
+        {
+            node = node.Parent;
+        }
+
+        if (tree < 2 || node.IsNull || _boxes.Styled.SourceDocument is not { } doc)
+        {
+            return tree;
+        }
+
+        int root = RootOfTree(doc, tree);
+        RecursiveAI.OneHtml.Node element = doc.GetNode(node.SourceIndex);
+        if (element.IsShadowHost && element.ShadowRoot.Index == root)
+        {
+            return tree;
+        }
+
+        if (element.AssignedSlot is { IsNull: false } slot && TreeOf(doc, slot.Index) == root)
+        {
+            return tree;
+        }
+
+        int own = TreeOf(doc, node.SourceIndex);
+        for (int t = own, guard = 0; t >= 0 && guard < 256; t = TreeOf(doc, doc.GetNode(t).Host.Index), guard++)
+        {
+            if (t == root)
+            {
+                return tree;
+            }
+        }
+
+        return own >= 0 ? doc.GetNode(own).Host.Index + 2 : element.IsShadowHost ? node.SourceIndex + 2 : tree;
+    }
+
+    // DeclarationSource.TreeOf's number as the source index of the shadow root, or -1 for the document tree.
+    private static int RootOfTree(RecursiveAI.OneHtml.Document doc, int tree) =>
+        tree >= 2 && doc.GetNode(tree - 2) is { IsShadowHost: true } host ? host.ShadowRoot.Index : -1;
 
     // The source index of the shadow root a box's element is in, or -1 for the document tree.
     private int TreeOfBox(RecursiveAI.OneHtml.Document doc, int box)
@@ -237,14 +324,14 @@ public sealed partial class BlockLayoutEngine
         return root.IsNull ? -1 : root.Index;
     }
 
-    private bool AcceptableAnchor(int anchor, int query, string? name)
+    private bool AcceptableAnchor(int anchor, int query, string? name, int tree = 0)
     {
         if (anchor == query || _out.FirstFragmentOfBox(anchor) < 0)
         {
             return false;
         }
 
-        if (name is not null && !NameVisibleFrom(anchor, query))
+        if (name is not null && !NameVisibleFrom(anchor, query, tree))
         {
             return false;
         }
@@ -258,7 +345,7 @@ public sealed partial class BlockLayoutEngine
                 return false;
             }
 
-            if (IsAbsolutelyPositioned(x) && (_anDone[x] != _anGen || x > query))
+            if (IsAbsolutelyPositioned(x) && _anDone[x] != _anGen)
             {
                 return false;
             }
@@ -273,14 +360,14 @@ public sealed partial class BlockLayoutEngine
         if (name is not null)
         {
             // anchor-scope: a name an element scopes is visible only inside its subtree, and an element that scopes it sees only anchors inside.
-            int sa = NearestScope(anchor, name, includeSelf: true);
-            if (sa >= 0 && (sa == query || !IsDescendantOrSelf(query, sa)))
+            StyledNode sa = NearestScope(anchor, name, includeSelf: true, NameTreeOf(anchor));
+            if (!sa.IsNull && (sa == _boxes.NodeOf(query) || !IsInside(query, sa)))
             {
                 return false;
             }
 
-            int sq = NearestScope(query, name, includeSelf: false);
-            if (sq >= 0 && !IsDescendantOrSelf(anchor, sq))
+            StyledNode sq = NearestScope(query, name, includeSelf: false, NameTreeOf(anchor));
+            if (!sq.IsNull && !IsInside(anchor, sq))
             {
                 return false;
             }
@@ -332,7 +419,8 @@ public sealed partial class BlockLayoutEngine
             int acb = OriginalCbOf(a);
             if (acb == qcb)
             {
-                return true;
+                // Tree order counts where the two meet: a box positioned in a block inside the query's own may come after it.
+                return !(IsAbsolutelyPositioned(a) && ComesAfter(a, query));
             }
 
             // An inline box is the containing block of the positioned box, but the blocks inside it that a block-in-inline split gave their own
@@ -354,12 +442,12 @@ public sealed partial class BlockLayoutEngine
     }
 
     /// <summary>Anchor Positioning 1 §2.3: the nearest ancestor with the name, else the last such element in tree order; -1 for none.</summary>
-    private int FindAnchor(string name, int query)
+    private int FindAnchor(string name, int query, int tree)
     {
         EnsureAnchorIndex();
         for (int b = _boxes.ParentOf(query); b >= 0; b = _boxes.ParentOf(b))
         {
-            if (HasName(_boxes.Make(b).Values.AnchorData, name) && AcceptableAnchor(b, query, name))
+            if (HasName(_boxes.Make(b).Values.AnchorData, name) && AcceptableAnchor(b, query, name, tree))
             {
                 return b;
             }
@@ -368,7 +456,7 @@ public sealed partial class BlockLayoutEngine
         for (int k = _anNamedCount - 1; k >= 0; k--)
         {
             int b = _anNamed[k];
-            if (HasName(_boxes.Make(b).Values.AnchorData, name) && AcceptableAnchor(b, query, name))
+            if (HasName(_boxes.Make(b).Values.AnchorData, name) && AcceptableAnchor(b, query, name, tree))
             {
                 return b;
             }
@@ -458,7 +546,7 @@ public sealed partial class BlockLayoutEngine
         switch (kind)
         {
             case 2: return ImplicitAnchorOf(box);
-            case 3: return FindAnchor(an!.AnchorName!, box);
+            case 3: return FindAnchor(an!.AnchorName!, box, an.AnchorTree);
             case 4:
             {
                 int up = _boxes.ParentOf(box);
@@ -487,7 +575,7 @@ public sealed partial class BlockLayoutEngine
         int found = kind switch
         {
             2 => ImplicitAnchorOf(_anQuery),
-            3 => FindAnchor(a.AnchorName!, _anQuery),
+            3 => FindAnchor(a.AnchorName!, _anQuery, a.AnchorTree),
             4 => MatchParentAnchor(_anQuery),
             _ => -1,
         };
@@ -498,6 +586,7 @@ public sealed partial class BlockLayoutEngine
             _anDefT = t;
             _anDefR = r;
             _anDefB = b;
+            ApplyAnchorScroll(found);
         }
         else
         {
@@ -505,6 +594,70 @@ public sealed partial class BlockLayoutEngine
         }
 
         return _anDefault;
+    }
+
+    // Anchor Positioning 1 §3.5: the default anchor is measured where scrolling and sticky positioning show it, so the position area, the
+    // fallback choice and position-visibility all answer to the current scroll. Later scrolling only translates the box until the next flush.
+    private void ApplyAnchorScroll(int found)
+    {
+        int f = AnchorScrollState is null ? -1 : _out.FirstFragmentOfBox(found);
+        if (f < 0)
+        {
+            return;
+        }
+
+        _anScrolls = AnchorScroll.Of(_out, AnchorScrollState!, f, _anCbFrag, _anIsFixed && _anCbFrag < 0, _vpSource, _icbW, _icbH, out _anScrollX, out _anScrollY, layingOut: true, turned: _anFrame != FlowFrame.HorizontalTb);
+        ShiftByPageDistance(_anScrollX, _anScrollY, ref _anDefL, ref _anDefT, ref _anDefR, ref _anDefB);
+    }
+
+    // Moves a rectangle in the containing block's frame by a distance along the page's axes.
+    private void ShiftByPageDistance(double dx, double dy, ref double l, ref double t, ref double r, ref double b)
+    {
+        for (int pageAxis = 0; pageAxis < 2; pageAxis++)
+        {
+            double d = pageAxis == 0 ? dx : dy;
+            PageAxisInFrame(_anFrame, pageAxis, out int frameAxis, out bool pageMinIsFrameMin);
+            d = pageMinIsFrameMin ? d : -d;
+            if (frameAxis == 0)
+            {
+                l += d;
+                r += d;
+            }
+            else
+            {
+                t += d;
+                b += d;
+            }
+        }
+    }
+
+    // The nearest scroll container around a fragment's box, as its fragment; -1 when that is the viewport.
+    private int ScrollerAround(int f)
+    {
+        for (int p = _out.ParentOf(f), n = 0; p >= 0 && n < 4096; p = _out.ParentOf(p), n++)
+        {
+            int box = _out.BoxOf(p);
+            if ((FragmentKind)_out.KindOf(p) == FragmentKind.Box && box >= 0 && box != _vpSource && _boxes.Make(box).Values.IsScrollContainer)
+            {
+                return p;
+            }
+        }
+
+        return -1;
+    }
+
+    // Anchor Positioning 1 §3.3: a box compensates for the default anchor's scrolling also when what an inset refers to scrolls with that
+    // anchor. Such an anchor is measured where the default one is shown, so that the box moves with both.
+    private bool ScrollsWithDefaultAnchor(int target)
+    {
+        int def = ResolveDefaultAnchor();
+        if (def < 0 || AnchorScrollState is null)
+        {
+            return false;
+        }
+
+        int a = _out.FirstFragmentOfBox(target), b = _out.FirstFragmentOfBox(def);
+        return a >= 0 && b >= 0 && ScrollerAround(a) == ScrollerAround(b);
     }
 
     // Anchor Positioning 1 §2 (fragmented anchors): a box outside the fragmentation context that holds the anchor measures the bounding
@@ -539,6 +692,7 @@ public sealed partial class BlockLayoutEngine
     /// <summary>The border box of an anchor in document space: the bounding rectangle of its fragments (§2).</summary>
     private bool RectOfBox(int box, out double l, out double t, out double r, out double b)
     {
+        _boxes.NoteAnchor(box);
         if (_anQuery >= 0 && _anCbFrag != -2)
         {
             int m = MulticolOfBox(box);
@@ -833,7 +987,7 @@ public sealed partial class BlockLayoutEngine
         return any;
     }
 
-    private bool AnchorRectFor(string? name, out double l, out double t, out double r, out double b)
+    private bool AnchorRectFor(string? name, int tree, out double l, out double t, out double r, out double b)
     {
         l = t = r = b = 0;
         int target;
@@ -853,8 +1007,27 @@ public sealed partial class BlockLayoutEngine
             return true;
         }
 
-        target = FindAnchor(name, _anQuery);
-        return target >= 0 && RectOfBox(target, out l, out t, out r, out b);
+        target = FindAnchor(name, _anQuery, tree);
+        if (target >= 0 && target == ResolveDefaultAnchor())
+        {
+            l = _anDefL;
+            t = _anDefT;
+            r = _anDefR;
+            b = _anDefB;
+            return true;
+        }
+
+        if (target < 0 || !RectOfBox(target, out l, out t, out r, out b))
+        {
+            return false;
+        }
+
+        if (_anScrolls && ScrollsWithDefaultAnchor(target))
+        {
+            ShiftByPageDistance(_anScrollX, _anScrollY, ref l, ref t, ref r, ref b);
+        }
+
+        return true;
     }
 
     // Whether the start edge of an axis is its lesser coordinate, for a writing mode (Writing Modes 4 §3.3).
@@ -948,7 +1121,7 @@ public sealed partial class BlockLayoutEngine
 
     private double EvalAnchor(AnchorExpr e, AnchorSlot slot)
     {
-        if (!AnchorRectFor(e.Name, out double l, out double t, out double r, out double b))
+        if (!AnchorRectFor(e.Name, e.Tree, out double l, out double t, out double r, out double b))
         {
             return double.NaN;
         }
@@ -961,7 +1134,7 @@ public sealed partial class BlockLayoutEngine
             return double.NaN; // anchor() is for the inset properties only
         }
 
-        if (e.Name is null || FindAnchor(e.Name, _anQuery) == ResolveDefaultAnchor())
+        if (e.Name is null || FindAnchor(e.Name, _anQuery, e.Tree) is int named && (named == ResolveDefaultAnchor() || (named >= 0 && ScrollsWithDefaultAnchor(named))))
         {
             _anRefAxes |= horizontalSlot ? 1 : 2;
         }
@@ -1015,9 +1188,9 @@ public sealed partial class BlockLayoutEngine
 
             default:
             {
-                // A percentage runs from the property's own side of the anchor (Anchor Positioning 1 §2.5: 0% is the side the inset is on).
+                // Anchor Positioning 1 §3.2: a percentage runs from the start side (0%) to the end side (100%), whichever inset it is in.
                 double w = max - min;
-                edge = slotMin ? min + (w * e.Value / 100) : max - (w * e.Value / 100);
+                edge = LogicalStartIsFrameMin(axisIndex, _anFrame, _anCbRtl) ? min + (w * e.Value / 100) : max - (w * e.Value / 100);
                 break;
             }
         }
@@ -1028,7 +1201,7 @@ public sealed partial class BlockLayoutEngine
 
     private double EvalAnchorSize(AnchorExpr e, AnchorSlot slot)
     {
-        if (!AnchorRectFor(e.Name, out double l, out double t, out double r, out double b))
+        if (!AnchorRectFor(e.Name, e.Tree, out double l, out double t, out double r, out double b))
         {
             return double.NaN;
         }

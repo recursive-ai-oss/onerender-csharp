@@ -130,6 +130,21 @@ internal struct TextExt
     /// <summary><c>margin-trim</c> (CSS Box 4 §3.3): the trimmed sides as bits, 1 block-start, 2 block-end, 4 inline-start, 8 inline-end; 0 is <c>none</c>. Not inherited.</summary>
     public byte MarginTrim;
 
+    /// <summary><c>user-select</c> (CSS UI 4 §6.1) as computed, a <see cref="UserSelectKind"/>; 0 is <c>auto</c>. Not inherited.</summary>
+    public byte UserSelect;
+
+    /// <summary><c>forced-color-adjust</c> (CSS Color Adjust 1 §3.1): 0 auto, 1 none, 2 preserve-parent-color. Inherited.</summary>
+    public byte ForcedColorAdjust;
+
+    /// <summary><c>interactivity: inert</c> (CSS UI 4 §6.3). Inherited.</summary>
+    public bool InteractivityInert;
+
+    /// <summary><c>app-region</c> (non-standard, as shells use it): 0 none, 1 drag, 2 no-drag. Not inherited.</summary>
+    public byte AppRegion;
+
+    /// <summary><c>resize</c> (CSS UI 4 §5.1) as a <see cref="ResizeKind"/>; 0 is <c>none</c>. Not inherited.</summary>
+    public byte Resize;
+
     /// <summary>The metric of <see cref="FontSizeAdjust"/>: 0 ex-height (the default), 1 cap-height, 2 ch-width, 3 ic-width, 4 ic-height.</summary>
     public byte FontSizeAdjustMetric;
 
@@ -183,12 +198,32 @@ internal struct TextExt
     /// <summary>text-autospace (CSS Text 4 section 8.4) as the spacings that are switched off: 1 ideograph-alpha, 2 ideograph-numeric. 0 is normal, the initial value.</summary>
     public byte Autospace;
 
+    /// <summary>text-spacing-trim (CSS Text 4 section 8.6): 0 normal, the initial value, then in the order of <see cref="SpacingTrims"/>.</summary>
+    public byte SpacingTrim;
+
+    /// <summary><c>text-fit</c> (CSS Text 5 section 1.1): 0 none; else 1 grow or 2 shrink, plus 4 for per-line or 8 for per-line-all. Inherited.</summary>
+    public byte TextFit;
+
+    /// <summary>Whether <c>letter-spacing</c> was given as a percentage: it computes to a length, and <c>text-fit</c> still scales it. Inherited.</summary>
+    public bool LetterSpacingRelative;
+
+    /// <summary>The <c>text-fit</c> percentage as a factor, or 0 when there is none.</summary>
+    public double TextFitLimit;
+
     /// <summary><c>hanging-punctuation</c> (CSS Text 4 section 9.2.1) as flags: 1 first, 2 last, 4 force-end, 8 allow-end; 0 is none, the initial value.</summary>
     public byte HangPunct;
     /// <summary><c>math-depth</c> (CSS Fonts 4 section 2.6, MathML Core): the script nesting depth, 0 initially. Inherited.</summary>
     public int MathDepth;
     /// <summary><c>math-style: compact</c>; false for <c>normal</c>. Inherited.</summary>
     public bool MathCompact;
+    /// <summary><c>flex-line-count</c> (Flexbox 2 section 6.1) minus one, so the initial 1 is the default value of the field.</summary>
+    public int FlexLineCountM1;
+
+    /// <summary><c>-webkit-box-align</c> (Compatibility Standard section 3.4): 0 stretch (initial), 1 start, 2 center, 3 end, 4 baseline.</summary>
+    public byte BoxAlign;
+
+    /// <summary>Set on a box that is a <c>-webkit-box</c> laid out like a flex container: its items' <c>align-self</c> is ignored.</summary>
+    public bool LegacyBox;
 
     /// <summary>The keywords of <see cref="TextWrapStyle"/>, in order.</summary>
     public static readonly string[] TextWrapStyleWords = ["auto", "balance", "stable", "pretty"];
@@ -235,6 +270,18 @@ internal struct TextExt
     /// </summary>
     public double OutlineWidthDeclared;
 
+    /// <summary>The keywords of <c>forced-color-adjust</c>, indexed by <see cref="ForcedColorAdjustKind"/>.</summary>
+    public static readonly string[] ForcedColorAdjustWords = ["auto", "none", "preserve-parent-color"];
+
+    /// <summary>The keywords of <c>app-region</c>, indexed by <see cref="AppRegionKind"/>.</summary>
+    public static readonly string[] AppRegionWords = ["none", "drag", "no-drag"];
+
+    /// <summary>The keywords of <c>resize</c>, indexed by <see cref="ResizeKind"/>.</summary>
+    public static readonly string[] ResizeWords = ["none", "both", "horizontal", "vertical", "block", "inline"];
+
+    /// <summary>The keywords of <c>user-select</c>, indexed by <see cref="UserSelectKind"/>.</summary>
+    public static readonly string[] UserSelectWords = ["auto", "text", "none", "contain", "all"];
+
     /// <summary>The initial values.</summary>
     public static TextExt Initial => new() { MaxLinesAuto = true, OwnZoom = 1, EffZoom = 1, InsetStart = Length.Zero, InsetEnd = Length.Zero, ShapeMargin = Length.Zero, EmphasisColor = new ColorValue(0, 0, 0, 1, true), FillColor = new ColorValue(0, 0, 0, 1, true) };
 
@@ -268,6 +315,10 @@ internal struct TextExt
         t.FontPalette = parent.FontPalette;
         t.HyphenString = parent.HyphenString;
         t.Autospace = parent.Autospace;
+        t.SpacingTrim = parent.SpacingTrim;
+        t.TextFit = parent.TextFit;
+        t.LetterSpacingRelative = parent.LetterSpacingRelative;
+        t.TextFitLimit = parent.TextFitLimit;
         t.HangPunct = parent.HangPunct;
         t.MathDepth = parent.MathDepth;
         t.MathCompact = parent.MathCompact;
@@ -282,9 +333,9 @@ internal struct TextExt
         && MaxLines == o.MaxLines && MaxLinesAuto == o.MaxLinesAuto && BlockEllipsisKind == o.BlockEllipsisKind && string.Equals(BlockEllipsisString, o.BlockEllipsisString, StringComparison.Ordinal)
         && Continue == o.Continue && BoxOrientVertical == o.BoxOrientVertical
         && EmphasisColor.Equals(o.EmphasisColor) && FillColor.Equals(o.FillColor) && EmphasisPosition == o.EmphasisPosition && ScrollMarkerGroup == o.ScrollMarkerGroup && ContainerType == o.ContainerType
-        && FontSizeAdjust.Equals(o.FontSizeAdjust) && FontSizeAdjustMetric == o.FontSizeAdjustMetric && Equals(Features, o.Features) && NoPositionSynthesis == o.NoPositionSynthesis && TextWrapStyle == o.TextWrapStyle && TextBoxTrim == o.TextBoxTrim && TextBoxOver == o.TextBoxOver && TextBoxUnder == o.TextBoxUnder && InitialLetterSize.Equals(o.InitialLetterSize) && InitialLetterSink == o.InitialLetterSink && InitialLetterShift.Equals(o.InitialLetterShift) && InitialLetterOwner == o.InitialLetterOwner && string.Equals(LanguageOverride, o.LanguageOverride, StringComparison.Ordinal) && string.Equals(FontPalette, o.FontPalette, StringComparison.Ordinal) && string.Equals(HyphenString, o.HyphenString, StringComparison.Ordinal) && MathDepth == o.MathDepth && MathCompact == o.MathCompact && OwnZoom.Equals(o.OwnZoom) && EffZoom.Equals(o.EffZoom) && OutlineWidthDeclared.Equals(o.OutlineWidthDeclared) && Autospace == o.Autospace && HangPunct == o.HangPunct
+        && FontSizeAdjust.Equals(o.FontSizeAdjust) && FontSizeAdjustMetric == o.FontSizeAdjustMetric && Equals(Features, o.Features) && NoPositionSynthesis == o.NoPositionSynthesis && TextWrapStyle == o.TextWrapStyle && TextBoxTrim == o.TextBoxTrim && TextBoxOver == o.TextBoxOver && TextBoxUnder == o.TextBoxUnder && InitialLetterSize.Equals(o.InitialLetterSize) && InitialLetterSink == o.InitialLetterSink && InitialLetterShift.Equals(o.InitialLetterShift) && InitialLetterOwner == o.InitialLetterOwner && string.Equals(LanguageOverride, o.LanguageOverride, StringComparison.Ordinal) && string.Equals(FontPalette, o.FontPalette, StringComparison.Ordinal) && string.Equals(HyphenString, o.HyphenString, StringComparison.Ordinal) && MathDepth == o.MathDepth && MathCompact == o.MathCompact && OwnZoom.Equals(o.OwnZoom) && EffZoom.Equals(o.EffZoom) && OutlineWidthDeclared.Equals(o.OutlineWidthDeclared) && Autospace == o.Autospace && SpacingTrim == o.SpacingTrim && TextFit == o.TextFit && LetterSpacingRelative == o.LetterSpacingRelative && TextFitLimit.Equals(o.TextFitLimit) && HangPunct == o.HangPunct && FlexLineCountM1 == o.FlexLineCountM1 && BoxAlign == o.BoxAlign && LegacyBox == o.LegacyBox
         && CornerTopLeftK1.Equals(o.CornerTopLeftK1) && CornerTopRightK1.Equals(o.CornerTopRightK1) && CornerBottomRightK1.Equals(o.CornerBottomRightK1) && CornerBottomLeftK1.Equals(o.CornerBottomLeftK1)
-        && Equals(BorderShapeOuter, o.BorderShapeOuter) && Equals(BorderShapeInner, o.BorderShapeInner) && MarginTrim == o.MarginTrim;
+        && Equals(BorderShapeOuter, o.BorderShapeOuter) && Equals(BorderShapeInner, o.BorderShapeInner) && MarginTrim == o.MarginTrim && UserSelect == o.UserSelect && ForcedColorAdjust == o.ForcedColorAdjust && InteractivityInert == o.InteractivityInert && AppRegion == o.AppRegion && Resize == o.Resize;
 
     public readonly void Add(ref HashCode h)
     {
@@ -328,6 +379,10 @@ internal struct TextExt
         h.Add(NoPositionSynthesis);
         h.Add(TextWrapStyle);
         h.Add(Autospace);
+        h.Add(SpacingTrim);
+        h.Add(TextFit);
+        h.Add(LetterSpacingRelative);
+        h.Add(TextFitLimit);
         h.Add(HangPunct);
         h.Add(TextBoxTrim);
         h.Add(TextBoxOver);
@@ -341,6 +396,9 @@ internal struct TextExt
         h.Add(HyphenString, StringComparer.Ordinal);
         h.Add(MathDepth);
         h.Add(MathCompact);
+        h.Add(FlexLineCountM1);
+        h.Add(BoxAlign);
+        h.Add(LegacyBox);
         h.Add(EffZoom);
         h.Add(CornerTopLeftK1);
         h.Add(CornerTopRightK1);
@@ -349,6 +407,11 @@ internal struct TextExt
         h.Add(BorderShapeOuter);
         h.Add(BorderShapeInner);
         h.Add(MarginTrim);
+        h.Add(UserSelect);
+        h.Add(ForcedColorAdjust);
+        h.Add(InteractivityInert);
+        h.Add(AppRegion);
+        h.Add(Resize);
     }
 
     /// <summary>Copies one property (all the fields that make it up) from <paramref name="s"/>.</summary>
@@ -384,6 +447,11 @@ internal struct TextExt
             case PropertyId.ScrollMarkerGroup: d.ScrollMarkerGroup = s.ScrollMarkerGroup; break;
             case PropertyId.ContainerType: d.ContainerType = s.ContainerType; break;
             case PropertyId.MarginTrim: d.MarginTrim = s.MarginTrim; break;
+            case PropertyId.UserSelect: d.UserSelect = s.UserSelect; break;
+            case PropertyId.ForcedColorAdjust: d.ForcedColorAdjust = s.ForcedColorAdjust; break;
+            case PropertyId.Interactivity: d.InteractivityInert = s.InteractivityInert; break;
+            case PropertyId.AppRegion: d.AppRegion = s.AppRegion; break;
+            case PropertyId.Resize: d.Resize = s.Resize; break;
             case PropertyId.FontSizeAdjust: d.FontSizeAdjust = s.FontSizeAdjust; d.FontSizeAdjustMetric = s.FontSizeAdjustMetric; break;
             case PropertyId.FontVariantLigatures: d.Features = (d.Features ?? FontFeatureSet.Empty).With(FontFeatureSet.Ligatures, s.Features?.Get(FontFeatureSet.Ligatures)); break;
             case PropertyId.FontVariantCaps: d.Features = (d.Features ?? FontFeatureSet.Empty).With(FontFeatureSet.Caps, s.Features?.Get(FontFeatureSet.Caps)); break;
@@ -399,9 +467,14 @@ internal struct TextExt
             case PropertyId.FontPalette: d.FontPalette = s.FontPalette; break;
             case PropertyId.HyphenateCharacter: d.HyphenString = s.HyphenString; break;
             case PropertyId.TextAutospace: d.Autospace = s.Autospace; break;
+            case PropertyId.TextSpacingTrim: d.SpacingTrim = s.SpacingTrim; break;
+            case PropertyId.TextFit: d.TextFit = s.TextFit; d.TextFitLimit = s.TextFitLimit; break;
             case PropertyId.HangingPunctuation: d.HangPunct = s.HangPunct; break;
             case PropertyId.MathDepth: d.MathDepth = s.MathDepth; break;
             case PropertyId.MathStyle: d.MathCompact = s.MathCompact; break;
+            case PropertyId.FontVariantEmoji: d.Features = (d.Features ?? FontFeatureSet.Empty).With(FontFeatureSet.Emoji, s.Features?.Get(FontFeatureSet.Emoji)); break;
+            case PropertyId.FlexLineCount: d.FlexLineCountM1 = s.FlexLineCountM1; break;
+            case PropertyId.WebkitBoxAlign: d.BoxAlign = s.BoxAlign; break;
             case PropertyId.FontVariantAlternates: d.Features = (d.Features ?? FontFeatureSet.Empty).With(FontFeatureSet.Alternates, s.Features?.Get(FontFeatureSet.Alternates)); break;
             case PropertyId.FontFeatureSettings: d.Features = (d.Features ?? FontFeatureSet.Empty).With(FontFeatureSet.Settings, s.Features?.Get(FontFeatureSet.Settings)); break;
             case PropertyId.Zoom: d.OwnZoom = s.OwnZoom; break;
@@ -524,13 +597,23 @@ internal struct TextExt
             case PropertyId.WebkitBoxOrient:
                 return v.Ext.BoxOrientVertical ? "vertical" : "horizontal";
             case PropertyId.ShapeOutside:
-                return v.Ext.ShapeOutline is { } outline ? CssText.UnscaleText(outline.Text) : v.Ext.ShapeImage is { } image ? ComputedValueText.ImageText(image) : "none";
+                return v.Ext.ShapeOutline is { } outline ? ComputedValueText.ShapeOutsideText(outline) : v.Ext.ShapeImage is { } image ? ComputedValueText.ImageText(image) : "none";
             case PropertyId.ShapeMargin:
                 return v.Ext.ShapeMargin.ToCss();
             case PropertyId.ShapeImageThreshold:
                 return v.Ext.ShapeImageThreshold.ToString("R", System.Globalization.CultureInfo.InvariantCulture);
             case PropertyId.MarginTrim:
                 return MarginTrimText(v.Ext.MarginTrim);
+            case PropertyId.Interactivity:
+                return v.Ext.InteractivityInert ? "inert" : "auto";
+            case PropertyId.ForcedColorAdjust:
+                return ForcedColorAdjustWords[Math.Min((int)v.Ext.ForcedColorAdjust, ForcedColorAdjustWords.Length - 1)];
+            case PropertyId.AppRegion:
+                return AppRegionWords[Math.Min((int)v.Ext.AppRegion, AppRegionWords.Length - 1)];
+            case PropertyId.Resize:
+                return ResizeWords[Math.Min((int)v.Ext.Resize, ResizeWords.Length - 1)];
+            case PropertyId.UserSelect:
+                return UserSelectWords[Math.Min((int)v.Ext.UserSelect, UserSelectWords.Length - 1)];
             case PropertyId.ContainerType:
                 return v.Ext.ContainerType == 2 ? "size" : (v.Ext.ContainerType == 1 ? "inline-size" : "normal");
             case PropertyId.ScrollMarkerGroup:
@@ -553,8 +636,26 @@ internal struct TextExt
                 return v.Ext.MathDepth.ToString(System.Globalization.CultureInfo.InvariantCulture);
             case PropertyId.MathStyle:
                 return v.Ext.MathCompact ? "compact" : "normal";
+            case PropertyId.WebkitBoxAlign:
+                return v.Ext.BoxAlign switch { 1 => "start", 2 => "center", 3 => "end", 4 => "baseline", _ => "stretch" };
+            case PropertyId.FlexLineCount:
+                return (v.Ext.FlexLineCountM1 + 1).ToString(System.Globalization.CultureInfo.InvariantCulture);
             case PropertyId.FontLanguageOverride:
                 return v.Ext.LanguageOverride is null ? "normal" : "\"" + v.Ext.LanguageOverride + "\"";
+            case PropertyId.TextSpacingTrim:
+                return SpacingTrims.Names[v.Ext.SpacingTrim];
+            case PropertyId.TextFit:
+            {
+                int fit = v.Ext.TextFit;
+                if (fit == 0)
+                {
+                    return "none";
+                }
+
+                string text = ((fit & 3) == 1 ? "grow" : "shrink") + ((fit >> 2) switch { 1 => " per-line", 2 => " per-line-all", _ => "" });
+                return v.Ext.TextFitLimit > 0 ? text + " " + (v.Ext.TextFitLimit * 100).ToString("0.######", System.Globalization.CultureInfo.InvariantCulture) + "%" : text;
+            }
+
             case PropertyId.TextAutospace:
             {
                 int off = v.Ext.Autospace;
@@ -689,4 +790,12 @@ internal enum ReadingFlowKind : byte
 
     /// <summary>The <c>order</c>-modified document order.</summary>
     GridOrder,
+}
+
+// CSS Text 4 section 8.6: the values of text-spacing-trim, indexed by the computed byte.
+internal static class SpacingTrims
+{
+    public const byte Normal = 0, SpaceAll = 1, TrimStart = 2, SpaceFirst = 3, TrimBoth = 4, TrimAll = 5, Auto = 6;
+
+    public static readonly string[] Names = ["normal", "space-all", "trim-start", "space-first", "trim-both", "trim-all", "auto"];
 }

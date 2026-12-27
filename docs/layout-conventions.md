@@ -8,6 +8,8 @@ Evidence is Chrome 156 (headless, fonts as in `geometry-differential.md`) measur
 
 **Body margin.** `body { margin: 8px }`, applied as a user-origin rule so author rules and presentational hints override it. HTML §15.3.2 (The page): when no `marginwidth`/`leftmargin`/`marginheight`/`topmargin` attribute gives the body's margins "a default value of 8px is expected to be used". Pages that do not reset it shift every box by 8 px.
 
+**List items keep the inherited `text-align`.** HTML §15.3.7 asks for `li { text-align: match-parent }`; the reference browser does not apply it. An item's computed value is its parent's (`start` stays `start`), so under `start` a left-to-right item in a right-to-left list, or a `unicode-bidi: plaintext` item with Latin text there, starts on the left. The supplement gives `li { text-align: inherit }`. One WPT test, `css-lists/list-marker-symbol-bidi`, fails in both engines for this reason.
+
 **`sub` and `sup` keep the inherited line height.** The shared sheet gives them `line-height: normal` (HTML §15.3.4 sample sheet); the user-origin supplement overrides it with `line-height: inherit`. The reference browser sizes the line around raised and lowered text with the paragraph's own line height (a 20px paragraph with `t<sub>s</sub>t<sup>u</sup>` is 30.52 px tall, the `sup` content area starts 2 px below the line top). Evidence: reference pages `inline/vertical-align`, `inline/line-height-mixed-fonts`, `hit/nested-inline`.
 
 ## Inline boxes, static positions and hit testing
@@ -26,11 +28,19 @@ Evidence is Chrome 156 (headless, fonts as in `geometry-differential.md`) measur
 
 **Hit-test stacking contexts are the painter's.** An element forms a stacking context for hit testing exactly when it does for painting: `isolation: isolate`, filters, `clip-path`, masks and blend modes included, not only opacity, transforms and positioned elements with a `z-index`. Evidence: reference page `hit/z-index-negative` (a negative `z-index` child of an `isolation: isolate` parent is painted over the parent's background).
 
+**An item with no line of its own is one marker line tall.** A list item with an outside marker whose content makes no line box (nothing, empty inline elements, floats, empty blocks) is at least as tall as the marker's line (CSS Lists 3 section 3.1 puts the marker in the item's first line box). Evidence: Chrome 156 probes, `<li></li>` and `<li><div></div></li>` are 18 px at 16 px Liberation Serif; with `list-style: none` they are 0.
+
+**An empty editing host keeps one line.** A block, inline-block, flex, grid or table-cell box of an element whose `contenteditable` is true or plaintext-only, holding no line and no in-flow child box (nothing, a comment, collapsible white space, only floated or positioned content), has the content height of one line of its own `line-height`, so that it can be clicked into; a larger specified height wins. A host with an empty block child, a `display: table` host and an inline host get nothing. The specifications do not say this. Evidence: Chrome 156 probes (16 px Liberation Serif): `<div contenteditable></div>` is 18 px, `<div contenteditable><div></div></div>` 0. One difference: Chrome gives nothing to an empty host nested inside another editable element, where we keep the line.
+
+**A `wbr` makes a line.** A line holding only a `wbr` exists and is as tall as the strut; the element is a zero width space (HTML rendering). Evidence: `<div><wbr></div>` is 18 px.
+
+**SVG elements that are not drawn still have a box.** `defs`, `symbol`, `clipPath`, `mask`, `marker`, `pattern`, gradients and filters report an empty box at the document origin; a graphics element that draws nothing (a `use` with a missing target, an empty `g` or `path`) reports an empty box at the origin of its `svg`. The specifications define no geometry for them.
+
 ## Fonts
 
 **Generic `monospace` size.** A `font-family` list that is exactly the generic keyword `monospace` takes a size 13/16 of what the other lists take, wherever the size comes from a keyword (the default `medium` included). `monospace, monospace` and `"Courier New", monospace` are lists and keep the full size. CSS Fonts 4 §2.5 leaves the keyword table to the user agent.
 
-- A size given as a length (`font-size: 20px`, `1.2em`) is never scaled, and a length size that is only inherited keeps its value when the family changes.
+- A size written as a length (`font-size: 20px`, `1.2em` of one) is never scaled, and keeps its value when the family changes. A size that is still relative to a keyword (percentages and `em` only, down from `medium` or another keyword) is converted when it crosses into or out of the bare list, both when inherited and before `em` or `%` resolves against it: `<code>` in an `h5` (`.83em`) is 10.79 px, and `font-size: 1em` on `<code>` under `80%` is 10.4 px.
 - An inherited keyword size is recomputed in the child's own family, so a proportional `span` inside a monospace block returns to the full size.
 - Keyword sizes inside a bare monospace list scale by the same 13/16 (the table is 9, 10, 13, 16, 18, 24, 32, 48 px at medium 16 px).
 - Evidence: `<code>` and `<pre>` heights on `essay`; `<span style="font-family:monospace">` inside `font-size:20px` is 20 px (no scaling), inside a keyword size it is scaled.
@@ -44,6 +54,7 @@ Evidence is Chrome 156 (headless, fonts as in `geometry-differential.md`) measur
 **`white-space` through ancestors.** The `white-space` shorthand on an ancestor sets `white-space-collapse` and `text-wrap-mode` on it; both inherit, so inline elements and anonymous boxes inside keep preserved newlines, tabs and no-wrap (CSS Text 4 §3, CSS Text 3 §4.1.1). Evidence: `preformatted`, `<pre><code>`.
 
 **Preserved newlines.** A preserved segment break always ends a line, and one on a line of its own leaves an empty line as tall as the strut (the same as `<br>`). A trailing newline does not add a line (CSS Text 3 §4.1.3). Evidence: `preformatted` (`pre-line` with a blank line).
+**Collapsed segment breaks.** CSS Text 4 leaves the choice between a space and nothing to the user agent. A break is removed when a neighbour is U+200B, when both neighbours are East Asian fullwidth, wide or halfwidth and neither is Hangul, and when either neighbour is such a character that is not a letter, mark or number (punctuation, symbols and spaces such as U+3002, U+FF5E, U+3000, U+FF61) and neither is Hangul; the other neighbour may be a Latin letter. A break between Latin letters, digits or currency signs and CJK letters stays a space. Evidence: the segment-break-transformation-punctuation and -currency reftests.
 
 **`text-transform`.** `none`, `capitalize`, `uppercase`, `lowercase`, by simple one-to-one case mapping per UTF-16 unit with the invariant culture, plus `ß` to `SS` for `uppercase`; every output character keeps the source index of the character it came from. `capitalize` puts the first letter of a word in upper case; a word continues over letters, digits and an apostrophe between letters, and across inline-element boundaries. Not implemented: `full-width`, `full-size-kana`, special casing beyond `ß`, language-specific mappings. Evidence: `terms` (uppercase headings and a `text-transform: uppercase` paragraph change where lines wrap).
 
@@ -59,9 +70,21 @@ Evidence: thirteen probe pages (float above, float reaching, margins 0/1/10/40, 
 
 ## Geometry grid
 
-**Line heights are cut to 1/64 px.** A used `line-height` that is not a whole number of 1/64 px (1.6 × 16 px = 25.6 px) is rounded down to the 1/64 px grid before the line box is built: 25.59375 px, not 25.6. Three such lines are 76.78125 px; without the rule they are 76.8 px, and over a long page the 0.02 px per paragraph adds up to whole pixels (the `report` and `statement` templates were off from the first mismatching paragraph to the end). Other lengths are not quantized: after this rule `templates` agrees with the browser to the tolerance everywhere else, so the engine keeps doubles. `LayoutUnits.Floor` is the one place the grid is written.
+**A number line height scales the font size on the grid, in single precision.** For `line-height: <number>` the used font size is first rounded to the nearest 1/64 px. The number times 100 is taken as a single-precision percentage, multiplied with that size and divided by 100 in single precision, then cut: at 11.9 px, `1.5` gives 1143/64 px while `17.85px`, `150%` and `1.5em` give 1142/64 px, the nearest step; `1.4736842105` of 19 px gives 28 px, although the exact product is a hair under it (measured in the reference browser with single lines and 64 to 100-line blocks). A list of fifty entries in such a size is more than 1 px off without it.
 
-Evidence: `testdata/templates/report` (Carlito 16 px / 1.6 inside `p`: browser heights 76.78 for three lines, 25.59 per `li`), `testdata/templates/statement`; before the rule 1,117 and 330 elements of the two templates were off, after it none.
+**Line heights lie on a 1/64 px grid.** A used `line-height` that is not a whole number of 1/64 px is put on the grid before the line box is built. A number is cut down (1.6 × 16 px = 25.6 px gives 25.59375 px). A length or percentage, `em`, `ex` and `calc()` included, goes to the nearest step, halves up (`22.4px`, `1.6em` and `160%` of 14 px give 22.40625 px, while the number `1.6` gives 22.390625 px). Three lines of 25.59375 px are 76.78125 px; without the rule they are 76.8 px, and over a long page the 0.02 px per paragraph adds up to whole pixels. `LayoutUnits` is the one place the grid is written.
+
+Evidence: `testdata/templates/report` (Carlito 16 px / 1.6 inside `p`: browser heights 76.78 for three lines, 25.59 per `li`), `testdata/templates/statement`; Chrome 156 heights of 10 and 64 line blocks with each kind of value.
+
+**Top and bottom margins and padding are cut to 1/64 px.** They are cut toward zero before use: `margin-bottom: 0.666rem` (10.656 px) is 10.640625 px and `-0.3px` is -19/64 px. A list of 300 items with such a margin is 4.6 px off without it. The reference browser cuts the other sides, gaps, widths and heights too; the engine does not yet, because text advances are not on the grid and cutting a length set from the font (`12ex`, `2ch`) beside them moves boxes apart from text. Evidence: Chrome 156 heights of 100 boxes of each kind.
+
+**100% is not cut.** A percentage width is cut to the grid, except when the result equals its containing width: text advances are not on the grid, and cutting `width: 100%` or `max-width: 100%` of a box that shrink-wrapped its text made the child up to 1/64 px narrower than the text, which wrapped it. Evidence: Chrome 156 makes `<div style="display:inline-block"><div style="max-width:100%">Go now</div></div>` one line tall.
+
+**A broken image that lacks a dimension is an ordinary box.** HTML rendering §15.4.1 has an image that represents nothing behave as an empty inline element. Outside quirks mode, an `img` that names a source the host cannot supply and does not have both a width and a height is not replaced content. With no `alt` attribute it holds the 16 px icon (min-width and min-height 16 px); with `alt=""` it is empty. So a `display: block` one fills its container and takes a given height, an inline-block one takes whichever dimension is given, and an inline one takes neither; no aspect ratio is kept. With both dimensions it is a box of that size. Evidence: Chrome 156 boxes of `<img src=x.png>` with each dimension, minimum and maximum, as inline, inline-block and block.
+
+**Letter-spacing follows every character.** CSS Text 4 section 8.2 adds no spacing at the start or end of a line, and gives the spacing between two characters in different boxes to their closest common ancestor. The reference browser does neither, and pages are laid out against it, so the engine does as it does: each typographic character is followed by its own element's `letter-spacing`, at the end of a line and of an inline box too. The spacing counts when a line is filled, in shrink-to-fit widths and in alignment (a right-aligned line ends one spacing short of the edge), and it lies on the right of the glyph in right-to-left text as well. Letters of cursive scripts take none. An emphasis mark stays centred on its character, not on the spacing. Evidence: Chrome 156 boxes of letter-spaced spans, shrink-wrapped, right-aligned, centred, justified and wrapped, left-to-right and Hebrew, and screenshots of where the glyphs land.
+
+This knowingly fails seven tests of the specification's rule, which the reference browser fails too: `css-text/letter-spacing/letter-spacing-200`, `-203`, `-206`, `-end-of-line-001` (a line's last character gets no spacing), `-nesting-001`, `-nesting-002` (the common ancestor's spacing at a box boundary) and `css-text-decor/text-decoration-skip-spaces-005` (a trailing space's spacing is not underlined).
 
 ## Line breaking where the browser differs from UAX #14
 
@@ -70,18 +93,25 @@ OneFont follows UAX #14. The browser breaks at a few more places and at a few fe
 | Text | Browser | UAX #14 | Engine |
 |---|---|---|---|
 | `INV-2026-0418`, `1-2`, `Q1-2026`, `Net-30` (hyphen after a letter or digit, digits next) | breaks after each hyphen | no break (LB25 HY × NU) | breaks after the hyphen when the character before it is a letter or digit |
-| `-5`, `£12-3` start, `1.5%-2` (hyphen as a sign: at the start of a word or after `%`, `$`, `£`) | no break | no break | no break |
-| `a/b`, `and/or`, `a/1`, `http://x.test/a/b`, `dir/file.txt` | no break | break after `/` before a letter | no break after `/` when a letter, digit or `/` follows |
-| `a\|b`, `a!b` | no break | break after `\|`, break after `!` | no break when a letter or digit follows |
-| `a?b`, `a-b`, `a;b` | break after `?` and `-` | same | unchanged |
+| `-5` (a hyphen before a digit at the start of a word or after `%`, `$`, `£`) | no break | no break | no break |
 
-A URL therefore wraps after a `?` or a hyphen and nowhere else, and a long path overflows its box instead of breaking (CSS Text 3 §5.5 `overflow-wrap` still applies).
+**Between two printable ASCII characters** (U+0021 to U+007E, apart from a hyphen before a digit, above) the browser does not follow UAX #14. It breaks only here, and the engine does the same (not under `word-break: break-all`):
 
-Not adjusted: `a--b` (the browser breaks between the hyphens).
+- after `-`, before a letter or one of `" # % & ' ( * + - < = > @ [ \ ^ _ ` { | ~` (so `-ab` breaks after the hyphen);
+- after `?`, before a letter, digit or one of `# $ % & ( * + - < = > @ [ \ ^ _ ` { | ~`;
+- before `( < [ {`, after one of `! " # % & ) * + , . : ; = > \ ] | } ~` (and `-`, `?`).
+
+So `c++`, `a}b`, `a/b`, `and/or`, `a|b` and `http://x.test/a/b` stay whole: a URL wraps after a `?` or a hyphen and nowhere else, and a long path overflows its box instead of breaking (CSS Text 3 §5.5 `overflow-wrap` still applies). Evidence: the `width: min-content` width and height in Chrome 156 of every pair of a letter, a digit and the ASCII punctuation characters.
+
+**`line-break: auto`** breaks before small kana and the prolonged sound mark (U+30FC, U+FF70) as `normal` does, and before U+301C and U+30A0 in Chinese text only. CSS Text 3 §5.3 leaves `auto` to the user agent.
+
+**`line-break` and the writing system.** Under `normal` and `loose` the breaks before U+301C and U+30A0, and under `loose` those before the centered punctuation marks and wide postfixes and after wide prefixes, are taken only in Chinese and Japanese text (CSS Text 3 §5.3): the script subtag of the language tag decides where there is one, else the primary language (`zh`, `ja`, `yue`). Evidence: the same probe with each character after a hiragana letter, under `lang` empty, `ja`, `zh` and `en`.
+
+**A line that does not fit beside a float** moves below it (CSS 2 §9.5) only where the block container wraps (`text-wrap-mode: wrap`); in a `nowrap` or `pre` container it stays beside the float and overflows, whatever its inline boxes say. Evidence: Chrome 156 with a word, two words and an inline-block too wide for the room beside a float, under each `white-space` value.
 
 ## Tables and cells
 
-**`align` on a cell does not reach a table inside it.** `td align=center` centers the cell's content (HTML §15.3.8 "align descendants to the center") and places a table child by auto margins, but text inside that nested table starts over with the initial `text-align`. Email templates rely on it: a `td align=center` wrapping a left-aligned content table. Evidence: `testdata/templates/email`, the footer link was 74 px to the right before the rule.
+**Alignment that places blocks.** `<center>`, `text-align: -webkit-center | -webkit-left | -webkit-right` and `align` on `div`, row groups, rows and cells also place a block-level child, tables included, that has no auto margin: it takes the space its margin box leaves in the containing block. A plain `text-align: center` moves no block, and a descendant that sets a plain value stops the placing. A table does not take such an alignment (it computes `start`), so text in its cells is not aligned by it; in quirks mode a table starts over with every alignment. Email templates and old table layouts rely on this: a `td align=center` wrapping a left-aligned content table. Evidence: Chrome 156 (`<center><table width="85%">` is centred, the same table under `div style="text-align:center"` is not), and `testdata/templates/email`.
 
 **Baseline of a table among text.** An inline-table sits on the bottom edge of its first row's cell content boxes (below the cell padding and border) when no cell of that row is aligned to the baseline, which is the case for `td` and `th` because the user agent sheet makes rows `vertical-align: middle` and cells inherit it. When a cell of the row is on the baseline (`vertical-align: baseline`, as `display: table-cell` elements are by default), the table sits on the first line's baseline of that row. An inline-block takes the baseline of its last line box and a block-level table has no line box, so an inline-block that holds only a table sits on its bottom margin edge. Evidence: Chrome 156 probes of an inline-table beside a zero-height inline-block marker, with one- and two-line cells, padding, spacing, a caption and middle- and baseline-aligned cells.
 
@@ -101,7 +131,7 @@ Not adjusted: `a--b` (the browser breaks between the hyphens).
 
 ## Custom properties
 
-**`@property` initial values.** A custom property registered with `@property` and an `initial-value` has that value on every element (on the root, for `inherits: true`) until a declaration changes it. The cascade library does not read `@property`, so the engine feeds the initial values back as a user-origin sheet (`*, *::before, *::after { --x: v }` or `:root { --x: v }`), which any author declaration overrides. Registrations are read from top-level rules and from `@layer` and `@supports` blocks; at most 4,096 are used, values over 4,096 characters or containing `{`, `}` or `;` are ignored. Tailwind 4 declares `--tw-border-style: solid` this way, so without the rule every `border` utility draws no border. Evidence: `tailwind/flowbite-components` (cards lost 1 px of border on every side).
+**`@property` registrations.** The cascade library applies `@property` rules (CSS Properties and Values API 1 §2): an unset registered property has its `initial-value`, one with `inherits: false` does not inherit, and a value that does not match the syntax is invalid at computed-value time. A style sheet that adds, changes or removes a rule restyles the page in place. Animation reads the same rules for the syntax and inheritance it interpolates by. Evidence: `tailwind/flowbite-components` (Tailwind 4 declares `--tw-border-style: solid` this way, so without it every `border` utility draws no border).
 
 ## HTML presentation
 
@@ -135,6 +165,8 @@ Interactive pages get classic scrollbars by default (`HtmlPageOptions.Scrollbars
 
 **Space.** A bar takes room from the content box, not the border box: a box with a specified size keeps it. A vertical bar sits at the inline-end edge (the left for `direction: rtl`), a horizontal bar at the bottom. A 200 x 100 `overflow: auto` box with 300 px of content has a 185 px wide content box; with both bars, 185 x 85; `scrollbar-width: thin` gives 190 (10 px bars); `none` gives 200 and no bar. `overflow: scroll` always has its bars (no thumb when there is nothing to scroll), `overflow-x: scroll; overflow-y: hidden` only the horizontal one. `scrollbar-gutter: stable` keeps the vertical gutter without painting a bar, and `stable both-edges` mirrors it at the start edge. The root's bar narrows the initial containing block (a 900 px window with tall content lays out 885 px wide), so `position: fixed` boxes sit against the narrowed viewport. Text areas keep the 15 px their column count already reserves.
 
+**Computed size and viewport units.** The computed `width` and `height` of a `content-box` scroll container leave the bar out. `vw`, `vh` and the units derived from them are reduced by the bars the root has whatever its content (`overflow: scroll`, or a `scrollbar-gutter: stable`), as CSS Values 4 §6.1.2 says; a root with `::-webkit-scrollbar` bars takes nothing off, and a `::-webkit-scrollbar` on `body` alone leaves the standard width coming off, both as in Chrome.
+
 **Client box.** `clientWidth` and `clientHeight` are the padding box less the bars and the gutters a box keeps: a 150 x 100 `overflow: auto` box with 400 x 500 content gives 135 x 85, `thin` 140 x 90, `none` 150 x 100, `overflow: scroll` with nothing to scroll 135 x 85, `scrollbar-gutter: stable` 135 x 100 (`both-edges` 120 x 100), and a 4 px border with 3 px padding 127 x 92. `scrollWidth` and `scrollHeight` are at least that, the border box is unchanged, and the furthest scroll position is the scrollable size less the client size (265, 415 for the first box). Measured in Chrome 156 with `tools/scrollbars/client-sizes.html`.
 
 **Which bars.** Layout decides at the close of each scroll container and runs again from scratch (at most four passes) when any box's bars changed. Only a real layout decides a box's bars; the trial layout of a flex item, which is undone, never does. Content that stays inside the padding box needs no bar even when it reaches into the padding. When the content fits the scrollport the box has without its automatic bars, no automatic bar stays, so an incremental layout gives what a fresh one gives; content that fits only without the room a bar takes is the one case where a bar the box already has can stay (a fresh layout of the same page would not have it). Positioned children size against the scrollport. Shrink-to-fit and flex or grid contributions include the gutters: `overflow: scroll` and `stable` always, an automatic bar from the pass before.
@@ -145,7 +177,16 @@ Interactive pages get classic scrollbars by default (`HtmlPageOptions.Scrollbars
 
 **Differential.** The geometry differential keeps Chrome's `--hide-scrollbars` and lays the engine out Hidden; `GEOMDIFF_SCROLLBARS=classic` runs Chrome with its bars and the engine Classic. In-tolerance rates at 1280x800 and 390x844, Hidden against Classic: `text-block` 100% / 100% against 100% / 95.918%, `templates` 99.836% both against 99.836% both, `chrome-probes` 100% both against 100% both, `tailwind` 99.593% / 99.581% against 99.593% / 99.302%. The one `text-block` miss under Classic is a list item on `release-notes` at 390 px: the page width matches Chrome's (375 px under a bar), but the engine's text is about 0.01 px narrower per run, and at the narrower content width that crosses a wrap boundary, so one line stays on one line and everything below it shifts by a line. It is the text-advance difference that already exists, not a scrollbar rule.
 
-**Not done.** `::-webkit-scrollbar` and its parts, `scrollbar-gutter` on the viewport, overlay scrollbars, the hover and active looks of the thumb, scroll chaining on bar presses, a bar's rounded-corner clip, and content under a bar that is not painted (a `visibility: hidden` box shows its content under the gutter).
+**`::-webkit-scrollbar`.** Not specified anywhere; the rules below are Chrome's output on small pages (Chrome 149).
+
+- A box has custom bars when a rule styles `::-webkit-scrollbar` itself and its `scrollbar-width` and `scrollbar-color` are both `auto`. A rule for the thumb, the track or `:vertical` alone turns nothing on.
+- `width` sizes the bar at the side and `height` the bar at the bottom, 15 px for `auto`; fractions are dropped, percentages give no bar, `min-*` and `max-*` apply, `display: none` removes a bar. Borders, padding and margins on the bar change nothing.
+- The viewport takes the body's custom bars when the body has any, else the root's.
+- A custom bar has no buttons. The bar, then the track, are painted with their background colours (transparent by default); the corner is its own background, white by default.
+- The thumb spans the bar. Its length is the share of the content in view, at least 17 px (or its `min-height`/`min-width`), or its own `height`/`width`; there is none when nothing scrolls. Its background colour, uniform solid border, `background-clip` (with a border) and radius are painted.
+- Not followed: background images and shadows on the parts, `:hover` and `:active` looks, buttons, track pieces and `::-webkit-resizer`.
+
+**Not done.** `scrollbar-gutter` on the viewport, overlay scrollbars, the hover and active looks of the thumb, scroll chaining on bar presses, a bar's rounded-corner clip, and content under a bar that is not painted (a `visibility: hidden` box shows its content under the gutter).
 
 ## Effects
 
@@ -259,3 +300,79 @@ CSS Text 3 section 5: a word is tested against the line together with the end ma
 ## Table parts in inline boxes
 
 CSS Tables 3 section 2.2.1 (generate missing parents): consecutive table parts whose parent is an inline box (or a run-in) get an anonymous inline-table around them, so they do not split the inline box. A fieldset given a table-internal display value is a regular block-level box, not a table part.
+
+**`-webkit-line-clamp` keeps what it clamps.** CSS Overflow 4 section 5 suppresses the content after the clamp point. For `line-clamp` and `continue: collapse` that content is not laid out. For the legacy `-webkit-line-clamp` on a `-webkit-box`, Chrome 156 lays all of it out: every element keeps its client rectangles and offsets, and the box's scroll height reaches the last line. What the clamp changes is the height. A block that holds the clamp point ends there, without the margins of what it cuts off; each later block of the same formatting context ends after its own first line; lines go on past those heights. What comes after the clamp point is visually suppressed, as the specification says: it is neither painted nor hit, whatever `overflow` says. Chrome paints it where `overflow` does not clip it (with `overflow: visible`, and as a sliver inside bottom padding); the WPT tests expect it unseen. Where the ellipsis displaces words from the last shown line, the next line still begins where ordinary breaking puts it. Chrome instead cuts the last shown line between characters, so an element in that cut part can have a rectangle there and none here, and Chrome counts the ellipsis in the rectangle of the inline box that holds it, which is not done here.
+
+## Quirks mode sizes
+
+What the Quirks Mode Standard and the HTML rendering section leave open, or Chrome 156 does differently (quirks mode only):
+
+- **The root and body fill the viewport** (Quirks Mode Standard 3.6, 3.7). `min-height` and `max-height` still apply. The margins taken off a block body are the ones it ends up with, collapsed ones included. A root that floats or is positioned absolutely does not fill; a body fills only as the child of a block root, and not when it is inline, floated, absolutely positioned or a table. A column flex body takes the height without justifying its items in it.
+- **Percentage heights** resolve against what the root and body leave; a body `min-height` in pixels that is greater counts instead.
+- **Table cells** size their border boxes by `height` (3.13). In every mode `min-height` and `max-height` on a cell count for nothing.
+- **A table with no row group and no caption** has a height of 0 but keeps its border (3.10 also removes the border).
+- **Line height** (3.3): an inline box with no text of its own and no left or right border or padding adds nothing to the line.
+- **Unitless lengths** (CSS Values 4, appendix C) are read for `width`, `height`, their minima and maxima, margins and border widths. The properties the cascade parses itself (insets, `font-size`, the `margin` and `padding` shorthands, hashless colors) still need a unit.
+
+## Margin collapsing quirks
+
+The HTML rendering section states the quirks-mode margin rules in terms of the children of `body`, `td` and `th`. Chrome applies them to
+margins instead of children, and so do we (quirks mode only, not limited quirks):
+
+- A *default margin* is a block margin the user agent style sheet gave a `blockquote`, `dir`, `dl`, `h1` to `h6`, `listing`, `menu`,
+  `ol`, `p`, `plaintext`, `pre`, `ul` or `xmp`. A margin an author or user declared is never one, whatever its value. The zero start
+  margin of a `form` counts as one.
+- A default start margin counts for nothing where it meets the start of the `body` or of a table cell, through any number of boxes that
+  its margins collapse through. Other margins in the same run still count.
+- At the end of a cell, and of a `body` that keeps its children's margins inside (a border or padding), the default end margin of a `p`,
+  `pre`, `listing`, `xmp` or `plaintext` counts for nothing. Those of headings, lists and `blockquote` stay.
+- A box its margins collapse through, with a default start margin, loses both margins at such a start or end, an authored end margin
+  included.
+
+Computed values are unchanged: only layout leaves the margins out.
+
+## Table cells that skip their contents (CSS Containment 2 section 4)
+
+Size containment does not apply to table cells, but a cell with `content-visibility: hidden` (or `hidden="until-found"`) is sized as empty, as the reference browser sizes it: a cell holding a 900 by 3000 pixel block is 2 by 2 pixels, its padding, in a table with no border spacing around it.
+
+## Fullwidth punctuation (`text-spacing-trim`)
+
+CSS Text 4 section 8.6, with these choices:
+
+- The blank half is removed from the advance (and, for an opening mark, the glyph moves back by it; a centred mark moves by half of it).
+  The font's `halt` and `chws` features are not needed. A glyph whose advance is less than 0.8 of the font size is proportional and keeps it.
+- Colons, semicolons, commas and full stops are classed by language: `zh-Hant`, `zh-TW`, `zh-HK` and `zh-MO` centre all of them;
+  other `zh` sets all of them to one side; every other language centres the colon and semicolon and sets the comma and full stop to one side.
+- The curly closing quotation marks count as fullwidth closing punctuation for the mark after them only in Chinese text.
+- `auto` is `trim-both`.
+- In Chinese text a line may break before `‘` `“` and after `’` `”` beside an ideograph.
+
+## Last remembered size (`contain-intrinsic-size: auto`)
+
+CSS Sizing 4 section 5.2.1, with these choices:
+
+- The size is the content box, recorded when the host runs a frame (`InteractivePage.Advance`). A page that is never advanced uses the length.
+- A box under size containment that does not skip its contents records the size the containment gives it
+  ([csswg-drafts 7807](https://github.com/w3c/csswg-drafts/issues/7807), WPT `contain-intrinsic-size/auto-007`).
+- A box skips its contents under `content-visibility: hidden`, and under `auto` when it lay outside the viewport at its last recording.
+  Contents under `auto` are still laid out, so this only decides the size of a box that also has size containment.
+
+## Table baselines (CSS2 section 17.5.3)
+
+- A row's baseline is that of its baseline-aligned cells' content. With none, it is the lowest content box edge of its cells, so the text of
+  middle-aligned cells does not give it (observed in Chrome 156, as is a row with no cell having it at its top).
+- A table gives its first row's baseline, and as a flex or grid item its last row's as its last baseline.
+
+## A column break at the end of a box (CSS Fragmentation 3 section 4.1)
+
+- A limit that falls among a box's bottom padding and border moves both to the next column, and the piece before ends at the content's end
+  (observed in Chrome 156, for block and grid containers and empty boxes).
+- A break between the box's own lines or children is preferred to this one.
+
+## `stretch` sizes and block `align-content`
+
+- A `stretch` cross size of a flex item fills its flex line, as `align-self: stretch` does with an auto size; while the line is measured it
+  counts as the size against a definite container (observed in Chrome 156, CSS Sizing 4 section 4.2).
+- `align-content` of a block container keeps content that is taller than the box at the start unless the value says `unsafe`. Inside
+  columns it applies only to a box that `break-inside: avoid` keeps in one column (observed in Chrome 156).
+- A table inside a cell does not pass what its percentage columns ask for on to the outer column, but its own width follows them.

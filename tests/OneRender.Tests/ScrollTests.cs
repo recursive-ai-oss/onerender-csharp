@@ -161,7 +161,7 @@ public class ScrollTests
         int missed = 0;
         TestSupport.Allocation.AssertZero(() =>
         {
-            page.Scroll.SetOffset(s, 0, 100 + ((step++ * 37) % 5000));
+            page.Scroll.SetOffset(s, 0, 100 + ((step++ * 37) % 150)); // within the margin a paint leaves content out for; further, the list is painted again
             if (painter.PatchScroll(retained) != 1)
             {
                 missed++;

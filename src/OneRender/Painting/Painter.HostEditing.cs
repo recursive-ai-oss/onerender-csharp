@@ -12,6 +12,7 @@ public sealed partial class Painter
     private const int HostPart = 24;
 
     private HostEditView? _hostEdit;
+
     private int _hostCaretBox = -1;
     private int _hostCaretFragment = -1;
     private int _hostEmptyBox = -1;
@@ -26,6 +27,7 @@ public sealed partial class Painter
         _hostCaretBox = _hostCaretFragment = _hostEmptyBox = _hostCompBox = -1;
         _hostEmptyDone = false;
         HostEditView? v = options.HostEditing;
+        ResolvePageSelection(v);
         if (v is null)
         {
             return;
@@ -43,15 +45,15 @@ public sealed partial class Painter
         _hostEmptyBox = v.CaretTextSource < 0 && v.CaretElementSource >= 0 ? BoxOfSource(styled, v.CaretElementSource) : -1;
         _hostEmptyNode = _hostEmptyBox >= 0 ? styled.FindBySource(v.CaretElementSource) : default;
         _hostCompBox = v.CompositionTextSource >= 0 ? BoxOfSource(styled, v.CompositionTextSource) : -1;
-        if (segs == 0 && _hostCaretBox < 0 && _hostEmptyBox < 0 && _hostCompBox < 0)
+        if (segs == 0 && _hostCaretBox < 0 && _hostEmptyBox < 0 && _hostCompBox < 0 && !_selRange)
         {
             return;
         }
 
         _hostEdit = v;
-        if (_hostCaretBox >= 0 && v.CaretVisible)
+        if (_hostCaretBox >= 0)
         {
-            // The fragment that holds the caret: the one whose text covers its offset, else the last one that ends there.
+            // The fragment that holds the caret (found in the off phase of the blink too, where it paints a transparent item so that a blink rewrites it in place): the one whose text covers its offset, else the last one that ends there.
             for (int i = 0; i < _tree.Count; i++)
             {
                 if (_tree.BoxOf(i) != _hostCaretBox || (FragmentKind)_tree.KindOf(i) != FragmentKind.Text)
@@ -60,7 +62,7 @@ public sealed partial class Painter
                 }
 
                 int start = _tree.TextStartOf(i), end = start + _tree.TextLengthOf(i);
-                if (v.CaretOffset >= start && v.CaretOffset < end)
+                if (v.CaretOffset >= start && v.CaretOffset < end && !(v.CaretUpstream && v.CaretOffset == start))
                 {
                     _hostCaretFragment = i;
                     break;
@@ -95,8 +97,13 @@ public sealed partial class Painter
             return false;
         }
 
+        if (_selRange && PaintSelectedText(f))
+        {
+            return true;
+        }
+
         int box = _tree.BoxOf(f);
-        bool caret = f == _hostCaretFragment && e.CaretVisible;
+        bool caret = f == _hostCaretFragment;
         bool comp = box == _hostCompBox;
         bool sel = false;
         for (int i = 0; i < e.SegmentCount && !sel; i++)
@@ -133,15 +140,19 @@ public sealed partial class Painter
         if (caret)
         {
             caretX = bb.X + g.LocalX(f, e.CaretOffset);
-            next = NextAdvance(g, f, e.CaretOffset, ref caretX, bb.X);
+            if (e.Caret.Shape != CaretShape.Bar && e.CaretOffset < end)
+            {
+                next = NextAdvance(in g, f, e.CaretOffset, ref caretX, bb.X);
+            }
+
             if (e.Caret.Shape == CaretShape.Block)
             {
                 // The block lies behind the character it covers.
-                FillHostCaret(f, caretX, bb.Y, bb.Height, next, in v);
+                FillHostCaret(f, caretX, bb.Y, bb.Height, in v, next);
             }
         }
 
-        PaintTextCore(f);
+        PaintTextSpelled(f);
         if (comp)
         {
             int cs = Math.Max(e.CompositionStart, start), ce = Math.Min(e.CompositionEnd, end);
@@ -155,7 +166,7 @@ public sealed partial class Painter
 
         if (caret && e.Caret.Shape != CaretShape.Block)
         {
-            FillHostCaret(f, caretX, bb.Y, bb.Height, next, in v);
+            FillHostCaret(f, caretX, bb.Y, bb.Height, in v, next);
         }
 
         return true;
@@ -165,7 +176,7 @@ public sealed partial class Painter
     private void PaintHostEmptyCaret(int f)
     {
         HostEditView e = _hostEdit!;
-        if (_hostEmptyBox < 0 || _hostEmptyDone || !e.CaretVisible || _tree.BoxOf(f) != _hostEmptyBox)
+        if (_hostEmptyBox < 0 || _hostEmptyDone || _tree.BoxOf(f) != _hostEmptyBox)
         {
             return;
         }
@@ -179,23 +190,160 @@ public sealed partial class Painter
             // Between two elements with no text beside the caret: it stands at the edge of the element it touches, as tall as that element
             // when it is inline and one line when it is a block. An inline element broken over lines is measured by its first fragment.
             Rect eb = _tree.AbsoluteBorderBox(_tree.Make(f));
-            FillHostCaret(f, e.CaretEdge == 2 ? eb.Right : eb.X, eb.Y, v.Display.IsInlineLevel ? eb.Height : lh, 0, in v);
+            double cx = e.CaretEdge == 2 ? eb.Right : eb.X;
+            if (v.Display.IsInlineLevel && LineBaseline(f, out double baseline))
+            {
+                // The caret keeps the font's own height and stands on the line's baseline, as it does beside text, whatever the height of the
+                // element it touches (an inline block or image sits on the baseline and may be taller or shorter than the font).
+                FillHostCaret(f, cx, baseline - e.CaretAscent, lh, in v);
+                return;
+            }
+
+            FillHostCaret(f, cx, eb.Y, v.Display.IsInlineLevel ? eb.Height : lh, in v);
             return;
         }
 
         var g = new TextGeometry(_tree, _hostEmptyNode, default, lh, true);
         if (g.TryContentRect(out Rect content))
         {
-            FillHostCaret(f, content.X, content.Y, lh, 0, in v);
+            FillHostCaret(f, content.X, content.Y + e.CaretLeading, lh, in v);
         }
     }
 
-    private void FillHostCaret(int f, double x, double y, double h, double next, in ComputedValues v)
+    // The baseline of the line that holds fragment f, in document px.
+    private bool LineBaseline(int f, out double baseline)
+    {
+        for (int p = _tree.ParentOf(f); p >= 0; p = _tree.ParentOf(p))
+        {
+            if ((FragmentKind)_tree.KindOf(p) == FragmentKind.Line)
+            {
+                baseline = _baseY[p];
+                return !double.IsNaN(baseline);
+            }
+        }
+
+        baseline = 0;
+        return false;
+    }
+
+    private void FillHostCaret(int f, double x, double y, double h, in ComputedValues v, double next = 0)
     {
         CaretLook look = _hostEdit!.Caret;
-        if (!look.Hidden)
+        if (look.Hidden)
         {
-            FillCaretArea(ControlId(f, HostPart + 2), look, InsideClip(f, x), y, h, next, _hostEdit.CaretColor, in v);
+            return;
+        }
+
+        PaintColor c = _hostEdit.CaretVisible ? look.Color(_hostEdit.CaretColor, in v) : default;
+        _list.FillRect(ControlId(f, HostPart + 2), CaretRectOf(InsideClip(f, x), y, h, look, next), c);
+    }
+
+    // A caret at the end of a line that exactly fills a clipping box would lie wholly outside it: it is drawn 1 px inside (Chrome 156).
+    private double InsideClip(int f, double x)
+    {
+        for (int p = _tree.ParentOf(f); p >= 0; p = _tree.ParentOf(p))
+        {
+            int box = _tree.BoxOf(p);
+            if (box < 0)
+            {
+                continue;
+            }
+
+            ref readonly ComputedValues v = ref _boxes.Make(box).Values;
+            if (v.OverflowX != OverflowKind.Visible)
+            {
+                double edge = _tree.AbsoluteBorderBox(_tree.Make(p)).Right - v.BorderRightWidth;
+                return x >= edge - 0.5 && x <= edge + 1 ? edge - 1 : x;
+            }
+        }
+
+        return x;
+    }
+
+    // What the last paint or patch resolved, so that a patch can repaint what the editing view used to touch as well as what it touches now.
+    private int _jhCaretFragment = -1;
+    private int _jhEmptyBox = -1;
+    private int _jhCompBox = -1;
+    private int _jhSegCount;
+    private readonly int[] _jhSegBox = new int[HostEditView.MaxSegments];
+
+    private void SnapshotHostEditing()
+    {
+        SnapshotPageSelection();
+        _jhCaretFragment = _hostEdit is null ? -1 : _hostCaretFragment;
+        _jhEmptyBox = _hostEdit is null ? -1 : _hostEmptyBox;
+        _jhCompBox = _hostEdit is null ? -1 : _hostCompBox;
+        _jhSegCount = 0;
+        if (_hostEdit is not null)
+        {
+            for (int i = 0; i < _hostEdit.SegmentCount; i++)
+            {
+                _jhSegBox[_jhSegCount++] = _hostSegBox[i];
+            }
+        }
+    }
+
+    // Marks for repainting the fragments the editing view touched at the last paint and those it touches now. Text fragments are not chained
+    // by box, so the boxes of text are left for the caller's single scan (it reads _tbMark).
+    private bool MarkHostEditing(ref bool textTouched)
+    {
+        if (!MarkPageSelection())
+        {
+            return false;
+        }
+
+        if (_jhCaretFragment >= 0)
+        {
+            Mark(_jhCaretFragment);
+        }
+
+        if (_hostEdit is not null && _hostCaretFragment >= 0)
+        {
+            Mark(_hostCaretFragment);
+        }
+
+        MarkHostBox(_jhEmptyBox, ref textTouched);
+        MarkHostBox(_jhCompBox, ref textTouched);
+        for (int i = 0; i < _jhSegCount; i++)
+        {
+            MarkHostBox(_jhSegBox[i], ref textTouched);
+        }
+
+        if (_hostEdit is not null)
+        {
+            MarkHostBox(_hostEmptyBox, ref textTouched);
+            MarkHostBox(_hostCompBox, ref textTouched);
+            for (int i = 0; i < _hostEdit.SegmentCount; i++)
+            {
+                MarkHostBox(_hostSegBox[i], ref textTouched);
+            }
+        }
+
+        return _rCount <= _n / 2;
+    }
+
+    private void MarkHostBox(int box, ref bool textTouched)
+    {
+        if (box < 0)
+        {
+            return;
+        }
+
+        if (_boxes.KindOf(box) == (byte)BoxKind.Text)
+        {
+            if (_tbMark.Length < _boxes.Count)
+            {
+                _tbMark = new int[Math.Max(_boxes.Count, _tbMark.Length * 2)];
+            }
+
+            _tbMark[box] = _rStamp;
+            textTouched = true;
+            return;
+        }
+
+        for (int f = _tree.FirstFragmentOfBox(box); f >= 0; f = _tree.NextOfBoxOf(f))
+        {
+            Mark(f);
         }
     }
 }

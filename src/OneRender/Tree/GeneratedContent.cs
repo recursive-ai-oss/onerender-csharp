@@ -1,8 +1,38 @@
+using System.Runtime.CompilerServices;
 using System.Text;
+using OneRender.Style;
 using RecursiveAI.OneHtml;
 using RecursiveAI.OneHtml.Css;
 
 namespace OneRender.Tree;
+
+/// <summary>Features of the author sheets that need work across the whole document.</summary>
+[Flags]
+internal enum SheetUse
+{
+    None = 0,
+
+    /// <summary>Counter properties or counter functions.</summary>
+    Counters = 1,
+
+    /// <summary><c>string-set</c>.</summary>
+    Strings = 2,
+
+    /// <summary><c>target-counter()</c> and its relatives.</summary>
+    Targets = 4,
+
+    /// <summary>Quotation marks, whose nesting depth runs through the document.</summary>
+    Quotes = 8,
+
+    /// <summary><c>@counter-style</c> rules, which markers need even when nothing counts.</summary>
+    CounterStyle = 16,
+
+    /// <summary>
+    /// The text mentions counters or list items. A list item that plain numbering cannot number (outside a list, or generated) then turns
+    /// the counters on.
+    /// </summary>
+    ListItemText = 32,
+}
 
 /// <summary>An assignment made by <c>string-set</c> on an element (GCPM 3 §2.1).</summary>
 internal readonly record struct StringSetEvent(Node Element, string Name, string Value);
@@ -98,6 +128,47 @@ internal sealed class GeneratedContent
     /// <summary>Set by the front end when the markup needs the list-item counter (see <see cref="MentionsInMarkup"/>).</summary>
     public bool ForceCounters { get; set; }
 
+    /// <summary>Goes up each time a counter or the quotation depth is set, changed or read.</summary>
+    public int Uses { get; private set; }
+
+    // Which counters the boxes made since the last BeginCounting changed (a bit per name), and whether they showed any. ReadNames holds every
+    // counter or quotation depth that has been shown since Configure: a change to one that nothing shows cannot be seen.
+    public const ulong ReadsFlag = 1UL << 63, QuoteName = 1UL;
+    private const int LastNameBit = 62;
+    private readonly Dictionary<string, int> _nameBits = new(StringComparer.Ordinal);
+    private ulong _touched;
+
+    public ulong ReadNames { get; private set; }
+
+    public ulong BeginCounting()
+    {
+        ulong outer = _touched;
+        _touched = 0;
+        return outer;
+    }
+
+    /// <summary>What was touched since the matching <see cref="BeginCounting"/>, which is also added to the surrounding span.</summary>
+    public ulong EndCounting(ulong outer)
+    {
+        ulong mine = _touched;
+        _touched |= outer;
+        return mine;
+    }
+
+    // Bit 0 is the quotation depth; names past the last bit share it, which only makes a rebuild more likely.
+    private ulong NameBit(string name)
+    {
+        if (!_nameBits.TryGetValue(name, out int bit))
+        {
+            bit = Math.Min(_nameBits.Count + 1, LastNameBit);
+            _nameBits.Add(name, bit);
+        }
+
+        return 1UL << bit;
+    }
+
+    private void NoteRead(ulong names) => ReadNames |= names;
+
     /// <summary>Whether counters are being tracked for this build.</summary>
     public bool CountersOn => _counters;
 
@@ -113,7 +184,7 @@ internal sealed class GeneratedContent
         IReadOnlyList<StyleSheetInfo> sheets = styles.Sheets;
         for (int i = 0; i < sheets.Count; i++)
         {
-            if (sheets[i].Origin == StyleOrigin.Author && sheets[i].Sheet.Text.Contains("running(", StringComparison.OrdinalIgnoreCase))
+            if (sheets[i].Origin == StyleOrigin.Author && sheets[i].Sheet.Mentions("running("))
             {
                 return true;
             }
@@ -122,10 +193,20 @@ internal sealed class GeneratedContent
         return false;
     }
 
+    private static readonly CascadeProperty CounterReset = new("counter-reset");
+    private static readonly CascadeProperty CounterIncrement = new("counter-increment");
+    private static readonly CascadeProperty CounterSet = new("counter-set");
+    private static readonly CascadeProperty StringSet = new("string-set");
+    private static readonly CascadeProperty ContentProperty = new("content");
+    private static readonly CascadeProperty PositionProperty = new("position");
+    private static readonly CascadeProperty ContainProperty = new("contain");
+    private static readonly CascadeProperty ContainerTypeProperty = new("container-type");
+    private static readonly CascadeProperty DisplayProperty = new("display");
+
     /// <summary>The name of <c>position: running(name)</c> on a style, or null when the position is anything else.</summary>
     public static string? RunningName(ComputedStyle cs)
     {
-        StyleValue? v = cs.GetValue("position");
+        StyleValue? v = PositionProperty.ValueIn(cs);
         if (v is null || v.IsInitial)
         {
             return null;
@@ -157,18 +238,9 @@ internal sealed class GeneratedContent
         int budget = MaxScanNodes;
         while (!n.IsNull && budget-- > 0)
         {
-            if (n.Kind == NodeKind.Element && n.HasAttributes)
+            if (n.Kind == NodeKind.Element && MarkupCounts(n))
             {
-                string tag = n.LocalName;
-                bool isOl = tag == "ol", isLi = tag == "li";
-                foreach (Attr a in n.Attributes)
-                {
-                    string an = a.LocalName;
-                    if ((isOl && an == "reversed") || (isLi && an == "value") || (an == "style" && a.Value.Contains("counter", StringComparison.OrdinalIgnoreCase)))
-                    {
-                        return true;
-                    }
-                }
+                return true;
             }
 
             // Pre-order walk with parent links, so no stack is needed.
@@ -193,58 +265,191 @@ internal sealed class GeneratedContent
         return false;
     }
 
-    /// <summary>Whether the author sheets mention a feature that needs work on every element (counters, string-set, targets).</summary>
-    public static bool Mentions(DocumentStyles styles)
+    private static readonly ConditionalWeakTable<Stylesheet, StrongBox<SheetUse>> UseCache = [];
+
+    /// <summary>
+    /// What the author sheets use of the features that run through the whole document. It is read from the declarations, so a class name
+    /// or a comment that only spells one of them does not count; every rule is looked at, whether or not it matches anything.
+    /// </summary>
+    /// <param name="styles">The cascade.</param>
+    /// <param name="textOnly">Judge by the sheet text alone, which includes rules the walk does not enter (the margin boxes of <c>@page</c>).</param>
+    public static SheetUse UseOf(DocumentStyles styles, bool textOnly)
     {
+        SheetUse use = SheetUse.None;
         IReadOnlyList<StyleSheetInfo> sheets = styles.Sheets;
         for (int i = 0; i < sheets.Count; i++)
         {
-            StyleSheetInfo info = sheets[i];
-            if (info.Origin == StyleOrigin.Author)
+            if (sheets[i].Origin != StyleOrigin.Author)
             {
-                string text = info.Sheet.Text;
-                if (text.Contains("counter", StringComparison.OrdinalIgnoreCase) || text.Contains("list-item", StringComparison.OrdinalIgnoreCase) || text.Contains("string-set", StringComparison.OrdinalIgnoreCase) || text.Contains("target-", StringComparison.OrdinalIgnoreCase))
+                continue;
+            }
+
+            Stylesheet sheet = sheets[i].Sheet;
+            SheetUse text = TextUse(sheet);
+            if (textOnly || text == SheetUse.None)
+            {
+                use |= text;
+                continue;
+            }
+
+            use |= UseCache.GetValue(sheet, static s => new StrongBox<SheetUse>(DeclaredUse(s))).Value | (text & SheetUse.ListItemText);
+        }
+
+        return use;
+    }
+
+    private static SheetUse TextUse(Stylesheet sheet)
+    {
+        SheetUse use = SheetUse.None;
+        if (sheet.Mentions("counter"))
+        {
+            use |= SheetUse.Counters | SheetUse.ListItemText | SheetUse.CounterStyle;
+        }
+
+        if (sheet.Mentions("list-item"))
+        {
+            use |= SheetUse.Counters | SheetUse.ListItemText;
+        }
+
+        if (sheet.Mentions("string-set"))
+        {
+            use |= SheetUse.Strings;
+        }
+
+        if (sheet.Mentions("target-"))
+        {
+            use |= SheetUse.Targets | SheetUse.ListItemText;
+        }
+
+        if (sheet.Mentions("-quote"))
+        {
+            use |= SheetUse.Quotes;
+        }
+
+        return use;
+    }
+
+    // CSS Generated Content for Paged Media 3 section 1.1: `string-set: none` sets nothing, and the property does not inherit, so the CSS-wide
+    // keywords set nothing either. Sheets that reset every property name it so.
+    private static bool SetsStrings(ReadOnlySpan<char> value)
+    {
+        value = value.Trim();
+        foreach (string keyword in s_noStrings)
+        {
+            if (value.Equals(keyword, StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static readonly string[] s_noStrings = ["none", "initial", "unset", "inherit", "revert", "revert-layer"];
+
+    // Walks the rules with an explicit stack: nesting depth is the author's. Values are searched as written, so a function or keyword that
+    // reaches content through a custom property counts too.
+    private static SheetUse DeclaredUse(Stylesheet sheet)
+    {
+        SheetUse use = SheetUse.None;
+        var stack = new Stack<CssNode>();
+        foreach (CssNode rule in sheet.Rules)
+        {
+            stack.Push(rule);
+        }
+
+        while (stack.Count > 0)
+        {
+            CssNode node = stack.Pop();
+            if (node.Kind == CssNodeKind.Declaration)
+            {
+                if (node.NameEqualsIgnoreCase("counter-reset") || node.NameEqualsIgnoreCase("counter-increment") || node.NameEqualsIgnoreCase("counter-set"))
                 {
-                    return true;
+                    use |= SheetUse.Counters;
                 }
+                else if (node.NameEqualsIgnoreCase("string-set") && SetsStrings(node.ValueText))
+                {
+                    use |= SheetUse.Strings;
+                }
+
+                ReadOnlySpan<char> value = node.ValueText;
+                if (value.Contains("counter(", StringComparison.OrdinalIgnoreCase) || value.Contains("counters(", StringComparison.OrdinalIgnoreCase))
+                {
+                    use |= SheetUse.Counters;
+                }
+
+                if (value.Contains("target-counter", StringComparison.OrdinalIgnoreCase) || value.Contains("target-text(", StringComparison.OrdinalIgnoreCase))
+                {
+                    use |= SheetUse.Targets;
+                }
+
+                if (value.Contains("open-quote", StringComparison.OrdinalIgnoreCase) || value.Contains("close-quote", StringComparison.OrdinalIgnoreCase))
+                {
+                    use |= SheetUse.Quotes;
+                }
+
+                continue;
+            }
+
+            if (node.Kind == CssNodeKind.AtRule && node.NameEqualsIgnoreCase("counter-style"))
+            {
+                use |= SheetUse.CounterStyle;
+                continue;
+            }
+
+            foreach (CssNode child in node.Children)
+            {
+                stack.Push(child);
+            }
+        }
+
+        return use;
+    }
+
+    /// <summary>Whether an element's own markup drives counters in a way plain list numbering cannot.</summary>
+    public static bool MarkupCounts(Node element)
+    {
+        if (!element.HasAttributes)
+        {
+            return false;
+        }
+
+        string tag = element.LocalName;
+        bool isOl = tag == "ol", isLi = tag == "li";
+        foreach (Attr a in element.Attributes)
+        {
+            string an = a.LocalName;
+            if ((isOl && an == "reversed") || (isLi && an == "value") || (an == "style" && a.Value.Contains("counter", StringComparison.OrdinalIgnoreCase)))
+            {
+                return true;
             }
         }
 
         return false;
     }
 
-    /// <summary>Readies the evaluator for one build, switching on the features the author sheets use, and forgets the previous build.</summary>
+    // An element built again in a kept page is read from the cascade it is built from.
+    public void UseStyles(DocumentStyles styles) => _styles = styles;
+
+    /// <summary>Readies the evaluator for one build, switching on the features the document uses, and forgets the previous build.</summary>
     /// <param name="styles">The cascade.</param>
     /// <param name="refs">The table shared between passes.</param>
-    public void Configure(DocumentStyles styles, ReferenceTable refs)
+    /// <param name="use">What the author sheets use (see <see cref="UseOf"/>).</param>
+    public void Configure(DocumentStyles styles, ReferenceTable refs, SheetUse use)
     {
         _user = CounterStyles.UserSet.From(styles);
-        bool counters = false, strings = false, targets = false;
-        IReadOnlyList<StyleSheetInfo> sheets = styles.Sheets;
-        for (int i = 0; i < sheets.Count; i++)
-        {
-            StyleSheetInfo info = sheets[i];
-            if (info.Origin != StyleOrigin.Author)
-            {
-                continue;
-            }
 
-            string text = info.Sheet.Text;
-            // An author sheet that makes something a list item (display: list-item) needs the counters too: a generated box that is one counts and numbers.
-            counters |= text.Contains("counter", StringComparison.OrdinalIgnoreCase) || text.Contains("list-item", StringComparison.OrdinalIgnoreCase);
-            strings |= text.Contains("string-set", StringComparison.OrdinalIgnoreCase);
-            targets |= text.Contains("target-", StringComparison.OrdinalIgnoreCase);
-        }
-
-        // Style attributes are not in the sheet text; a document that sets counters only there is not supported.
+        // Style attributes are not in the sheets; the front end sets ForceCounters for those.
         _refs = refs;
         _styles = styles;
         _scanBudget = MaxScanNodes;
-        _counters = counters || targets || ForceCounters;
-        _strings = strings;
-        _targets = targets;
+        _counters = (use & (SheetUse.Counters | SheetUse.Targets)) != 0 || ForceCounters;
+        _strings = (use & SheetUse.Strings) != 0;
+        _targets = (use & SheetUse.Targets) != 0;
         _n = 0;
         _quoteDepth = 0;
+        _nameBits.Clear();
+        _touched = ReadNames = 0;
         _containN = 0;
         UsesLeaders = false;
         UsesPageReferences = false;
@@ -268,9 +473,9 @@ internal sealed class GeneratedContent
 
         if (_counters)
         {
-            string? reset = Declared(cs, "counter-reset");
-            string? inc = Declared(cs, "counter-increment");
-            string? set = Declared(cs, "counter-set");
+            string? reset = Declared(cs, CounterReset);
+            string? inc = Declared(cs, CounterIncrement);
+            string? set = Declared(cs, CounterSet);
 
             // CSS Lists 3 section 4: counter properties act on elements that generate a box; display: contents generates none.
             bool noBox = !pseudo && IsDisplayContents(cs);
@@ -284,7 +489,7 @@ internal sealed class GeneratedContent
                 ImplicitListItemCounter(cs, owner, depth, reset, inc, set);
             }
 
-            if (!pseudo && reset is not null && reset.Equals("list-item", StringComparison.OrdinalIgnoreCase) && owner.LocalName == "ol" && cs.GetValue("counter-reset")?.Source?.Origin == StyleOrigin.UserAgent)
+            if (!pseudo && reset is not null && reset.Equals("list-item", StringComparison.OrdinalIgnoreCase) && owner.LocalName == "ol" && CounterReset.ValueIn(cs)?.Source?.Origin == StyleOrigin.UserAgent)
             {
                 // The user agent's own reset of a list: the start and reversed attributes of an ol refine it (HTML Standard section 4.4.5).
                 string? st0 = owner.GetAttribute("start");
@@ -340,7 +545,7 @@ internal sealed class GeneratedContent
 
         if (_strings && !pseudo)
         {
-            string? ss = Declared(cs, "string-set");
+            string? ss = Declared(cs, StringSet);
             if (ss is not null)
             {
                 ApplyStringSet(ss, owner);
@@ -416,9 +621,9 @@ internal sealed class GeneratedContent
         }
     }
 
-    private static string? Declared(ComputedStyle cs, string property)
+    private static string? Declared(ComputedStyle cs, CascadeProperty property)
     {
-        StyleValue? v = cs.GetValue(property);
+        StyleValue? v = property.ValueIn(cs);
         if (v is null || v.IsInitial)
         {
             return null;
@@ -431,6 +636,7 @@ internal sealed class GeneratedContent
     // counter-reset / counter-increment / counter-set: [ <name> <integer>? ]+ . mode 0 reset, 1 increment, 2 set.
     private void ForEachCounter(string list, int defaultValue, int depth, int mode, Node owner)
     {
+        Uses++;
         int i = 0;
         string[] words = list.Split(' ', StringSplitOptions.RemoveEmptyEntries);
         while (i < words.Length)
@@ -464,6 +670,7 @@ internal sealed class GeneratedContent
                 continue;
             }
 
+            _touched |= NameBit(name);
             switch (mode)
             {
                 case 0:
@@ -547,9 +754,9 @@ internal sealed class GeneratedContent
         // The increments of an element's ::before and ::after count in tree order, around its children, when they generate a box.
         void CountPseudo(Node e, PseudoElementKind kind)
         {
-            ComputedStyle? ps = _styles!.GetPseudoStyle(e, kind);
-            string? content = ps is null ? null : Declared(ps, "content");
-            string? pinc = ps is null ? null : Declared(ps, "counter-increment");
+            ComputedStyle? ps = _styles!.HasGeneratedContent(e, kind) ? _styles.GetPseudoStyle(e, kind) : null;
+            string? content = ps is null ? null : Declared(ps, ContentProperty);
+            string? pinc = ps is null ? null : Declared(ps, CounterIncrement);
             if (content is null || content.Equals("normal", StringComparison.OrdinalIgnoreCase) || pinc is null || !MentionsCounter(pinc, name, 1, out long pv))
             {
                 return;
@@ -593,7 +800,7 @@ internal sealed class GeneratedContent
 
                 if (e.Index != owner.Index)
                 {
-                    string? r = Declared(cs, "counter-reset");
+                    string? r = Declared(cs, CounterReset);
                     // A following sibling list whose author reset names another counter does not start a list-item counter of its own, so its
                     // items are in the scope of this one (CSS Lists 3 section 4.4.1, sibling scopes).
                     if (r is not null && MentionsCounter(r, name, 0, out _))
@@ -612,7 +819,7 @@ internal sealed class GeneratedContent
                     continue; // style containment: the subtree's counter changes are its own
                 }
 
-                string? st = Declared(cs, "counter-set");
+                string? st = Declared(cs, CounterSet);
                 if (name == "list-item" && !NamesListItem(st) && IsListItem(cs) && HasValueAttribute(e.LocalName, e, out int attrValue))
                 {
                     st = "list-item " + attrValue.ToString(System.Globalization.CultureInfo.InvariantCulture); // the value attribute sets the counter
@@ -620,7 +827,7 @@ internal sealed class GeneratedContent
 
                 long inc = 0;
                 bool incremented = false;
-                string? incText = Declared(cs, "counter-increment");
+                string? incText = Declared(cs, CounterIncrement);
                 if (incText is not null && MentionsCounter(incText, name, 1, out long incValue))
                 {
                     inc = incValue;
@@ -679,38 +886,48 @@ internal sealed class GeneratedContent
     // contain: style, content and strict all include style containment.
     private static bool ContainsStyle(ComputedStyle cs)
     {
-        StyleValue? v = cs.GetValue("contain");
-        if (v is null || v.IsInitial)
+        StyleValue? v = ContainProperty.ValueIn(cs);
+        bool contain = v is not null && !v.IsInitial;
+
+        // CSS Conditional 5 section 4: a size query container has style containment too.
+        StyleValue? type = ContainerTypeProperty.ValueIn(cs);
+        bool container = type is not null && !type.IsInitial && type.Text.Contains("size", StringComparison.OrdinalIgnoreCase);
+        if (!contain && !container)
         {
             return false;
         }
 
         // Containment does not apply to an element that generates no box of its own (CSS Containment 2 section 3).
-        StyleValue? display = cs.GetValue("display");
+        StyleValue? display = DisplayProperty.ValueIn(cs);
         if (display is not null && !display.IsInitial && display.Text.Contains("contents", StringComparison.OrdinalIgnoreCase))
         {
             return false;
         }
 
-        string t = v.Text;
+        if (container)
+        {
+            return true;
+        }
+
+        string t = v!.Text;
         return t.Contains("style", StringComparison.OrdinalIgnoreCase) || t.Contains("content", StringComparison.OrdinalIgnoreCase) || t.Contains("strict", StringComparison.OrdinalIgnoreCase);
     }
 
     private static bool IsDisplayContents(ComputedStyle cs)
     {
-        StyleValue? v = cs.GetValue("display");
+        StyleValue? v = DisplayProperty.ValueIn(cs);
         return v is not null && !v.IsInitial && v.Text.Contains("contents", StringComparison.OrdinalIgnoreCase);
     }
 
     private static bool IsDisplayNone(ComputedStyle cs)
     {
-        StyleValue? v = cs.GetValue("display");
+        StyleValue? v = DisplayProperty.ValueIn(cs);
         return v is not null && !v.IsInitial && v.Text.Equals("none", StringComparison.OrdinalIgnoreCase);
     }
 
     private static bool IsListItem(ComputedStyle cs)
     {
-        StyleValue? v = cs.GetValue("display");
+        StyleValue? v = DisplayProperty.ValueIn(cs);
         return v is not null && !v.IsInitial && v.Text.Contains("list-item", StringComparison.OrdinalIgnoreCase);
     }
 
@@ -852,6 +1069,7 @@ internal sealed class GeneratedContent
 
     private void ApplyStringSet(string value, Node owner)
     {
+        Uses++;
         // string-set: [ <custom-ident> <content-list> ]#
         foreach (string part in SplitTopLevel(value))
         {
@@ -1049,6 +1267,15 @@ internal sealed class GeneratedContent
 
     private void AppendItem(in GeneratedItem it, Node owner)
     {
+        if (it.Kind is not (GeneratedItemKind.Text or GeneratedItemKind.Attr or GeneratedItemKind.Leader))
+        {
+            Uses++;
+            if (it.Kind is not (GeneratedItemKind.NoOpenQuote or GeneratedItemKind.NoCloseQuote))
+            {
+                _touched |= ReadsFlag;
+            }
+        }
+
         switch (it.Kind)
         {
             case GeneratedItemKind.Text:
@@ -1063,6 +1290,7 @@ internal sealed class GeneratedContent
                     break;
                 }
 
+                NoteRead(NameBit(it.A));
                 int k = Find(it.A);
                 CounterStyles.Append(_sb, k < 0 ? 0 : _stack[k].Value, it.B, _user);
                 break;
@@ -1070,6 +1298,7 @@ internal sealed class GeneratedContent
 
             case GeneratedItemKind.Counters:
             {
+                NoteRead(NameBit(it.A));
                 bool any = false;
                 for (int k = 0; k < _n; k++)
                 {
@@ -1105,10 +1334,14 @@ internal sealed class GeneratedContent
 
                 break;
             case GeneratedItemKind.OpenQuote:
+                NoteRead(QuoteName);
+                _touched |= QuoteName;
                 AppendQuote(_quoteDepth, close: false);
                 _quoteDepth++;
                 break;
             case GeneratedItemKind.CloseQuote:
+                NoteRead(QuoteName);
+                _touched |= QuoteName;
                 // CSS2 section 12.3.1: a close-quote at depth 0 leaves the depth at 0 and draws nothing.
                 if (_quoteDepth > 0)
                 {
@@ -1118,9 +1351,11 @@ internal sealed class GeneratedContent
 
                 break;
             case GeneratedItemKind.NoOpenQuote:
+                _touched |= QuoteName;
                 _quoteDepth++;
                 break;
             case GeneratedItemKind.NoCloseQuote:
+                _touched |= QuoteName;
                 _quoteDepth = Math.Max(0, _quoteDepth - 1);
                 break;
             case GeneratedItemKind.TargetCounter:

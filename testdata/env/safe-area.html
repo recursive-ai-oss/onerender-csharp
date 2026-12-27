@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  html, body { margin: 0; }
+  div { box-sizing: border-box; }
+  #bar { padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); height: auto; background: #ccc; }
+  #bar > div { height: 20px; background: #888; }
+  #fixed { position: fixed; top: env(safe-area-inset-top); left: calc(env(safe-area-inset-left) + 10px); width: 50px; height: 30px; background: #36c; }
+  #abs { position: absolute; right: max(env(safe-area-inset-right), 12px); bottom: env(safe-area-inset-bottom, 5px); width: 40px; height: 20px; background: #c36; }
+  #fallback { margin-top: env(nope, 7px); padding-left: env(titlebar-area-height, 9px); height: 10px; background: #3c6; }
+  #wide { width: calc(100% - env(safe-area-inset-left) - env(safe-area-inset-right)); height: 10px; background: #fc3; }
+  #inherit { --gap: env(safe-area-inset-top, 4px); }
+  #inherit > div { margin-top: var(--gap); height: 10px; background: #639; }
+</style>
+</head>
+<body>
+<div id="bar"><div id="inner"></div></div>
+<div id="fixed"></div>
+<div id="abs"></div>
+<div id="fallback"></div>
+<div id="wide"></div>
+<div id="inherit"><div id="gapped"></div></div>
+</body>
+</html>

@@ -1,0 +1,33 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+body{margin:8px;font:16px Arial}
+.r{margin:6px 0;display:block}
+.r label{display:block;font-size:12px;color:#888}
+</style></head><body>
+<div class="r"><label>date disabled</label><input type="date" value="2026-12-12" disabled></div>
+<div class="r"><label>file</label><input id="fl" type="file"></div>
+<div class="r"><label>file disabled</label><input type="file" disabled></div>
+<div class="r"><label>select</label><select id="sel"><option>Free</option><option>Pro</option></select></div>
+<div class="r"><label>select disabled</label><select disabled><option>Free</option><option>Pro</option></select></div>
+<div class="r"><label>checkbox</label><input id="cb" type="checkbox"> <input type="checkbox" checked> <input type="checkbox" disabled> <input type="checkbox" checked disabled> <input type="checkbox" id="ind" data-indeterminate></div>
+<div class="r"><label>radio</label><input id="rd" type="radio" name="a"> <input type="radio" name="a" checked> <input type="radio" disabled> <input type="radio" name="b" checked disabled></div>
+<div class="r"><label>range</label><input id="rg" type="range" value="30"> <input type="range" value="70" disabled></div>
+<div class="r"><label>progress / meter</label><progress value="40" max="100"></progress> <progress></progress> <meter value="0.6"></meter></div>
+<div class="r"><label>button</label><button id="btn">Button</button> <button disabled>Disabled</button> <input type="submit" value="Submit"> <input type="reset" value="Reset"></div>
+<script>document.getElementById("ind").indeterminate=true;</script><script>
+(function () {
+  var P = ['width','height','marginTop','marginRight','marginBottom','marginLeft','paddingTop','paddingRight','paddingBottom','paddingLeft','borderTopWidth','borderTopStyle','borderTopColor','borderTopLeftRadius','backgroundColor','backgroundImage','color','fontFamily','fontSize','fontWeight','boxShadow','appearance','accentColor','outlineStyle','outlineWidth','outlineColor','outlineOffset','lineHeight','minHeight','minWidth','textAlign','boxSizing','display','verticalAlign'];
+  var out = [];
+  document.querySelectorAll('input,select,button,textarea,progress,meter').forEach(function (el) {
+    var cs = getComputedStyle(el), r = el.getBoundingClientRect(), s = {};
+    P.forEach(function (p) { s[p] = cs[p]; });
+    out.push({ tag: el.tagName.toLowerCase(), type: el.type || '', id: el.id, disabled: !!el.disabled, checked: !!el.checked, rect: [r.x, r.y, r.width, r.height], style: s });
+  });
+  var body = JSON.stringify({ page: location.pathname + location.search, dpr: devicePixelRatio, w: innerWidth, h: innerHeight, docH: document.documentElement.scrollHeight, ua: navigator.userAgent, controls: out });
+  var q = new URLSearchParams(location.search).get('f');
+  if (q) { var e = document.getElementById(q); if (e) e.focus(); }
+  fetch('/log?n=' + encodeURIComponent(location.pathname.replace('/', '') + '-' + (q || '')), { method: 'POST', body: body });
+})();
+</script>
+</body></html>

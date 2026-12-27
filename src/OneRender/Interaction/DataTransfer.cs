@@ -1,3 +1,4 @@
+using System.IO;
 using RecursiveAI.OneHtml.Mutation;
 using H = RecursiveAI.OneHtml.Events;
 
@@ -16,10 +17,58 @@ public enum DragDataMode : byte
     Protected = 2,
 }
 
+/// <summary>
+/// A file carried by a <see cref="DataTransfer"/> (File API <c>File</c>, as far as drag and drop and the clipboard need it): its name, media
+/// type and size, and a way to read the content. The engine never reads it; the host that created the file decides where the bytes live.
+/// </summary>
+public sealed class DataTransferFile
+{
+    private readonly Func<Stream>? _open;
+
+    /// <summary>Creates a file entry.</summary>
+    /// <param name="name">The file name without a directory, as <c>File.name</c> reports it.</param>
+    /// <param name="type">The media type such as <c>text/plain</c>; empty when unknown.</param>
+    /// <param name="size">The size in bytes; 0 or more.</param>
+    /// <param name="open">Opens a new readable stream over the content on each call; null for a file whose content the page cannot read.</param>
+    /// <param name="handle">Anything the host wants back from a listener's file: a path, a platform object. The engine does not look at it.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="name"/> or <paramref name="type"/> is null.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="size"/> is negative.</exception>
+    public DataTransferFile(string name, string type, long size, Func<Stream>? open = null, object? handle = null)
+    {
+        ArgumentNullException.ThrowIfNull(name);
+        ArgumentNullException.ThrowIfNull(type);
+        ArgumentOutOfRangeException.ThrowIfNegative(size);
+        Name = name;
+        Type = type;
+        Size = size;
+        _open = open;
+        Handle = handle;
+    }
+
+    /// <summary>The file name.</summary>
+    public string Name { get; }
+
+    /// <summary>The media type; empty when unknown.</summary>
+    public string Type { get; }
+
+    /// <summary>The size in bytes.</summary>
+    public long Size { get; }
+
+    /// <summary>The host's own handle for the file; null when none was given.</summary>
+    public object? Handle { get; }
+
+    /// <summary>Opens the content for reading.</summary>
+    /// <returns>A new readable stream positioned at the start.</returns>
+    /// <exception cref="NotSupportedException">The host gave no way to read the content.</exception>
+    public Stream Open() => _open is null ? throw new NotSupportedException("The host gave no way to read this file.") : _open();
+}
+
 /// <summary>The drag data store (HTML §6.11.2): the items of one drag-and-drop operation, shared by the <see cref="DataTransfer"/> objects of its events.</summary>
 internal sealed class DragDataStore
 {
     public readonly List<(string Type, string Data)> Items = [];
+
+    public readonly List<DataTransferFile> Files = [];
 
     public DragDataMode Mode = DragDataMode.Protected;
 
@@ -66,8 +115,8 @@ internal sealed class DragDataStore
 /// data store (nothing is stored, reads return empty values, <see cref="EffectAllowed"/> is <c>none</c>).
 /// </summary>
 /// <remarks>
-/// Formats compare in ASCII lower case; <c>text</c> is <c>text/plain</c> and <c>url</c> is <c>text/uri-list</c>. File items and the
-/// <c>items</c> list are not provided: the engine has no OS drag session and no files.
+/// Formats compare in ASCII lower case; <c>text</c> is <c>text/plain</c> and <c>url</c> is <c>text/uri-list</c>. Files are carried as
+/// <see cref="DataTransferFile"/> entries a host adds (<see cref="AddFile"/>); the <c>items</c> list is not provided.
 /// </remarks>
 public sealed class DataTransfer
 {
@@ -135,23 +184,47 @@ public sealed class DataTransfer
         }
     }
 
-    /// <summary>The formats in the store, in the order they were added; empty when the object is detached. Visible in every mode.</summary>
+    /// <summary>The formats in the store, in the order they were added, then <c>Files</c> when the store holds files; empty when the object is detached. Visible in every mode.</summary>
     public IReadOnlyList<string> Types
     {
         get
         {
-            if (_store is null || _store.Items.Count == 0)
+            if (_store is null || _store.Items.Count + _store.Files.Count == 0)
             {
                 return [];
             }
 
-            string[] t = new string[_store.Items.Count];
-            for (int i = 0; i < t.Length; i++)
+            int files = _store.Files.Count > 0 ? 1 : 0;
+            string[] t = new string[_store.Items.Count + files];
+            for (int i = 0; i < _store.Items.Count; i++)
             {
                 t[i] = _store.Items[i].Type;
             }
 
+            if (files != 0)
+            {
+                t[^1] = "Files";
+            }
+
             return t;
+        }
+    }
+
+    /// <summary>
+    /// The files of the data (HTML §6.11.3, <c>files</c>). Empty while the data is protected (every drag event but <c>drop</c>; <see cref="Types"/>
+    /// still lists <c>Files</c> so a page can tell a file drag from a text drag) and when the object is detached.
+    /// </summary>
+    public IReadOnlyList<DataTransferFile> Files => _store is null or { Mode: DragDataMode.Protected } || _store.Files.Count == 0 ? [] : _store.Files.ToArray();
+
+    /// <summary>Adds a file to the data. A host fills a <see cref="DataTransfer"/> it created before it starts a drag or answers a paste; nothing happens outside read/write mode.</summary>
+    /// <param name="file">The file.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="file"/> is null.</exception>
+    public void AddFile(DataTransferFile file)
+    {
+        ArgumentNullException.ThrowIfNull(file);
+        if (_store is { Mode: DragDataMode.ReadWrite } s)
+        {
+            s.Files.Add(file);
         }
     }
 
@@ -232,7 +305,7 @@ public sealed class DataTransfer
         }
     }
 
-    /// <summary>Removes the data of one format, or of every format when none is given. Nothing happens outside <c>dragstart</c>.</summary>
+    /// <summary>Removes the data of one format, or of every format and file when none is given. Nothing happens outside <c>dragstart</c>.</summary>
     /// <param name="format">The format, or null for all.</param>
     public void ClearData(string? format = null)
     {
@@ -244,6 +317,7 @@ public sealed class DataTransfer
         if (format is null)
         {
             s.Items.Clear();
+            s.Files.Clear();
             return;
         }
 
@@ -291,4 +365,41 @@ public sealed class DragEvent : MouseEvent
 
     /// <summary>The data of the drag; null for an event that was created by a caller without one. Valid only while the event is dispatched.</summary>
     public DataTransfer? DataTransfer { get; internal set; }
+}
+
+/// <summary>A clipboard <c>ClipboardEvent</c> (Clipboard API and events): <c>copy</c>, <c>cut</c> or <c>paste</c> with the data in play.</summary>
+public sealed class ClipboardEvent : DomEvent
+{
+    /// <summary>Creates a clipboard event.</summary>
+    /// <param name="type">The type: <c>copy</c>, <c>cut</c> or <c>paste</c>.</param>
+    /// <param name="clipboardData">The data, or null for none.</param>
+    /// <param name="bubbles">Whether it bubbles. Default true, as the engine's own are.</param>
+    /// <param name="cancelable">Whether it is cancelable. Default true.</param>
+    public ClipboardEvent(string type, DataTransfer? clipboardData = null, bool bubbles = true, bool cancelable = true)
+        : base(type, bubbles, cancelable) => ClipboardData = clipboardData;
+
+    /// <summary>
+    /// The data of the operation, valid while the event is dispatched; null for an event a caller created without one. On <c>paste</c> it
+    /// holds what the clipboard holds and can be read, not changed. On <c>copy</c> and <c>cut</c> it starts empty: a listener that
+    /// calls <see cref="DomEvent.PreventDefault"/> and puts data in it with <see cref="DataTransfer.SetData"/> decides what lands on the
+    /// clipboard (the selection is then not copied, and <c>cut</c> deletes nothing); one that does not cancel the event leaves the
+    /// selection to be copied.
+    /// </summary>
+    public DataTransfer? ClipboardData { get; internal set; }
+}
+
+/// <summary>
+/// A clipboard that holds more than text. A host that sets <see cref="InteractivePage.Clipboard"/> to an object implementing it gives
+/// <c>paste</c> listeners the clipboard's other formats and files, and receives what a <c>copy</c> or <c>cut</c> listener put in
+/// <see cref="ClipboardEvent.ClipboardData"/>.
+/// </summary>
+public interface IDataClipboard : ITextClipboard
+{
+    /// <summary>Adds the formats and files the clipboard holds to <paramref name="data"/> for a <c>paste</c> event. <c>text/plain</c> from <see cref="ITextClipboard.GetText"/> is already there.</summary>
+    /// <param name="data">The data of the event, open for adding.</param>
+    void Read(DataTransfer data);
+
+    /// <summary>Receives the data a <c>copy</c> or <c>cut</c> listener supplied after it canceled the event. <see cref="ITextClipboard.SetText"/> is not called in that case.</summary>
+    /// <param name="data">The data, readable only for the duration of the call.</param>
+    void Write(DataTransfer data);
 }

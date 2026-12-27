@@ -106,7 +106,7 @@ public sealed partial class StyledTree
     }
 
     // A removed subtree keeps its columns until the tree is cleared, but it no longer hangs from the root.
-    private bool IsAttached(int index)
+    internal bool IsAttached(int index)
     {
         int i = index;
         for (int steps = 0; steps <= _depth[index]; steps++)

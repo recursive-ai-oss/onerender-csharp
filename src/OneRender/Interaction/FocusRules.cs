@@ -83,12 +83,18 @@ internal static class FocusRules
         return TryGetAttribute(n, "tabindex", out ReadOnlySpan<char> raw) && TryParseInteger(raw, out value);
     }
 
+    // SVG 2 section 16.2: an a element with href, or the older xlink:href, is a link. A script that builds the page can name the attribute
+    // with its prefix and no namespace, so both spellings are asked for.
+    public static bool IsSvgLink(Node n) =>
+        n.IsElement && n.Namespace == ElementNamespace.Svg && n.LocalName.Equals("a", StringComparison.Ordinal)
+        && (HasAttribute(n, "href") || HasAttribute(n, "xlink:href"));
+
     /// <summary>True for elements that take focus by default, without a <c>tabindex</c> (HTML §6.6.3).</summary>
     public static bool IsDefaultFocusable(Node n)
     {
         if (!n.IsElement || n.Namespace != ElementNamespace.Html)
         {
-            return false;
+            return IsSvgLink(n);
         }
 
         string name = n.LocalName;
@@ -112,6 +118,10 @@ internal static class FocusRules
                 return IsFirstSummaryOfDetails(n);
             case "iframe":
                 return true;
+            case "video":
+            case "audio":
+                // HTML §4.8.11.14: media elements with controls are focusable; the controls are reached with the keyboard from there.
+                return HasAttribute(n, "controls");
         }
 
         return IsEditingHost(n);
@@ -216,14 +226,19 @@ internal static class FocusRules
     /// Whether the element can take part in focus: it is not <c>display: none</c> and is visible. A <c>display: contents</c> element has no box
     /// of its own and is still focusable (CSS Display 3 section 2.5: box generation does not change the element's semantics).
     /// </summary>
-    public static bool IsRendered(Node n, StyledTree styled)
+    public static bool IsRendered(Node n, StyledTree styled, Func<Node, bool, bool>? fallbackHidden = null)
     {
         StyledNode s = styled.FindBySource(n.Index);
         if (s.IsNull)
         {
-            return false;
+            return (n.Namespace == ElementNamespace.Svg ? InInlineSvg(n, styled, fallbackHidden) : null) ?? InCanvasFallback(n, styled, fallbackHidden);
         }
 
+        return IsShown(s);
+    }
+
+    private static bool IsShown(StyledNode s)
+    {
         ref readonly ComputedValues v = ref s.Values;
         if (v.Display.IsNone || v.Visibility != VisibilityKind.Visible)
         {
@@ -242,10 +257,75 @@ internal static class FocusRules
         return true;
     }
 
-    /// <summary>The element can be focused by a script or a click: HTML §6.6.3's focusable areas that are rendered and not inert.</summary>
-    public static bool IsFocusable(Node n, StyledTree styled)
+    // SVG 2 section 5: the elements of an inline svg are drawn by it and have no box of their own. One is rendered when the svg is, no element
+    // from it up to the svg is display: none or a definition that is only drawn by reference, and it is visible itself (visibility inherits, so
+    // a child can show in a hidden svg). Null when no svg holds the element.
+    private static bool? InInlineSvg(Node n, StyledTree styled, Func<Node, bool, bool>? hidden)
     {
-        if (!n.IsElement || !IsRendered(n, styled))
+        for (Node a = n; a.IsElement && a.Namespace == ElementNamespace.Svg; a = a.Parent)
+        {
+            if (a.LocalName is "defs" or "symbol" or "clipPath" or "mask" or "marker" or "pattern" || hidden?.Invoke(a, a.Index == n.Index) == true)
+            {
+                return false;
+            }
+
+            Node p = a.Parent;
+            StyledNode svg = p.IsElement ? styled.FindBySource(p.Index) : default;
+            if (svg.IsNull || svg.Replaced != ReplacedKind.Svg)
+            {
+                continue;
+            }
+
+            for (StyledNode s = svg; !s.IsNull; s = s.Parent)
+            {
+                if (s.Values.SkipsContents || s.Values.Display.IsNone)
+                {
+                    return false;
+                }
+            }
+
+            // Inertness is inherited from the page around the svg.
+            return !svg.Values.Inert;
+        }
+
+        return null;
+    }
+
+    // HTML §4.12.5: the content of a canvas is its fallback; it is not rendered (the canvas is a replaced box with no children in the styled
+    // tree), but what in it can take focus still does, so a script that draws the focus ring can follow it and the keyboard reaches it. Only
+    // the canvas being rendered and no hidden attribute on the way are known here: the descendants have no computed style of their own.
+    private static bool InCanvasFallback(Node n, StyledTree styled, Func<Node, bool, bool>? hidden)
+    {
+        for (Node a = n; a.IsElement; a = a.Parent)
+        {
+            if (HasAttribute(a, "hidden") || hidden?.Invoke(a, a.Index == n.Index) == true)
+            {
+                return false;
+            }
+
+            Node p = a.Parent;
+            if (p.IsElement && IsHtml(p, "canvas"))
+            {
+                StyledNode canvas = styled.FindBySource(p.Index);
+                if (!canvas.IsNull)
+                {
+                    return canvas.Replaced == ReplacedKind.Canvas && IsShown(canvas);
+                }
+
+                // A canvas in another's fallback has no box of its own: go on up to the one that has, in this loop, as deep as they nest.
+                hidden = null;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>The element can be focused by a script or a click: HTML §6.6.3's focusable areas that are rendered and not inert.</summary>
+    public static bool IsFocusable(Node n, StyledTree styled, Func<Node, bool, bool>? fallbackHidden = null)
+    {
+        // Most elements of an svg are shapes that can't take focus: they are turned away before anything asks whether they are rendered.
+        if (!n.IsElement || (n.Namespace == ElementNamespace.Svg && !HasAttribute(n, "tabindex") && !IsSvgLink(n) && styled.FindBySource(n.Index).IsNull)
+            || !IsRendered(n, styled, fallbackHidden))
         {
             return false;
         }
@@ -264,6 +344,19 @@ internal static class FocusRules
             }
         }
 
+        // Blocked by a modal dialog (HTML §6.6.3): the page behind it takes no focus.
+        StyledNode inertNode = styled.FindBySource(n.Index);
+        if (!inertNode.IsNull && inertNode.Values.Inert)
+        {
+            return false;
+        }
+
+        // An open dialog takes focus from a script or a press, as in the reference browser; without a tabindex it is no tab stop.
+        if (IsHtml(n, "dialog") && HasAttribute(n, "open"))
+        {
+            return true;
+        }
+
         if (TryGetTabIndex(n, out _))
         {
             return !((IsHtml(n, "button") || IsHtml(n, "input") || IsHtml(n, "select") || IsHtml(n, "textarea")) && IsDisabled(n));
@@ -271,7 +364,7 @@ internal static class FocusRules
 
         // CSS Overflow 5 section 3.2: a scroll container with a scroll marker group is itself a keyboard focusable area, so its markers can be used.
         StyledNode sn = styled.FindBySource(n.Index);
-        if (!sn.IsNull && sn.Values.Ext.ScrollMarkerGroup != 0 && sn.Values.IsScrollContainer)
+        if (!sn.IsNull && sn.Values.IsScrollContainer && (sn.Values.Ext.ScrollMarkerGroup != 0 || styled.HasScrollPartHost(n.Index)))
         {
             return true;
         }

@@ -12,7 +12,7 @@ namespace OneRender.Tree;
 // letter is an inline (or floated) box like ::before.
 public sealed partial class HtmlFrontEnd
 {
-    private void AddFirstLetter(DocumentStyles styles, Node owner, int ownerIdx)
+    private void AddFirstLetter(StyleSource styles, Node owner, int ownerIdx)
     {
         if (owner.IsNull || owner.Kind != NodeKind.Element || ownerIdx < 0)
         {
@@ -25,8 +25,8 @@ public sealed partial class HtmlFrontEnd
             return;
         }
 
-        // Text is split and styled apart from its element, so edits to this page rebuild it instead of patching.
-        _tree.HasSplitText = true;
+        // Text is split and styled apart from its element, so a change inside it builds this element again.
+        _tree.AddLineOwner(ownerIdx, fl, styles.GetPseudoStyle(owner, PseudoElementKind.FirstLine));
 
         // Only block containers have a first formatted line (CSS Pseudo-Elements 4 section 2.2).
         ref readonly ComputedValues ov = ref _tree.Styles[_tree.StyleOf(ownerIdx)];
@@ -115,7 +115,7 @@ public sealed partial class HtmlFrontEnd
         if (l.TabSize.Kind == LengthKind.Number)
         {
             double ls = o.LetterSpacing.Kind == LengthKind.Px ? o.LetterSpacing.Value : 0;
-            double ws = o.WordSpacing.Kind == LengthKind.Px ? o.WordSpacing.Value : 0;
+            double ws = o.WordSpacing.Kind is LengthKind.Px or LengthKind.Percent or LengthKind.Calc ? o.WordSpacing.Resolve(o.FontSize) : 0;
             l.TabSize = Length.FromPx(Math.Max(0, l.TabSize.Value) * (fonts.Shape(" ", in o).Width + ls + ws));
         }
 
@@ -152,14 +152,6 @@ public sealed partial class HtmlFrontEnd
         double borderEnd = startOnRight ? l.BorderLeftWidth : vertical ? l.BorderRightWidth : l.BorderBottomWidth;
         double startOffset = capTop0 + userStart - shift;
         double borderBottom = startOffset + shift + borderStart + padStart + boxH + padEnd + borderEnd; // the wrap below the letter does not follow the nudge
-        if (wm is WritingModeKind.VerticalLr or WritingModeKind.SidewaysLr && sink > 1 && Math.Abs((n - sink) - 1) < 1e-9)
-        {
-            // Measured against Chrome 156 and the css-inline sunk tests (3 2): in the left-to-right vertical modes a letter that hangs one line
-            // below the first sits half a line further along (vertical-lr) or a quarter line back (sideways-lr) than centred; the
-            // mirrored right-to-left modes and other sinks sit at the centred position.
-            startOffset += centered ? lineH / 2 : -lineH / 4;
-        }
-
         Length marginStart = Length.FromPx(startOffset);
         Length marginEnd = Length.FromPx(Math.Max(userEnd, shift + (sink * lineH) - borderBottom));
         if (startOnRight)
@@ -254,7 +246,7 @@ public sealed partial class HtmlFrontEnd
     // before and after it, which can sit in different inline boxes). Out-of-flow boxes and display: none are skipped, block containers and
     // inline boxes are entered, and anything atomic (a replaced element, an inline-block, a table, a flex or grid container, a line break)
     // ends the search, because the line starts with it.
-    private void FindFirstLetterText(DocumentStyles styles, int ownerIdx, List<(int Node, int Start, int Length)> found)
+    private void FindFirstLetterText(StyleSource styles, int ownerIdx, List<(int Node, int Start, int Length)> found)
     {
         FirstLetterExtent.Phase phase = FirstLetterExtent.Phase.Start;
         int n = _tree.FirstChildOf(ownerIdx);
@@ -391,7 +383,7 @@ public sealed partial class HtmlFrontEnd
         return false;
     }
 
-    private bool IsLineBreak(int n) => _tree.IsLineBreakElement(n);
+    private bool IsLineBreak(int n) => _tree.TagNameOf(n).Equals("br", StringComparison.Ordinal);
 
     private static bool IsFlowChild(in ComputedValues v)
     {

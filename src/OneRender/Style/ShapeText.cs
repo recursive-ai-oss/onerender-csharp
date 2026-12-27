@@ -40,15 +40,64 @@ internal static class ShapeText
         if (centerGiven)
         {
             sb.Append(radii.Length > 0 ? " at " : "at ")
-                .Append(center.X.FromEnd ? "end " : string.Empty).Append(PositionText(center.X.Offset)).Append(' ')
-                .Append(center.Y.FromEnd ? "end " : string.Empty).Append(PositionText(center.Y.Offset));
+                .Append(Position(center));
         }
 
         return sb.Append(')').ToString();
     }
 
-    // The position of a shape writes a zero length as 0%, as the value it is serialized from does.
-    private static string PositionText(Length l) => l.Kind == LengthKind.Px && l.Value == 0 ? "0%" : l.ToCss();
+    /// <summary>The computed text of a position: an offset from the far edge is a subtraction from 100%, and a zero length is 0%.</summary>
+    public static string Position(PositionSpec p) => Axis(p.X) + " " + Axis(p.Y);
+
+    private static string Axis(PositionAxis a)
+    {
+        if (a.FromEnd)
+        {
+            return FromFarEdge(a.Offset);
+        }
+
+        Length l = a.Offset;
+        if (l.Kind == LengthKind.Px && l.Value == 0)
+        {
+            return "0%";
+        }
+
+        return l.Kind == LengthKind.Calc && TryParts(l, out double pct, out double px) && px == 0 ? CssText.Number(pct) + "%" : l.ToCss();
+    }
+
+    /// <summary><c>100% - a - b</c>, written as a percentage when no length is left over and as a <c>calc()</c> otherwise.</summary>
+    public static string FromFarEdge(Length a, Length? b = null)
+    {
+        double pb = 0, xb = 0;
+        if (!TryParts(a, out double pa, out double xa) || (b is { } other && !TryParts(other, out pb, out xb)))
+        {
+            return "calc(100% - " + a.ToCss() + (b is { } more ? " - " + more.ToCss() : string.Empty) + ")";
+        }
+
+        double pct = 100 - pa - pb, px = -xa - xb;
+        return px == 0 ? CssText.Number(pct) + "%" : "calc(" + CssText.Number(pct) + "% " + (px < 0 ? "- " + CssText.Px(-px) : "+ " + CssText.Px(px)) + ")";
+    }
+
+    // The percentage and px parts of a length that is linear in its basis.
+    private static bool TryParts(Length l, out double pct, out double px)
+    {
+        pct = px = 0;
+        switch (l.Kind)
+        {
+            case LengthKind.Px:
+                px = l.Value;
+                return true;
+            case LengthKind.Percent:
+                pct = l.Value;
+                return true;
+            case LengthKind.Calc:
+                px = l.ResolveOr(0, double.NaN);
+                pct = l.ResolveOr(100, double.NaN) - px;
+                return double.IsFinite(px) && double.IsFinite(pct) && Math.Abs(l.ResolveOr(200, double.NaN) - px - (2 * pct)) < 1e-6;
+            default:
+                return false;
+        }
+    }
 
     private static bool IsZero(Length l) => (l.Kind is LengthKind.Px or LengthKind.Percent) && l.Value == 0;
 

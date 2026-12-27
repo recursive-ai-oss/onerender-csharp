@@ -86,7 +86,7 @@ public sealed partial class LayoutQueries
             live.Flush();
         }
 
-        _hits.EnsureBuilt();
+        _owner?.SyncAnchorScroll();
     }
 
     private double ViewportWidth => _html?.Options.ViewportWidth ?? _live!.ViewportWidth;
@@ -128,6 +128,21 @@ public sealed partial class LayoutQueries
         Sync();
         int n = 0;
         FragmentTree tree = _fragments;
+        Box principal = BoxOf(element);
+        if (!principal.IsNull && principal.Kind == BoxKind.Inline)
+        {
+            if ((principal.Flags & BoxTraits.Wbr) != 0)
+            {
+                return 0; // a wbr has a box (getBoundingClientRect) but no client rects, as in Chrome
+            }
+
+            // An empty inline has no leaves, and still has the one rectangle of its own box, as wide as nothing (CSSOM View, getClientRects).
+            if (TryLeafRects(principal, rects, out int leaves) && leaves > 0)
+            {
+                return leaves;
+            }
+        }
+
         for (Box box = BoxOf(element); !box.IsNull && n < rects.Length; box = box.NextPiece)
         {
             for (Fragment f = tree.FragmentOf(box); !f.IsNull && n < rects.Length; f = f.NextOfBox)
@@ -144,7 +159,103 @@ public sealed partial class LayoutQueries
             }
         }
 
+        if (n == 0 && rects.Length > 0 && TryLinelessInline(principal, out Rect lineless))
+        {
+            rects[n++] = lineless;
+        }
+
         return n;
+    }
+
+    // An inline box with no border, padding, margin, background, positioning or opacity makes no fragment of its own in Chrome, so its client
+    // rects are those of what it holds: one per run of text (the hyphen a break adds is a run of its own), one for each forced break and wbr,
+    // and one for each inline box that is drawn. An inline holding something atomic or a block keeps one rectangle per line piece.
+    private bool TryLeafRects(Box principal, Span<Rect> rects, out int count)
+    {
+        count = 0;
+        int n = 0;
+        FragmentTree tree = _fragments;
+        for (Box box = principal; !box.IsNull; box = box.NextPiece)
+        {
+            if (!box.NextPiece.IsNull && tree.TryGetBlockContinuation(tree.FragmentOf(box), 0, out _))
+            {
+                return false;
+            }
+
+            for (Fragment f = tree.FragmentOf(box); !f.IsNull; f = f.NextOfBox)
+            {
+                if (!IsCulledInline(f) || !LeafRects(f, rects, ref n))
+                {
+                    return false;
+                }
+            }
+        }
+
+        count = n;
+        return true;
+    }
+
+    private bool LeafRects(Fragment f, Span<Rect> rects, ref int n)
+    {
+        // By the fragments' own links, not by recursion: culled inline boxes can nest as deep as the document.
+        Fragment c = f.FirstChild;
+        while (!c.IsNull)
+        {
+            if (c.Kind == FragmentKind.Text)
+            {
+                if (n < rects.Length)
+                {
+                    rects[n++] = _hits.ToViewport(c, _hits.AbsoluteBox(c.Index));
+                }
+            }
+            else if (c.Kind != FragmentKind.Box)
+            {
+                return false;
+            }
+            else
+            {
+                BoxKind kind = c.Box.Kind;
+                if (kind == BoxKind.Inline && (c.Box.Flags & BoxTraits.Wbr) == 0 && IsCulledInline(c))
+                {
+                    if (!c.FirstChild.IsNull)
+                    {
+                        c = c.FirstChild;
+                        continue;
+                    }
+                }
+                else if (kind is BoxKind.Inline or BoxKind.LineBreak)
+                {
+                    if (n < rects.Length)
+                    {
+                        rects[n++] = _hits.ToViewport(c, _hits.AbsoluteBox(c.Index));
+                    }
+                }
+                else
+                {
+                    return false;
+                }
+            }
+
+            while (c.NextSibling.IsNull)
+            {
+                c = c.Parent;
+                if (c.Index == f.Index)
+                {
+                    return true;
+                }
+            }
+
+            c = c.NextSibling;
+        }
+
+        return true;
+    }
+
+    private static bool IsCulledInline(Fragment f)
+    {
+        ComputedValues v = f.Box.Values;
+        return f.Border.Horizontal == 0 && f.Border.Vertical == 0 && f.Padding.Horizontal == 0 && f.Padding.Vertical == 0
+            && v.MarginLeft.Value == 0 && v.MarginRight.Value == 0 && v.BackgroundColor.A == 0 && v.Position == PositionKind.Static && v.Opacity >= 1;
     }
 
     /// <summary>
@@ -209,18 +320,74 @@ public sealed partial class LayoutQueries
         {
             for (Fragment f = tree.FragmentOf(box); !f.IsNull; f = f.NextOfBox)
             {
-                Rect r = _hits.ToViewport(f, _hits.AbsoluteBox(f.Index));
-                all = any ? all.Union(r) : r;
-                any = true;
-                if (r.Width > 0 || r.Height > 0)
+                Add(_hits.ToViewport(f, _hits.AbsoluteBox(f.Index)));
+                if (f.NextOfBox.IsNull && !box.NextPiece.IsNull)
                 {
-                    nonEmpty = anyNonEmpty ? nonEmpty.Union(r) : r;
-                    anyNonEmpty = true;
+                    // The blocks that split an inline are rectangles of it too, as in getClientRects (CSS2 §9.2.1.1).
+                    for (int i = 0; tree.TryGetBlockContinuation(f, i, out Rect continuation); i++)
+                    {
+                        Add(_hits.ToViewport(f, continuation));
+                    }
                 }
             }
         }
 
-        return anyNonEmpty ? nonEmpty : (any ? all : default);
+        if (!any)
+        {
+            return TryLinelessInline(BoxOf(element), out Rect empty) ? empty : default;
+        }
+
+        return anyNonEmpty ? nonEmpty : all;
+
+        void Add(Rect r)
+        {
+            // CSSOM View getBoundingClientRect: rectangles of no size do not stretch the union, and when all are such, the first is the answer.
+            // As browsers do it, a rectangle counts when it has a height: a block of no height inside an inline does not give the inline its width.
+            all = any ? all : r;
+            any = true;
+            if (r.Height > 0)
+            {
+                nonEmpty = anyNonEmpty ? nonEmpty.Union(r) : r;
+                anyNonEmpty = true;
+            }
+        }
+    }
+
+    // An inline box in content that made no line (only out-of-flow boxes beside it) has no fragment, yet it exists and has one rectangle of no
+    // size at the start of its container's content box, like the boxes of a phantom line (CSS Inline 3 section 2.2).
+    private bool TryLinelessInline(Box box, out Rect rect)
+    {
+        rect = default;
+        if (box.IsNull || box.Kind != BoxKind.Inline)
+        {
+            return false;
+        }
+
+        Box container = box.Parent;
+        while (!container.IsNull && container.Kind == BoxKind.Inline)
+        {
+            container = container.Parent;
+        }
+
+        FragmentTree tree = _fragments;
+        Fragment f = container.IsNull ? default : tree.FragmentOf(container);
+        if (f.IsNull)
+        {
+            return false;
+        }
+
+        for (Fragment c = f.FirstChild; !c.IsNull; c = c.NextSibling)
+        {
+            if (c.Kind == FragmentKind.Line)
+            {
+                return false;
+            }
+        }
+
+        Insets border = tree.BorderOf(f.Index), padding = tree.PaddingOf(f.Index);
+        Rect outer = _hits.AbsoluteBox(f.Index);
+        rect = _hits.ToViewport(f, new Rect(outer.X + border.Left + padding.Left, outer.Y + border.Top + padding.Top, 0, 0));
+        return true;
     }
 
     internal Rect ViewportRectOf(Node element) => GetBoundingClientRect(StyledOf(element));
@@ -231,19 +398,45 @@ public sealed partial class LayoutQueries
     private bool LayoutBox(StyledNode s, out Rect union)
     {
         union = default;
-        bool any = false;
+        bool any = false, anyNonEmpty = false;
+        Rect nonEmpty = default;
         FragmentTree tree = _fragments;
-        for (Box box = BoxOf(s); !box.IsNull; box = box.NextPiece)
+        Box principal = BoxOf(s);
+        for (Box box = principal; !box.IsNull; box = box.NextPiece)
         {
             for (Fragment f = tree.FragmentOf(box); !f.IsNull; f = f.NextOfBox)
             {
-                Rect r = _hits.AbsoluteBox(f.Index);
-                union = any ? union.Union(r) : r;
-                any = true;
+                Add(_hits.AbsoluteBox(f.Index), ref union, ref nonEmpty);
+                if (f.NextOfBox.IsNull && !box.NextPiece.IsNull)
+                {
+                    for (int i = 0; tree.TryGetBlockContinuation(f, i, out Rect continuation); i++)
+                    {
+                        Add(continuation, ref union, ref nonEmpty);
+                    }
+                }
             }
         }
 
+        // Every line piece counts, and an empty one does not stretch the box, as in getBoundingClientRect.
+        if (anyNonEmpty)
+        {
+            union = nonEmpty;
+        }
+
         return any;
+
+        void Add(Rect r, ref Rect all, ref Rect filled)
+        {
+            // CSSOM View getBoundingClientRect: rectangles of no size do not stretch the union, and when all are such, the first is the answer.
+            // As browsers do it, a rectangle counts when it has a height: a block of no height inside an inline does not give the inline its width.
+            all = any ? all : r;
+            any = true;
+            if (r.Height > 0)
+            {
+                filled = anyNonEmpty ? filled.Union(r) : r;
+                anyNonEmpty = true;
+            }
+        }
     }
 
     /// <summary>
@@ -338,40 +531,62 @@ public sealed partial class LayoutQueries
         }
 
         bool isStatic = s.Values.Position == PositionKind.Static;
+        bool isFixed = s.Values.Position == PositionKind.Fixed;
         // CSSOM View §7.1 offsetParent: a fixed element with no ancestor that is a containing block for fixed descendants has none.
-        if (s.Values.Position == PositionKind.Fixed && !AnyFixedContainingBlockAbove(element))
+        if (isFixed && FixedContainingBlockAbove(element).IsNull)
         {
             return default;
         }
 
         // The ancestors are found through the flat tree, so a box inside a shadow root sees its host and slots. An ancestor that is not a
         // shadow-including ancestor of the element (the shadow tree an assigned element is slotted into) is hidden from it: it is never the
-        // answer, and does not make the element sit in a fixed containing block.
+        // answer, and does not make the element sit in a fixed containing block. The shadow-including ancestors lie on the flat chain in their
+        // own order (the host of a slotted node is above its slot), so `seen`, the next of them, is followed up along with the walk.
         bool inFixedCb = false;
-        for (Node a = element.FlatParent; s.Values.Position == PositionKind.Fixed && a.IsElement; a = a.FlatParent)
+        Node seen = ShadowIncludingParentElement(element);
+        for (Node a = element.FlatParent; isFixed && a.IsElement; a = a.FlatParent)
         {
+            if (!a.Equals(seen))
+            {
+                continue;
+            }
+
+            seen = ShadowIncludingParentElement(a);
             StyledNode sa = StyledOf(a);
-            if (!sa.IsNull && !IsRoot(sa) && (sa.Values.CreatesTransformContext || sa.Values.CreatesFilterContainingBlock) && IsShadowIncludingAncestor(a, element))
+            if (!sa.IsNull && !IsRoot(sa) && (sa.Values.CreatesTransformContext || sa.Values.CreatesFilterContainingBlock))
             {
                 inFixedCb = true;
                 break;
             }
         }
 
+        seen = ShadowIncludingParentElement(element);
+        // The containing block for fixed boxes last found above a hidden fixed ancestor: it is above the ones further up too, until the walk
+        // passes it, so they need no walk of their own.
+        Node found = default;
         for (Node a = element.FlatParent; a.IsElement; a = a.FlatParent)
         {
-            StyledNode sa = StyledOf(a);
-            bool hidden = !IsShadowIncludingAncestor(a, element);
-            if (hidden)
+            if (a.Equals(found))
             {
-                if (!sa.IsNull && sa.Values.Position == PositionKind.Fixed && !AnyFixedContainingBlockAbove(a))
+                found = default;
+            }
+
+            StyledNode sa = StyledOf(a);
+            if (!a.Equals(seen))
+            {
+                if (!sa.IsNull && sa.Values.Position == PositionKind.Fixed && found.IsNull)
                 {
-                    return default;
+                    found = FixedContainingBlockAbove(a);
+                    if (found.IsNull)
+                    {
+                        return default;
+                    }
                 }
 
                 continue;
             }
 
+            seen = ShadowIncludingParentElement(a);
             bool root = !sa.IsNull && IsRoot(sa);
             if (inFixedCb)
             {
@@ -391,34 +606,33 @@ public sealed partial class LayoutQueries
         return default;
     }
 
-    // Whether some ancestor of the node in the flat tree is a containing block for fixed-positioned descendants (a transform, perspective or
-    // filter; the root element is excepted).
-    private bool AnyFixedContainingBlockAbove(Node n)
+    // The nearest ancestor of the node in the flat tree that is a containing block for fixed-positioned descendants (a transform, perspective
+    // or filter; the root element is excepted), or the null node.
+    private Node FixedContainingBlockAbove(Node n)
     {
         for (Node a = n.FlatParent; a.IsElement; a = a.FlatParent)
         {
             StyledNode sa = StyledOf(a);
             if (!sa.IsNull && !IsRoot(sa) && (sa.Values.CreatesTransformContext || sa.Values.CreatesFilterContainingBlock))
             {
-                return true;
+                return a;
             }
         }
 
-        return false;
+        return default;
     }
 
-    // DOM §4.8 shadow-including inclusive ancestor: the node's parents, with a shadow root's parent being its host.
-    private static bool IsShadowIncludingAncestor(Node ancestor, Node node)
+    // DOM §4.8 shadow-including ancestors: the node's parents, with a shadow root's parent being its host. The nearest of them that is an
+    // element, or the null node.
+    private static Node ShadowIncludingParentElement(Node node)
     {
-        for (Node n = node; !n.IsNull; n = n.Parent.IsNull && n.IsShadowRoot ? n.Host : n.Parent)
+        Node p = node.Parent;
+        while (!p.IsNull && !p.IsElement)
         {
-            if (n.Equals(ancestor))
-            {
-                return true;
-            }
+            p = p.Parent.IsNull && p.IsShadowRoot ? p.Host : p.Parent;
         }
 
-        return false;
+        return p;
     }
 
     /// <summary><c>offsetLeft</c>: the distance from the padding edge of <see cref="OffsetParent(Node)"/> (or from the page origin when it is null) to the left border edge of the element's first box, rounded; 0 for the body and elements without a box.</summary>
@@ -566,22 +780,51 @@ public sealed partial class LayoutQueries
     {
         StyledNode s = StyledOf(element);
         Fragment f = FirstFragment(s);
-        if (f.IsNull)
+        // CSSOM View: an inline box has no scrolling area, whatever it holds.
+        if (f.IsNull || f.Box.Kind == BoxKind.Inline)
         {
             return 0;
         }
 
         int client = ClientWidth(element);
+        if (!IsRoot(s) && s.Values.SkipsContents)
+        {
+            // CSS Containment 2 §4: there is nothing in the box to scroll to, though its contents are laid out so that they can be measured.
+            return client;
+        }
+
         if (IsRoot(s))
         {
+            ScrollRange vr = _hits.ViewportRange;
+            if (vr.MinX < 0)
+            {
+                // The page starts at the right edge: the area runs from the viewport's right edge to the furthest reachable point on the left.
+                return Math.Max(client, Round(client - vr.MinX));
+            }
+
             return Math.Max(client, Round(_fragments.OverflowOf(0).Right + _fragments.BorderBoxOf(0).X));
+        }
+
+        if (_hits.IsScrollContainer(f.Index))
+        {
+            ScrollRange.Origin(in f.Box.Values, f.Box.Context == FormattingContext.Flex, out bool startsRight, out _);
+            if (startsRight)
+            {
+                // CSSOM View §6: the scroll origin is the right edge, so what lies past it cannot be reached and only the overflow toward the
+                // left makes the area wider (CSS Overflow 3 §2.2).
+                return Math.Max(client, Round(client - ScrollRange.Of(_fragments, f.Index, in f.Box.Values).MinX / Z(s)));
+            }
         }
 
         // The overflow rect always includes the border box; only content past it extends the padding-edge-based scroll area.
         // A scroll container's overflow area starts from its padding box and never counts its own border (CSS Overflow 3 §2.2), so it is read
         // as it stands; for other boxes the stored area includes the border box, and only what lies past it counts.
         double reach = f.ScrollableOverflow.Right;
-        if (!_hits.IsScrollContainer(f.Index) && reach <= f.BorderBox.Width)
+        if (!_hits.IsScrollContainer(f.Index) && !IsViewportElement(element, s) && TryReachWithoutEscaping(f, horizontal: true, out double contained))
+        {
+            reach = contained;
+        }
+        else if (!_hits.IsScrollContainer(f.Index) && reach <= f.BorderBox.Width)
         {
             reach = ChildReach(f, 0, 0, horizontal: true, 0);
         }
@@ -595,7 +838,7 @@ public sealed partial class LayoutQueries
 
         double zoom = Z(s);
         int width = Math.Max(client, Round((reach - f.Border.Left - leftGutter) / zoom));
-        if ((s.Values.Direction == DirectionKind.Rtl || ReversedFlexAxis(f, vertical: false)) && f.ScrollableOverflow.X < f.Border.Left)
+        if (s.Values.Direction == DirectionKind.Rtl && !_hits.IsScrollContainer(f.Index) && f.ScrollableOverflow.X < f.Border.Left)
         {
             // CSS Overflow 3 §2.2 and CSSOM View: in a right-to-left scroll container the overflow reaches the start (left) edge, and the
             // scrollable area extends that far (the negative scroll offsets).
@@ -611,43 +854,44 @@ public sealed partial class LayoutQueries
     {
         StyledNode s = StyledOf(element);
         Fragment f = FirstFragment(s);
-        if (f.IsNull)
+        if (f.IsNull || f.Box.Kind == BoxKind.Inline)
         {
             return 0;
         }
 
         int client = ClientHeight(element);
+        if (!IsRoot(s) && s.Values.SkipsContents)
+        {
+            return client;
+        }
+
         if (IsRoot(s))
         {
             return Math.Max(client, Round(_fragments.OverflowOf(0).Bottom + _fragments.BorderBoxOf(0).Y));
         }
 
+        if (_hits.IsScrollContainer(f.Index))
+        {
+            ScrollRange.Origin(in f.Box.Values, f.Box.Context == FormattingContext.Flex, out _, out bool startsBottom);
+            if (startsBottom)
+            {
+                return Math.Max(client, Round(client - ScrollRange.Of(_fragments, f.Index, in f.Box.Values).MinY / Z(s)));
+            }
+        }
+
         double reach = f.ScrollableOverflow.Bottom;
-        if (!_hits.IsScrollContainer(f.Index) && reach <= f.BorderBox.Height)
+        if (!_hits.IsScrollContainer(f.Index) && !IsViewportElement(element, s) && TryReachWithoutEscaping(f, horizontal: false, out double contained))
+        {
+            reach = contained;
+        }
+        else if (!_hits.IsScrollContainer(f.Index) && reach <= f.BorderBox.Height)
         {
             reach = ChildReach(f, 0, 0, horizontal: false, 0);
         }
 
         double zoom = Z(s);
         int height = Math.Max(client, Round((reach - f.Border.Top) / zoom));
-        if (ReversedFlexAxis(f, vertical: true) && f.ScrollableOverflow.Y < f.Border.Top)
-        {
-            // Overflow past the start edge (a reversed flex container) is part of the scrollable area; the scroll origin moves to it.
-            height += Round((f.Border.Top - f.ScrollableOverflow.Y) / zoom);
-        }
-
         return height;
-    }
-
-    private bool ReversedFlexAxis(Fragment f, bool vertical)
-    {
-        Box b = f.Box;
-        if (b.Context != FormattingContext.Flex || b.Values.WritingMode != WritingModeKind.HorizontalTb || !_hits.IsScrollContainer(f.Index))
-        {
-            return false;
-        }
-
-        return vertical ? b.Values.FlexDirection == FlexDirectionKind.ColumnReverse : b.Values.FlexDirection == FlexDirectionKind.RowReverse;
     }
 
     // The far edge, in the box's own border-box space, of the border boxes of its box children (through line boxes). The stored overflow area
@@ -668,6 +912,54 @@ public sealed partial class LayoutQueries
             {
                 reach = Math.Max(reach, horizontal ? ox + r.Right : oy + r.Bottom);
             }
+        }
+
+        return reach;
+    }
+
+    // CSS Overflow 3 §2.2: the scrollable overflow of a box holds the boxes it is in the containing block chain of. The stored area also
+    // takes in the absolutely positioned descendants that are placed against a box further out, so where there are such boxes the reach is
+    // measured without them. False when there are none.
+    private static bool TryReachWithoutEscaping(Fragment f, bool horizontal, out double reach)
+    {
+        bool escaped = false;
+        int seen = 0;
+        reach = ContainedReach(f, f.Box, 0, 0, horizontal, 0, ref seen, ref escaped);
+        return escaped;
+    }
+
+    private static double ContainedReach(Fragment f, Box element, double ox, double oy, bool horizontal, int depth, ref int seen, ref bool escaped)
+    {
+        double reach = 0;
+        for (Fragment c = f.FirstChild; !c.IsNull && seen++ < 100_000; c = c.NextSibling)
+        {
+            bool box = c.Kind == FragmentKind.Box;
+            if (!box && c.Kind != FragmentKind.Line)
+            {
+                continue;
+            }
+
+            if (box && c.Box.IsPositionedOutside(element))
+            {
+                escaped = true;
+                continue;
+            }
+
+            Rect r = c.BorderBox;
+            if (box)
+            {
+                reach = Math.Max(reach, horizontal ? ox + r.Right : oy + r.Bottom);
+                if ((horizontal ? c.Box.Values.OverflowX : c.Box.Values.OverflowY) != OverflowKind.Visible)
+                {
+                    continue;
+                }
+            }
+
+            bool inner = false;
+            double within = depth < 64 ? ContainedReach(c, element, ox + r.X, oy + r.Y, horizontal, depth + 1, ref seen, ref inner) : 0;
+            escaped |= inner;
+            Rect own = c.ScrollableOverflow;
+            reach = Math.Max(reach, inner ? within : horizontal ? ox + r.X + own.Right : oy + r.Y + own.Bottom);
         }
 
         return reach;
@@ -712,7 +1004,6 @@ public sealed partial class LayoutQueries
             return default;
         }
 
-        _hits.EnsureBuilt();
         if (!_hits.IsScrollContainer(f.Index))
         {
             return default;

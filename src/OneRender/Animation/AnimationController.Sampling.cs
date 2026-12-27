@@ -8,6 +8,20 @@ internal sealed partial class AnimationController
 {
     // ------------------------------------------------------------------------------------------------------------ sampling
 
+    // The values may also be those of SVG properties, which no var() reads.
+    private static bool HasCustomName(Dictionary<string, string> values)
+    {
+        foreach (KeyValuePair<string, string> kv in values)
+        {
+            if (kv.Key[0] == '-')
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private static MotionLevel LevelOf(PropertyId id)
     {
         switch (id)
@@ -35,6 +49,7 @@ internal sealed partial class AnimationController
             case PropertyId.OutlineOffset:
             case PropertyId.TextDecorationColor:
             case PropertyId.ColumnRuleColor:
+            case PropertyId.RowRuleColor:
             case PropertyId.BoxShadow:
             case PropertyId.TextShadow:
             case PropertyId.Filter:
@@ -171,6 +186,8 @@ internal sealed partial class AnimationController
             }
         }
 
+        HoldSlots(e, ref row, now);
+
         if (structural)
         {
             RebuildTouched(e);
@@ -193,7 +210,7 @@ internal sealed partial class AnimationController
         }
 
         table.ResolveAnimatedWidths(ref row);
-        PropagateToFollowers(table, e);
+        PropagateToFollowers(_tree!, table, e);
         return level;
     }
 
@@ -206,7 +223,7 @@ internal sealed partial class AnimationController
     // A tick whose animated values equal the last one's changes nothing and does no work.
     private MotionLevel ApplyCustomDependents(StyleTable table, ElementEffects e, ref ComputedValues row)
     {
-        bool running = e.CustomNow is { Count: > 0 };
+        bool running = e.CustomNow is { Count: > 0 } && HasCustomName(e.CustomNow);
         if (!running && !e.CustomApplied)
         {
             return MotionLevel.None;
@@ -229,27 +246,18 @@ internal sealed partial class AnimationController
                 return MotionLevel.None;
             }
 
-            overrides = new RecursiveAI.OneHtml.Css.CustomPropertyOverrides();
-            foreach (KeyValuePair<string, string> kv in e.CustomNow!)
-            {
-                bool transition = false;
-                for (int i = 0; i < e.Transitions.Count && !transition; i++)
-                {
-                    transition = string.Equals(e.Transitions[i].CustomName, kv.Key, StringComparison.Ordinal);
-                }
-
-                overrides.Set(node, kv.Key, kv.Value, transition ? RecursiveAI.OneHtml.Css.CustomPropertyOverrideOrigin.Transition : RecursiveAI.OneHtml.Css.CustomPropertyOverrideOrigin.Animation);
-            }
+            overrides = CustomOverridesOf(e, node);
 
             int parent = tree.ParentOf(e.NodeIndex);
             var declarations = new OneHtmlSource();
-            declarations.Reset(_styles.GetStyle(node, overrides));
+            declarations.Reset(_styles.GetStyle(node, overrides), inheritUndeclared: true); // inherits what its parent shows
             source = table.ComputeDetached(declarations, parent < 0 ? default : tree.StyleOf(parent), parent >= 0);
         }
 
         e.CustomApplied = running;
         RememberCustomValues(e, running);
         MotionLevel level = MotionLevel.None;
+        ComputedValues was = row;
         for (int i = 0; i < Properties.Count; i++)
         {
             var id = (PropertyId)i;
@@ -266,8 +274,43 @@ internal sealed partial class AnimationController
             }
         }
 
+        NoteStructure(in was, in row);
         MotionLevel below = ApplyCustomFollowers(table, e, overrides, running);
         return below > level ? below : level;
+    }
+
+    private static RecursiveAI.OneHtml.Css.CustomPropertyOverrides CustomOverridesOf(ElementEffects e, RecursiveAI.OneHtml.Node node)
+    {
+        var overrides = new RecursiveAI.OneHtml.Css.CustomPropertyOverrides();
+        foreach (KeyValuePair<string, string> kv in e.CustomNow!)
+        {
+            bool transition = false;
+            for (int i = 0; i < e.Transitions.Count && !transition; i++)
+            {
+                transition = string.Equals(e.Transitions[i].CustomName, kv.Key, StringComparison.Ordinal);
+            }
+
+            overrides.Set(node, kv.Key, kv.Value, transition ? RecursiveAI.OneHtml.Css.CustomPropertyOverrideOrigin.Transition : RecursiveAI.OneHtml.Css.CustomPropertyOverrideOrigin.Animation);
+        }
+
+        return overrides;
+    }
+
+    // Followers made again between two samples start from their cascaded styles, and a sample that finds the same values does nothing, so
+    // they take the running values of the last sample here.
+    private void ResolveCustomFollowers(StyledTree tree, ElementEffects e)
+    {
+        if (!e.CustomApplied || e.CustomNow is not { Count: > 0 })
+        {
+            return;
+        }
+
+        int sourceIndex = tree.SourceIndexOf(e.NodeIndex);
+        RecursiveAI.OneHtml.Node node = sourceIndex < 0 || _styles.IsNull ? default : _styles.Document.GetNode(sourceIndex);
+        if (!node.IsNull && node.IsElement)
+        {
+            ApplyCustomFollowers(tree.Styles, e, CustomOverridesOf(e, node), true);
+        }
     }
 
     private static bool SameCustomValues(ElementEffects e)
@@ -322,7 +365,8 @@ internal sealed partial class AnimationController
         for (int f = 0; f < nodes.Length; f++)
         {
             int d = nodes[f];
-            if (d >= tree.Count)
+            // An element with effects of its own has no row here.
+            if (d >= tree.Count || !e.FollowerResolved[f])
             {
                 continue;
             }
@@ -341,7 +385,7 @@ internal sealed partial class AnimationController
                     continue;
                 }
 
-                declarations.Reset(_styles.GetStyle(node, overrides!));
+                declarations.Reset(_styles.GetStyle(node, overrides!), inheritUndeclared: true);
                 source = table.ComputeDetached(declarations, tree.StyleOf(tree.ParentOf(d)), true);
             }
             else
@@ -357,7 +401,10 @@ internal sealed partial class AnimationController
                 }
             }
 
+            // The style just computed still holds its border and outline widths as declared: a none style makes them 0.
+            table.ResolveAnimatedWidths(ref source);
             ref ComputedValues target = ref table.MutableRow(e.FollowerRows[f]);
+            ComputedValues was = target;
             for (int i = 0; i < Properties.Count; i++)
             {
                 var id = (PropertyId)i;
@@ -373,9 +420,25 @@ internal sealed partial class AnimationController
                     level = l;
                 }
             }
+
+            NoteStructure(in was, in target);
         }
 
         return level;
+    }
+
+    // Set when a sample wrote, into a row the boxes were generated from, a value that asks for other boxes (a custom property behind display,
+    // position or float). During a recalculation rows are fresh and the tree records the change, so the boxes are compared there.
+    private bool _structureStale;
+
+    private void NoteStructure(in ComputedValues was, in ComputedValues now) => _structureStale |= !_preserveRows && !BoxTree.SameStructure(in was, in now);
+
+    /// <summary>True, once, when samples since the last call changed which boxes the rows ask for.</summary>
+    internal bool TakeStructureStale()
+    {
+        bool stale = _structureStale;
+        _structureStale = false;
+        return stale;
     }
 
     private MotionLevel SampleTransition(StyleTable table, ElementEffects e, TransitionInstance t, double now, ref ComputedValues row, in InterpolationContext ctx, out bool done)
@@ -564,6 +627,13 @@ internal sealed partial class AnimationController
                 PropertyAnimator.Combine(table, track.Property, in row, in to, composites[i + 1], ref t);
             }
 
+            if (!PropertyAnimator.GridTracksAllCombine(track.Property, in f, in t))
+            {
+                ComputedValues chosen = eased < 0.5 ? f : t;
+                table.CopyProperty(track.Property, ref row, in chosen);
+                return;
+            }
+
             PropertyAnimator.Interpolate(table, track.Property, in f, in t, eased, ref row, in ctx, a.Scratch);
             return;
         }
@@ -645,6 +715,8 @@ internal sealed partial class AnimationController
 
     private void CancelAnimation(ElementEffects e, AnimationInstance a, double now)
     {
+        _keyframeBlocks -= a.KeyframeBlocks;
+        a.KeyframeBlocks = 0;
         if (a.LastPhase != EffectPhase.Idle && !a.EndSent)
         {
             double local = a.CurrentTimeAt(now);

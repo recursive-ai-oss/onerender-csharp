@@ -58,6 +58,21 @@ public class AnchorPositioningTests
         Assert.True((l.Frag("t").Traits & FragmentTraits.Hidden) != 0);
     }
 
+    // A box whose writing mode crosses the containing block's, centered on its anchor with one inset given: its lines fit what the
+    // inset leaves (CSS Anchor Positioning 1 §4.2, CSS Position 3 §5.3).
+    [Theory]
+    [InlineData("horizontal-tb", "vertical-rl", "align-self:anchor-center;right:anchor(left);width:20px;top:20px", 20, 80)]
+    [InlineData("vertical-rl", "horizontal-tb", "justify-self:anchor-center;top:anchor(bottom);height:20px;left:20px", 80, 20)]
+    public void AnOrthogonalAnchorCenteredBoxFitsBetweenItsInsets(string containing, string own, string style, double width, double height)
+    {
+        PositioningTests.Lay l = PositioningTests.Run(
+            "<div style='position:relative;width:100px;height:100px;writing-mode:" + containing + "'>" +
+            "<div style='anchor-name:--a;position:absolute;left:40px;top:40px;width:50px;height:50px'></div>" +
+            "<div id=t style='position:absolute;position-anchor:--a;writing-mode:" + own + ";" + style + "'>aaaa aaaa aaaa aaaa aaaa aaaa aaaa aaaa</div></div>");
+        Rect box = l["t"];
+        Assert.Equal(containing == "horizontal-tb" ? height : width, containing == "horizontal-tb" ? box.Height : box.Width);
+    }
+
     [Fact]
     public void APopoverIsAnchoredToItsInvoker()
     {
@@ -77,7 +92,31 @@ public class AnchorPositioningTests
         Assert.Equal("--a, --b", ComputedValueText.Get(PropertyId.AnchorName, in v));
         Assert.Equal("flip-block, --x", ComputedValueText.Get(PropertyId.PositionTryFallbacks, in v));
         Assert.Equal("no-overflow", ComputedValueText.Get(PropertyId.PositionVisibility, in v));
-        Assert.Equal("top span-all", ComputedValueText.Get(PropertyId.PositionArea, in v));
+        Assert.Equal("top", ComputedValueText.Get(PropertyId.PositionArea, in v));
+    }
+
+    [Theory]
+    [InlineData("bottom left", "left bottom")]
+    [InlineData("span-all x-end", "x-end")]
+    [InlineData("span-right span-all", "span-right")]
+    [InlineData("inline-end block-start", "start end")]
+    [InlineData("self-block-end self-inline-end", "self-end")]
+    [InlineData("block-start span-all", "block-start")]
+    [InlineData("center inline-start", "center start")]
+    [InlineData("block-end center", "end center")]
+    [InlineData("start span-all", "block-start")]
+    [InlineData("span-all self-end", "self-inline-end")]
+    [InlineData("start start", "start")]
+    [InlineData("end start", "end start")]
+    [InlineData("center top", "center top")]
+    [InlineData("left center", "left center")]
+    [InlineData("center span-all", "center span-all")]
+    [InlineData("span-all span-all", "span-all")]
+    public void APositionAreaReadsBackInItsShortestForm(string written, string computed)
+    {
+        PositioningTests.Lay l = PositioningTests.Run("<div id=t style='position:absolute;position-area:" + written + "'></div>");
+        ComputedValues v = l.P.Boxes.PrincipalBox(l.P.Styled.FindBySource(l.P.Document.GetElementById("t").Index)).Values;
+        Assert.Equal(computed, ComputedValueText.Get(PropertyId.PositionArea, in v));
     }
 
     [Fact]
@@ -277,6 +316,28 @@ public class AnchorPositioningTests
     }
 
     [Fact]
+    public void AnchorScopeAndPartNamesAreScopedToTheTreeThatDeclaresThem()
+    {
+        // The document's ::part rule scopes the document's names only, so the box inside the shadow tree still finds the tree's own anchor.
+        HtmlPage page = HtmlPage.Create(
+            "<!DOCTYPE html><html><head><style>body{margin:0}#h::part(s){anchor-scope:all}#h::part(named){anchor-name:--p}" +
+            "#t{position:absolute;left:anchor(--p right,37px);top:100px;width:10px;height:10px}</style></head><body><div id=h>" +
+            "<template shadowrootmode=open><style>.a{anchor-name:--n;width:100px;height:20px}.q{position:absolute;top:anchor(--n bottom,1px);height:5px;width:5px}" +
+            "</style><div class=a></div><div part=s><div class=q id=q></div></div><div part=named style='width:60px;height:10px'></div></template></div>" +
+            "<div id=t></div></body></html>",
+            new HtmlPageOptions(OneRender.Image.FontProviders.CreateDefault()) { ViewportWidth = 300, ViewportHeight = 300 });
+        Assert.Equal(60, BorderBoxOfElement(page, "t").X);
+        var q = page.Document.GetElementById("h").ShadowRoot.FirstChild;
+        while (!q.IsElement || q.GetAttribute("part") != "s")
+        {
+            q = q.NextSibling;
+        }
+
+        Assert.True(page.Fragments.TryGetBorderBox(q.FirstChild, out Rect r));
+        Assert.Equal(20, r.Y);
+    }
+
+    [Fact]
     public void AnAnchorNameFromAHigherTreeIsVisibleInAShadowTree()
     {
         HtmlPage page = HtmlPage.Create(
@@ -287,6 +348,27 @@ public class AnchorPositioningTests
         Assert.True(page.Fragments.TryGetBorderBox(page.Document.GetElementById("h"), out Rect host));
         Assert.Equal(150, host.Right);
         RenderedLeft(page, 150);
+    }
+
+    [Fact]
+    public void TwoShadowTreesWithTheSameStyleSheetKeepTheirAnchorNamesApart()
+    {
+        const string Tree = "<template shadowrootmode=open><style>div{width:100px;height:100px}#a{anchor-name:--a}" +
+            "#t{position:fixed;left:anchor(--a left);top:anchor(--a bottom)}</style><div id=a></div><div id=t></div></template>";
+        HtmlPage page = HtmlPage.Create(
+            "<!DOCTYPE html><style>body{margin:0}.h{width:100px;height:100px}#two{margin-left:200px}</style><div class=h id=one>" + Tree + "</div><div class=h id=two>" + Tree + "</div>",
+            new HtmlPageOptions(OneRender.Image.FontProviders.CreateDefault()) { ViewportWidth = 800, ViewportHeight = 600 });
+        foreach ((string host, double x, double y) in new[] { ("one", 0.0, 100.0), ("two", 200.0, 200.0) })
+        {
+            var t = page.Document.GetElementById(host).ShadowRoot.FirstChild;
+            while (!t.IsElement || t.GetAttribute("id") != "t")
+            {
+                t = t.NextSibling;
+            }
+
+            Assert.True(page.Fragments.TryGetBorderBox(t, out Rect r));
+            Assert.Equal((x, y), (r.X, r.Y));
+        }
     }
 
     private static void RenderedLeft(HtmlPage page, double left)

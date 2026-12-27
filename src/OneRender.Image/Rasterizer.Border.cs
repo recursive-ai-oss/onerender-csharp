@@ -28,6 +28,10 @@ internal sealed partial class Rasterizer
         }
 
         float wT = top.Width, wR = right.Width, wB = bottom.Width, wL = left.Width;
+        if (radii.IsZero)
+        {
+            rect = NearView(rect, MathF.Max(MathF.Max(wT, wR), MathF.Max(wB, wL)));
+        }
 
         // Fast path: the sides that show are all solid and of one color: they are one ring, which also avoids the anti-aliased seams
         // along the diagonals between them (a side that shows nothing owns no part of the ring).
@@ -57,7 +61,43 @@ internal sealed partial class Rasterizer
             {
                 float aT = top.Style is BorderStyle.None or BorderStyle.Hidden ? 0f : wT, aR = right.Style is BorderStyle.None or BorderStyle.Hidden ? 0f : wR;
                 float aB = bottom.Style is BorderStyle.None or BorderStyle.Hidden ? 0f : wB, aL = left.Style is BorderStyle.None or BorderStyle.Hidden ? 0f : wL;
-                FillRing(Brush.Solid(ToRgba(first)), rect, radii, 0, 0, 0, 0, aT, aR, aB, aL);
+                // A side that shows nothing still has the outer and inner edges of the ring on top of each other. On a rounded box, or
+                // under a rotation or skew (where the two edges no longer round alike), that leaves an anti-aliased hairline: only the
+                // parts of the sides that show are drawn then.
+                Path? shown = null;
+                bool turned = _ctm.M12 != 0f || _ctm.M21 != 0f;
+                if ((!radii.IsZero || turned) && !(aT > 0f && aR > 0f && aB > 0f && aL > 0f))
+                {
+                    for (int side = 0; side < 4; side++)
+                    {
+                        if ((side switch { 0 => aT, 1 => aR, 2 => aB, _ => aL }) > 0f)
+                        {
+                            Path part = Wedge(rect, radii, side, wT, wR, wB, wL);
+                            shown = shown is null ? part : Path.Combine(shown, part);
+                        }
+                    }
+                }
+
+                if (radii.IsZero && shown is not null)
+                {
+                    // With square corners the sides' parts are the border, and their shared diagonals cancel within one fill.
+                    DrawPath(Brush.Solid(ToRgba(first)), shown, IntersectionRule.NonZero);
+                }
+                else
+                {
+                    FillRing(Brush.Solid(ToRgba(first)), rect, radii, 0, 0, 0, 0, aT, aR, aB, aL, shown);
+                }
+            }
+
+            return;
+        }
+
+        // Four identical dashed or dotted sides are one line round the box, drawn once: cutting it at the diagonals leaves seams.
+        if (top == right && top == bottom && top == left && top.Style is BorderStyle.Dashed or BorderStyle.Dotted && wT > 0f)
+        {
+            if (!top.Color.IsTransparent)
+            {
+                PaintSide(rect, radii, 0, top, wT, wR, wB, wL, Path.Rectangle(rect.X, rect.Y, rect.Width, rect.Height));
             }
 
             return;
@@ -88,14 +128,37 @@ internal sealed partial class Rasterizer
 
             Path wedge = strips && side is 1 or 3
                 ? Path.Rectangle(side == 3 ? rect.X : rect.Right - wR, rect.Y, side == 3 ? wL : wR, rect.Height)
-                : Wedge(rect, side, wT, wR, wB, wL);
+                : Wedge(rect, radii, side, wT, wR, wB, wL);
             PaintSide(rect, radii, side, s, wT, wR, wB, wL, wedge);
         }
     }
 
-    // A side that draws nothing counts as fine; one that draws must be solid and opaque.
+    // A square-cornered box that reaches very far past what is being drawn is cut just outside it: the pixels are the same (only the phase
+    // of its dashes moves), and dashing and path booleans never see the far edges.
+    private RectF NearView(in RectF rect, float width)
+    {
+        const float Far = 65536f;
+        if (!Matrix3x2.Invert(_ctm, out Matrix3x2 inverse))
+        {
+            return rect;
+        }
+
+        RectF view = new RectF(0, 0, _width, _height).Transform(inverse);
+        if (!(rect.X < view.X - Far || rect.Y < view.Y - Far || rect.Right > view.Right + Far || rect.Bottom > view.Bottom + Far))
+        {
+            return rect;
+        }
+
+        float margin = (2 * width) + 16;
+        float x0 = MathF.Max(rect.X, view.X - margin), y0 = MathF.Max(rect.Y, view.Y - margin);
+        float x1 = MathF.Min(rect.Right, view.Right + margin), y1 = MathF.Min(rect.Bottom, view.Bottom + margin);
+        return x1 > x0 && y1 > y0 ? new RectF(x0, y0, x1 - x0, y1 - y0) : rect;
+    }
+
+    // A side that draws nothing counts as fine; one that draws must be opaque and one flat color or two flat shades of it (solid, inset, outset,
+    // groove, ridge), so the strips and wedges below meet at a corner without the page showing through.
     private static bool SolidOpaque(in BorderSide s) =>
-        s.Width <= 0f || s.Style is BorderStyle.None or BorderStyle.Hidden || (s.Style == BorderStyle.Solid && s.Color.A >= 1f);
+        s.Width <= 0f || s.Style is BorderStyle.None or BorderStyle.Hidden || (s.Style is BorderStyle.Solid or BorderStyle.Inset or BorderStyle.Outset or BorderStyle.Groove or BorderStyle.Ridge && s.Color.A >= 1f);
 
     private void JoinCorner(in BorderSide a, in BorderSide b, float x, float y, float w, float h)
     {
@@ -143,8 +206,9 @@ internal sealed partial class Rasterizer
                     // Two half-width rings, one dark and one light; which is outer depends on the side and on groove/ridge.
                     bool topLeft = side is 0 or 3;
                     bool outerDark = (style == BorderStyle.Groove) == topLeft;
-                    Brush outer = Brush.Solid(ToRgba(outerDark ? Dark(s.Color) : s.Color));
-                    Brush inner = Brush.Solid(ToRgba(outerDark ? s.Color : Dark(s.Color)));
+                    BorderShades.Of(s.Color, out PaintColor light, out PaintColor dark);
+                    Brush outer = Brush.Solid(ToRgba(outerDark ? dark : light));
+                    Brush inner = Brush.Solid(ToRgba(outerDark ? light : dark));
                     FillRing(outer, rect, radii, 0, 0, 0, 0, wT / 2, wR / 2, wB / 2, wL / 2, wedge);
                     FillRing(inner, rect, radii, wT / 2, wR / 2, wB / 2, wL / 2, wT, wR, wB, wL, wedge);
                     break;
@@ -154,8 +218,9 @@ internal sealed partial class Rasterizer
             case BorderStyle.Outset:
                 {
                     bool topLeft = side is 0 or 3;
-                    bool dark = (style == BorderStyle.Inset) == topLeft;
-                    Brush brush = Brush.Solid(ToRgba(dark ? Dark(s.Color) : s.Color));
+                    bool isDark = (style == BorderStyle.Inset) == topLeft;
+                    BorderShades.Of(s.Color, out PaintColor light, out PaintColor dark);
+                    Brush brush = Brush.Solid(ToRgba(isDark ? dark : light));
                     FillRing(brush, rect, radii, 0, 0, 0, 0, wT, wR, wB, wL, wedge);
                     break;
                 }
@@ -181,15 +246,21 @@ internal sealed partial class Rasterizer
         return Math.Max(1f, MathF.Floor(((device + 0.001f) + 1f) / 3f)) / _dpr;
     }
 
-    // The darker color of groove, ridge, inset and outset: two thirds of each channel. Chrome-style special handling of black is
-    // not done, so a black inset border looks like a solid one.
-    private static PaintColor Dark(in PaintColor c) => new(c.R * (2f / 3f), c.G * (2f / 3f), c.B * (2f / 3f), c.A);
+    // The most dashes or dots along the outline of one box.
+    private const int MaxDashes = 100_000;
 
     private void StrokeSide(in RectF rect, in CornerRadii radii, in BorderSide s, int side, float wT, float wR, float wB, float wL, Path wedge)
     {
         // Dashes follow the middle line of the ring and are cut to this side's part of it. Dashed: dash 2w, gap w. Dotted:
         // round dots of diameter w with a gap of w. Patterns start at the top-left corner and are not fitted to the sides.
         float w = s.Width;
+        if (2.0 * ((double)rect.Width + rect.Height) > MaxDashes * (s.Style == BorderStyle.Dashed ? 3.0 : 2.0) * w)
+        {
+            _diagnostics?.Add(DiagnosticKind.LimitExceeded, "a border has too many dashes or dots to draw and is drawn solid");
+            FillRing(Brush.Solid(ToRgba(s.Color)), rect, radii, 0, 0, 0, 0, wT, wR, wB, wL, wedge);
+            return;
+        }
+
         Path mid;
         if (radii == default && (wT > 0f ? 1 : 0) + (wR > 0f ? 1 : 0) + (wB > 0f ? 1 : 0) + (wL > 0f ? 1 : 0) == 1)
         {
@@ -289,22 +360,34 @@ internal sealed partial class Rasterizer
         _target.Fill(brush, ring, true, rule, 1f, OBlend.Normal, OneImage.AlphaComposition.SrcOver, false, _ctm, clip, IntersectionRule.NonZero);
     }
 
-    // The quadrilateral from an outer corner pair to the matching inner corner pair (CSS Backgrounds 3 §5.3). Where the widths of
-    // opposite sides exceed the box, the inner corners are squeezed together in proportion to the widths.
-    private static Path Wedge(in RectF r, int side, float wT, float wR, float wB, float wL)
+    // How far along the diagonal from an outer corner to the inner one a side's part reaches, in units of that step: past the inner
+    // corner when the corner is rounded, or the curve, which runs inside it, would belong to no side and not be drawn.
+    private static float Reach(float rx, float ry, float wx, float wy)
+    {
+        float k = Math.Min(wx > 0f ? rx / wx : float.PositiveInfinity, wy > 0f ? ry / wy : float.PositiveInfinity);
+        return float.IsFinite(k) && k > 1f ? k : 1f;
+    }
+
+    // The quadrilateral from an outer corner pair to the matching inner corner pair (CSS Backgrounds 3 §5.3), the diagonals carried on
+    // across a corner's curve. Where the widths of opposite sides exceed the box, the inner corners are squeezed together in proportion
+    // to the widths.
+    private static Path Wedge(in RectF r, in CornerRadii radii, int side, float wT, float wR, float wB, float wL)
     {
         float x0 = r.X, y0 = r.Y, x1 = r.Right, y1 = r.Bottom;
-        float ix0 = x0 + wL, ix1 = x1 - wR, iy0 = y0 + wT, iy1 = y1 - wB;
-        if (ix0 > ix1)
+        float kTl = Reach(radii.TopLeftX, radii.TopLeftY, wL, wT), kTr = Reach(radii.TopRightX, radii.TopRightY, wR, wT);
+        float kBr = Reach(radii.BottomRightX, radii.BottomRightY, wR, wB), kBl = Reach(radii.BottomLeftX, radii.BottomLeftY, wL, wB);
+        Vector2 tl = new(x0 + (kTl * wL), y0 + (kTl * wT)), tr = new(x1 - (kTr * wR), y0 + (kTr * wT));
+        Vector2 br = new(x1 - (kBr * wR), y1 - (kBr * wB)), bl = new(x0 + (kBl * wL), y1 - (kBl * wB));
+        if (x0 + wL > x1 - wR)
         {
             float f = (wL + wR) > 0f ? wL / (wL + wR) : 0.5f;
-            ix0 = ix1 = x0 + (r.Width * f);
+            tl.X = tr.X = br.X = bl.X = x0 + (r.Width * f);
         }
 
-        if (iy0 > iy1)
+        if (y0 + wT > y1 - wB)
         {
             float f = (wT + wB) > 0f ? wT / (wT + wB) : 0.5f;
-            iy0 = iy1 = y0 + (r.Height * f);
+            tl.Y = tr.Y = br.Y = bl.Y = y0 + (r.Height * f);
         }
 
         Vector2[] p = new Vector2[4];
@@ -313,26 +396,26 @@ internal sealed partial class Rasterizer
             case 0:
                 p[0] = new Vector2(x0, y0);
                 p[1] = new Vector2(x1, y0);
-                p[2] = new Vector2(ix1, iy0);
-                p[3] = new Vector2(ix0, iy0);
+                p[2] = tr;
+                p[3] = tl;
                 break;
             case 1:
                 p[0] = new Vector2(x1, y0);
                 p[1] = new Vector2(x1, y1);
-                p[2] = new Vector2(ix1, iy1);
-                p[3] = new Vector2(ix1, iy0);
+                p[2] = br;
+                p[3] = tr;
                 break;
             case 2:
                 p[0] = new Vector2(x1, y1);
                 p[1] = new Vector2(x0, y1);
-                p[2] = new Vector2(ix0, iy1);
-                p[3] = new Vector2(ix1, iy1);
+                p[2] = bl;
+                p[3] = br;
                 break;
             default:
                 p[0] = new Vector2(x0, y1);
                 p[1] = new Vector2(x0, y0);
-                p[2] = new Vector2(ix0, iy0);
-                p[3] = new Vector2(ix0, iy1);
+                p[2] = tl;
+                p[3] = bl;
                 break;
         }
 

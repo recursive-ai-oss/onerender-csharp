@@ -14,9 +14,10 @@ public sealed partial class BlockLayoutEngine
     // The inline size of a flow root's containing block, for the percentages on its own margins and padding; NaN when not set.
     private double _pctBasis = double.NaN;
 
-    // The block size of the nearest ancestor whose height is definite: what an orthogonal flow under auto-height boxes may fill
-    // (CSS Writing Modes 4 §7.3.1); NaN when none.
-    private double AncestorDefiniteHeight(int frame)
+    // The block size of the nearest ancestor scroll container, when it is fixed or bounded: what an orthogonal flow under auto-height boxes
+    // may fill (CSS Writing Modes 4 §7.3.1); NaN when none. Other ancestors with a definite height do not count; the containing block's own
+    // height is handled by the caller.
+    private double AncestorScrollportHeight(int frame)
     {
         for (int k = frame; k >= 0; k--)
         {
@@ -26,12 +27,16 @@ public sealed partial class BlockLayoutEngine
                 continue;
             }
 
-            bool scroller = _boxes.Make(_frames[k].Box).Values.IsScrollContainer;
-            if (k < frame && !scroller && _boxes.IsFlowRootBox(_frames[k].Box))
+            if (!_boxes.Make(_frames[k].Box).Values.IsScrollContainer)
             {
-                // The search does not leave the nested run of an orthogonal root: the height it was given is the length of its own
-                // lines in the page, not room for what is inside it (CSS Writing Modes 4 §7.3.1, only the containing block counts).
-                return double.NaN;
+                if (k < frame && _boxes.IsFlowRootBox(_frames[k].Box))
+                {
+                    // The search does not leave the nested run of an orthogonal root: the height it was given is the length of its own
+                    // lines in the page, not room for what is inside it.
+                    return double.NaN;
+                }
+
+                continue;
             }
 
             // The block size an orthogonal root was settled on (forced when it is placed) is not a size its style gave it: an auto height
@@ -47,13 +52,10 @@ public sealed partial class BlockLayoutEngine
                 return spec;
             }
 
-            if (scroller)
-            {
-                // The search ends at the nearest scroll container, definite or not; an auto-height one still bounds what is inside by its
-                // maximum height, floored by its minimum.
-                double mx = _frames[k].MaxH;
-                return double.IsPositiveInfinity(mx) ? double.NaN : Math.Max(mx, _frames[k].MinH);
-            }
+            // The search ends at the nearest scroll container, definite or not; an auto-height one still bounds what is inside by its
+            // maximum height, floored by its minimum.
+            double mx = _frames[k].MaxH;
+            return double.IsPositiveInfinity(mx) ? double.NaN : Math.Max(mx, _frames[k].MinH);
         }
 
         return double.NaN;
@@ -97,10 +99,12 @@ public sealed partial class BlockLayoutEngine
         b.Kind == BoxKind.Container && b.Values.IsFlowRoot && (b.Values.Frame == FlowFrame.HorizontalTb) != (b.Values.OwnFrame == FlowFrame.HorizontalTb) && IsFlowRootContext(b.Context);
 
     /// <summary>The physical width of an orthogonal flow root from its lines alone: its specified width is ignored (it is the root's block size).</summary>
-    private double OrthogonalContentWidth(Box root)
+    private double OrthogonalContentWidth(Box root, double line = double.NaN)
     {
         int saved = _contentBlockRoot;
+        double savedLine = _orthoLine;
         _contentBlockRoot = root.Index;
+        _orthoLine = line;
         try
         {
             return OrthogonalContentWidthCore(root);
@@ -108,8 +112,13 @@ public sealed partial class BlockLayoutEngine
         finally
         {
             _contentBlockRoot = saved;
+            _orthoLine = savedLine;
         }
     }
+
+    // The content-box line length (the height of a vertical box) a content measurement fills when the style leaves it auto: a stretched flex
+    // item's cross size is definite, so percentages inside it resolve against it (Flexbox 1 §9.8).
+    private double _orthoLine = double.NaN;
 
     private int _contentBlockRoot = -1;
 
@@ -141,6 +150,11 @@ public sealed partial class BlockLayoutEngine
         // contentWidth asks for the size the lines alone give (the content size suggestion of Flexbox 1 section 4.5), not the specified width.
         double sw = contentWidth ? double.NaN : double.IsNaN(forcedWidth) ? ReplacedLength(v.Width, containing, ph, borderBox, availContent) : Math.Max(0, forcedWidth);
         double sh = ReplacedLengthH(v.Height, basisH, pv, borderBox);
+        if (contentWidth && double.IsNaN(sh) && !double.IsNaN(_orthoLine))
+        {
+            sh = _orthoLine;
+        }
+
         double minW = ReplacedLength(v.MinWidth, containing, ph, borderBox, availContent);
         double maxW = ReplacedLength(v.MaxWidth, containing, ph, borderBox, availContent);
         double minH = ReplacedLengthH(v.MinHeight, basisH, pv, borderBox);
@@ -192,6 +206,33 @@ public sealed partial class BlockLayoutEngine
 
     /// <summary>Lays a flow root's content out in its own frame and returns the root's fragment, still in that frame. A NaN <paramref name="lineBorder"/> shrinks the box to fit <paramref name="containingLine"/>.</summary>
     private Fragment RunFlowRoot(Box c, Fragment parent, double lineBorder, double blockContent, double containingLine, double containingBlock, bool resolve, bool ordinary = false, double pctBasis = double.NaN)
+    {
+        // Absolute boxes are placed after their own nested run has returned, and may be flow roots with absolute boxes again.
+        _relay.Enter();
+        try
+        {
+            return StackRelay.HasRoom
+                ? RunFlowRootHere(c, parent, lineBorder, blockContent, containingLine, containingBlock, resolve, ordinary, pctBasis)
+                : RunFlowRootFurther(c, parent, lineBorder, blockContent, containingLine, containingBlock, resolve, ordinary, pctBasis);
+        }
+        finally
+        {
+            _relay.Leave();
+        }
+    }
+
+    private Fragment RunFlowRootFurther(Box c, Fragment parent, double lineBorder, double blockContent, double containingLine, double containingBlock, bool resolve, bool ordinary, double pctBasis)
+    {
+        Fragment result = default;
+        if (!_relay.TryRun(() => result = RunFlowRootHere(c, parent, lineBorder, blockContent, containingLine, containingBlock, resolve, ordinary, pctBasis)))
+        {
+            ReportStackLimit();
+        }
+
+        return result;
+    }
+
+    private Fragment RunFlowRootHere(Box c, Fragment parent, double lineBorder, double blockContent, double containingLine, double containingBlock, bool resolve, bool ordinary, double pctBasis)
     {
         int absBefore = _absCount, fragBefore = _out.Count;
         Fragment savedParent = _rootParent;
@@ -296,6 +337,10 @@ public sealed partial class BlockLayoutEngine
                     a.FracX = v.OwnFrame == FlowFrame.VerticalRl ? 1 - blockFrac : blockFrac;
                     a.FracY = v.OwnFrame == FlowFrame.SidewaysLr ? 1 - inlineFrac : inlineFrac;
                     a.ParentRtl = false;
+                    bool inlineEnd = a.StartRight, blockEnd = a.StartBottom;
+                    (a.SafeX, a.SafeY) = (a.SafeY, a.SafeX);
+                    a.StartRight = v.OwnFrame == FlowFrame.VerticalRl ? !blockEnd : blockEnd;
+                    a.StartBottom = v.OwnFrame == FlowFrame.SidewaysLr ? !inlineEnd : inlineEnd;
                 }
 
                 continue;

@@ -9,7 +9,7 @@ namespace OneRender.Layout;
 /// </summary>
 internal readonly struct ScrollbarAxis
 {
-    public ScrollbarAxis(bool vertical, double x, double y, double length, double thickness, double client, double content)
+    public ScrollbarAxis(bool vertical, double x, double y, double length, double thickness, double client, double content, ScrollbarLook? look = null)
     {
         Vertical = vertical;
         X = x;
@@ -18,6 +18,16 @@ internal readonly struct ScrollbarAxis
         Thickness = thickness;
         Client = client;
         Content = content;
+        Look = look;
+        if (look is not null)
+        {
+            // A custom bar has no buttons: the track is the whole bar, and there is no thumb when there is nothing to scroll.
+            TrackLength = Math.Max(0, length);
+            double share = !double.IsNaN(look.ThumbLength) ? look.ThumbLength : content > 0 ? Math.Round(TrackLength * client / content, MidpointRounding.AwayFromZero) : TrackLength;
+            ThumbLength = content > client ? Math.Min(TrackLength, Math.Max(look.ThumbMinLength, share)) : 0;
+            return;
+        }
+
         bool thin = thickness < 15;
         // The thumb runs between the buttons, kept a few px away from them (3 px, 2 px for a thin bar), and is never shorter than 17 px (11 px thin).
         double inset = thin ? 2 : 3;
@@ -58,8 +68,11 @@ internal readonly struct ScrollbarAxis
     /// <summary>The thumb's length.</summary>
     public double ThumbLength { get; }
 
-    /// <summary>True when the bar is long enough to hold both buttons.</summary>
-    public bool HasButtons => Length >= 2 * Thickness;
+    /// <summary>How <c>::-webkit-scrollbar</c> styles the bar; null for an ordinary one.</summary>
+    public ScrollbarLook? Look { get; }
+
+    /// <summary>True when the bar has buttons and is long enough to hold both.</summary>
+    public bool HasButtons => Look is null && Length >= 2 * Thickness;
 
     /// <summary>The thumb's start from the bar's start for a scroll position's fraction of its range (0 to 1): whole px, rounded down.</summary>
     public double ThumbStart(double fraction) => TrackStart + Math.Floor(Math.Clamp(fraction, 0, 1) * (TrackLength - ThumbLength) + 1e-9);
@@ -75,7 +88,7 @@ internal static class ScrollbarGeometry
     /// Places the bars of a scrollport. <paramref name="x"/>, <paramref name="y"/>, <paramref name="w"/> and <paramref name="h"/> are the padding box
     /// (the area inside the border); <paramref name="range"/> is the scroll range, whose extent added to the scrollport is the scrollable area.
     /// </summary>
-    public static void Place(byte bars, bool rtl, double thickness, double x, double y, double w, double h, double gutterLeft, double gutterRight, double gutterBottom,
+    public static void Place(byte bars, bool rtl, double width, double height, CustomScrollbar? custom, double x, double y, double w, double h, double gutterLeft, double gutterRight, double gutterBottom,
         in ScrollRange range, out ScrollbarAxis vertical, out ScrollbarAxis horizontal)
     {
         bool v = (bars & ScrollbarBits.Vertical) != 0, hz = (bars & ScrollbarBits.Horizontal) != 0;
@@ -84,15 +97,15 @@ internal static class ScrollbarGeometry
         horizontal = default;
         if (v)
         {
-            double bx = rtl ? x : x + w - thickness;
-            vertical = new ScrollbarAxis(true, bx, y, clientH, thickness, clientH, clientH + (range.MaxY - range.MinY));
+            double bx = rtl ? x : x + w - width;
+            vertical = new ScrollbarAxis(true, bx, y, clientH, width, clientH, clientH + (range.MaxY - range.MinY), custom?.Vertical);
         }
 
         if (hz)
         {
-            double x0 = x + (v && rtl ? thickness : 0);
-            double x1 = x + w - (v && !rtl ? thickness : 0);
-            horizontal = new ScrollbarAxis(false, x0, y + h - thickness, Math.Max(0, x1 - x0), thickness, clientW, clientW + (range.MaxX - range.MinX));
+            double x0 = x + (v && rtl ? width : 0);
+            double x1 = x + w - (v && !rtl ? width : 0);
+            horizontal = new ScrollbarAxis(false, x0, y + h - height, Math.Max(0, x1 - x0), height, clientW, clientW + (range.MaxX - range.MinX), custom?.Horizontal);
         }
     }
 }

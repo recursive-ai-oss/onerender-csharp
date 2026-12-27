@@ -16,6 +16,7 @@ public sealed partial class BlockLayoutEngine
     private const int PhaseCross = 2;
     private const int PhaseFinal = 3;
     private const int PhaseClose = 4;
+    private const int PhaseTrialBaseline = 5;
 
     // Item flags.
     private const int FrozenFlag = 1;
@@ -29,6 +30,13 @@ public sealed partial class BlockLayoutEngine
     private const int NeedCrossTrial = 128;
     private const int ScrollFlag = 256;
     private const int ReplacedFlag = 512;
+    private const int CollapsedFlag = 8192;
+    private const int TableMinFlag = 16384;
+    private const int TableCapFlag = 32768;
+    private const int MinKeywordFlag = 65536;
+    private const int BaselineEndFlag = 131072;     // the item's baseline-sharing group sits at the end of its line, not the start
+    private const int CrossStretchFlag = 524288;      // a stretch cross size, resolved against the line
+    private const int MeasureBaselineFlag = 262144; // a column item whose own lines give its baseline in the cross axis
 
     private const int MaxResolveRounds = 256;
     private const long FlexBudgetBase = 1_000_000;
@@ -57,6 +65,20 @@ public sealed partial class BlockLayoutEngine
         public bool DirRev;
         public bool Wrap;
         public bool WrapRev;
+        public bool Balance;
+
+        // What the equal shares of free space left unshared once cut to the layout grid; the lines of a reversed cross axis keep it at the
+        // far end, where a line of floats would leave it.
+        public double LineSlack;
+
+        // Flexbox §9.4 step 11: some item has visibility: collapse; the algorithm runs a second round without it (Round2) once the first has
+        // measured the struts, with the container's own sizes as the style gave them restored.
+        public bool Collapsing;
+        public bool Round2;
+        public bool Restart;
+        public double MainSize0;
+        public double CrossSize0;
+        public int MinLines;
         public bool Rtl;
 
         // CSS Box 4 section 3.3 (margin-trim): which margins of the items at the container's edges are discarded, in flow coordinates:
@@ -73,6 +95,8 @@ public sealed partial class BlockLayoutEngine
 
         public double CW;
         public double SpecH;
+        public double RatioCross; // the content height the preferred aspect ratio gives an auto-height container, else NaN
+        public double PctH;
         public double MinH;
         public double MaxH;
         public double MainSize;
@@ -108,9 +132,15 @@ public sealed partial class BlockLayoutEngine
         public double Base;
         public double Hypo;
         public double MinM, MaxM;
+        public double MinExplicit;
+        public double TableDef;
+        public double TrialCaps;
         public double Target;
         public double CrossStyle;
         public double MinC, MaxC;
+
+        // The part of PBMain that is a scrollbar's: the reference browser counts it in the content box the item shrinks by.
+        public double MainGutter;
         public double HypoCross;
         public double Cross;
         public double TrialH;
@@ -122,6 +152,8 @@ public sealed partial class BlockLayoutEngine
         public double X, Y;
         public double FinalW, FinalH;
         public double BaseAbove, BaseBelow;
+        public double CrossBase; // a column item's measured baseline, from the low edge of the cross axis (NaN when it has none)
+        public double Strut;
     }
 
     private struct FlexLine
@@ -146,6 +178,9 @@ public sealed partial class BlockLayoutEngine
         // Further inputs of a measurement made for a grid item (0 and NaN for a flex item's, which never has them).
         public double X, Y;
         public double ResH, ResBase;
+
+        // The question this is the answer to (AskRec.Id), 0 when it was measured without one being noted.
+        public long Ask;
     }
 
     private FlexFrame[] _fx = new FlexFrame[8];
@@ -156,25 +191,41 @@ public sealed partial class BlockLayoutEngine
     private FlexLine[] _lines = new FlexLine[16];
     private int _lineTop;
     private int _trialNesting;
+    // Set while opening a flex container measured for the last baseline it gives an item: it places its items although it is only
+    // measured, as the baseline is read from where the items are.
+    private bool _measureWithItems;
     private long _flexWork;
 
     /// <summary>The number of item measurements the last layout ran (memoized repeats are not counted); lets tests show the cost of nesting.</summary>
     internal long FlexMeasurements => _flexWork;
+
+    /// <summary>How many measurements kept from earlier layouts were made again because their question was not on record (QuestionNoted), in all layouts; a diagnostic for tests.</summary>
+    internal int MeasuredAgain { get; private set; }
+
     private long _flexBudget;
     private bool _budgetReported;
-    private FlexMemo[] _memo = new FlexMemo[256];
+    private FlexMemo[] _memo = new FlexMemo[16];
     private int _memoGen;
     private int _memoBase;
     private int[] _memoKill = [];
     private FlexMemo[] _memoSpare = [];
     private int _memoUsed;
+    private bool _keepMeasures;
+    private bool _passRepeated;
+
+    // Off only for the test that compares the two.
+    internal static bool KeepMeasuresAcrossPasses { get => !t_keepMeasuresAcrossPassesOff; set => t_keepMeasuresAcrossPassesOff = !value; }
+
+    [System.ThreadStatic]
+    private static bool t_keepMeasuresAcrossPassesOff;
+
     private bool[] _pctBlock = [];
     private int[] _pctOrder = [];
     private bool _pctReady;
     private int[] _absBoxes = new int[16];
     private int _absTop;
 
-    private void PrepareFlex(int boxCount)
+    private void PrepareFlex(int boxCount, bool again = false)
     {
         _fxCount = 0;
         _itemTop = 0;
@@ -185,7 +236,7 @@ public sealed partial class BlockLayoutEngine
         _flexBudget = FlexBudgetBase + FlexBudgetPerBox * boxCount;
         _budgetReported = false;
         // Measurements are kept between layouts for boxes whose subtree did not change (see FlexMemoLive); anything else starts over.
-        if (++_memoGen == int.MaxValue)
+        if (!again && ++_memoGen == int.MaxValue)
         {
             Array.Clear(_memo);
             Array.Clear(_memoKill);
@@ -194,21 +245,20 @@ public sealed partial class BlockLayoutEngine
             _memoUsed = 0;
         }
 
-        if (!_reuse)
+        if (!_reuse && !_keepMeasures)
         {
             _memoBase = _memoGen;
         }
         else
         {
             // A box changed in this layout takes its earlier measurements with it for good: once it is clean again they must not come back.
-            if (_memoKill.Length < boxCount)
-            {
-                Array.Resize(ref _memoKill, boxCount + (boxCount / 2) + 1);
-            }
-
+            GrowMemoKill(boxCount);
             for (int i = 0; i < _boxes.DirtyCount; i++)
             {
-                _memoKill[_boxes.DirtyAt(i)] = _memoGen - 1;
+                if (!_aloneRun || IsAtOrBelow(_boxes, _boxes.DirtyAt(i), _aloneRoot))
+                {
+                    _memoKill[_boxes.DirtyAt(i)] = _memoGen - 1;
+                }
             }
         }
 
@@ -235,9 +285,10 @@ public sealed partial class BlockLayoutEngine
             Phase = PhaseInit,
             ForceW = double.NaN,
             ForceH = double.NaN,
-            Trial = _trialNesting > 0,
+            Trial = _trialNesting > 0 && !_measureWithItems,
             Baseline = double.NaN,
         };
+        _measureWithItems = false;
     }
 
     private void FlexStep(int top)
@@ -267,8 +318,24 @@ public sealed partial class BlockLayoutEngine
                     }
 
                     FlexCrossAndPlace(fi);
-                    _fx[fi].Phase = _fx[fi].Trial ? PhaseClose : PhaseFinal;
+                    if (_fx[fi].Restart)
+                    {
+                        _fx[fi].Restart = false;
+                        _fx[fi].Phase = PhaseBase;
+                        _fx[fi].Cursor = 0;
+                        continue;
+                    }
+
+                    _fx[fi].Phase = _fx[fi].Trial ? PhaseTrialBaseline : PhaseFinal;
                     _fx[fi].Cursor = 0;
+                    continue;
+                case PhaseTrialBaseline:
+                    if (!FlexRunBaselineTrial(top, fi))
+                    {
+                        return;
+                    }
+
+                    _fx[fi].Phase = PhaseClose;
                     continue;
                 case PhaseFinal:
                     if (!FlexRunFinals(top, fi))
@@ -325,12 +392,33 @@ public sealed partial class BlockLayoutEngine
         return true;
     }
 
+    // A container that is itself only being measured places no items, but its baseline still comes from one (Flexbox §8.5): when that item
+    // needed no layout for its size, it is laid out once, at the size it gets, to find its baseline.
+    private bool FlexRunBaselineTrial(int top, int fi)
+    {
+        if (_fx[fi].Cursor++ > 0 || _fx[fi].ItemCount == 0 || _fx[fi].LineCount == 0)
+        {
+            return true;
+        }
+
+        int pick = FlexBaselineItem(fi);
+        ref FlexItem it = ref _items[pick];
+        return (it.Flags & (NeedBaseTrial | NeedMinTrial | NeedCrossTrial | CollapsedFlag)) != 0 || _boxes.Make(it.Box).FirstChild.IsNull
+            || FlexLayoutItem(top, fi, pick, true, it.FinalW, it.FinalH);
+    }
+
     private bool FlexRunFinals(int top, int fi)
     {
         while (_fx[fi].Cursor < _fx[fi].ItemCount)
         {
             int idx = _fx[fi].ItemStart + _fx[fi].Cursor++;
             ref FlexItem it = ref _items[idx];
+            if ((it.Flags & CollapsedFlag) != 0)
+            {
+                // Flexbox §4.4: a collapsed item is removed from rendering; only its strut remains.
+                continue;
+            }
+
             if (!FlexLayoutItem(top, fi, idx, false, it.FinalW, it.FinalH))
             {
                 return false;
@@ -347,7 +435,7 @@ public sealed partial class BlockLayoutEngine
         {
             ref FlexFrame f0 = ref _fx[fi];
             // The memo keeps first baselines only, so an item that aligns on its last baseline is always measured.
-            if ((_items[idx].Flags & LastBaselineFlag) == 0 && MemoLookup(box.Index, forceW, forceH, f0.CW, f0.SpecH, out double rh, out double rb))
+            if ((_items[idx].Flags & (LastBaselineFlag | TableCapFlag)) == 0 && MemoLookup(box.Index, forceW, forceH, f0.CW, f0.SpecH, out double rh, out double rb))
             {
                 _items[idx].TrialH = rh;
                 _items[idx].TrialBase = rb;
@@ -385,7 +473,9 @@ public sealed partial class BlockLayoutEngine
         }
 
         int sp = _sp;
+        _measureWithItems = trial && (_items[idx].Flags & LastBaselineFlag) != 0 && box.Context == FormattingContext.Flex;
         OpenChild(top, box);
+        _measureWithItems = false;
         fx = ref _fx[fi];
         if (!fx.Pending)
         {
@@ -414,19 +504,49 @@ public sealed partial class BlockLayoutEngine
 
         fx.Pending = false;
         ref FlexItem it = ref _items[fx.CurItem];
+        if (!double.IsNaN(baseline) && (it.Flags & BaselineFlag) != 0 && fx.Row
+            && (_boxes.Make(_frames[pi].Box).Values.OwnFrame == FlowFrame.HorizontalTb) != (_boxes.Make(it.Box).Values.OwnFrame == FlowFrame.HorizontalTb))
+        {
+            // Flexbox 1 §8.5: an item whose inline axis is orthogonal to the container's has no baseline in the cross axis; one is
+            // synthesized from its border box instead.
+            baseline = double.NaN;
+        }
+
+        baseline = WithinScroller(_boxes.Make(it.Box), baseline, h);
         if (fx.Mode == ModeTrial)
         {
             it.TrialH = h;
             it.TrialBase = baseline;
             it.TrialBaseLast = baseline;
-            if ((it.Flags & LastBaselineFlag) != 0)
+            if ((it.Flags & LastBaselineFlag) != 0 && !double.IsNaN(baseline))
             {
                 // Flexbox §8.5: items aligned on their last baseline share the baseline of their last line, which is not the first one for a wrapped item.
                 Fragment measured = _out.FragmentOf(_boxes.Make(it.Box));
-                it.TrialBaseLast = measured.IsNull ? double.NaN : LastBaselineFromFragment(measured, h);
+                it.TrialBaseLast = measured.IsNull ? double.NaN : WithinScroller(_boxes.Make(it.Box), LastBaselineOfItem(measured, h), h);
             }
 
-            MemoStore(it.Box, fx.ForceW, fx.ForceH, fx.CW, fx.SpecH, h, baseline);
+            if ((it.Flags & TableCapFlag) != 0)
+            {
+                // A table's length sizes its grid; the captions sit outside it, in the wrapper the flex item is (CSS Tables 3 section 3).
+                Fragment tf = _out.FragmentOf(_boxes.Make(it.Box));
+                double caps = 0;
+                if (!tf.IsNull)
+                {
+                    for (Fragment ch = tf.FirstChild; !ch.IsNull; ch = ch.NextSibling)
+                    {
+                        if (ch.Kind == FragmentKind.Box && ch.Box.Context == FormattingContext.TableCaption)
+                        {
+                            caps += ch.BorderBox.Height;
+                        }
+                    }
+                }
+
+                it.TrialCaps = caps;
+            }
+            else
+            {
+                MemoStore(it.Box, fx.ForceW, fx.ForceH, fx.CW, fx.SpecH, h, baseline);
+            }
             _out.Truncate(fx.Mark);
             MemoTruncate(fx.Mark.Count);
             _frag.DropPlansFrom(fx.Mark.Count);
@@ -454,6 +574,17 @@ public sealed partial class BlockLayoutEngine
                     ovB = h;
                 }
 
+                // Overflow 3 §2.2: the scrollable overflow of a scroll container holds the margin areas of its flex items too, so its end padding
+                // follows an item's far margin edge rather than its border edge.
+                ref readonly ComputedValues mv = ref _boxes.Make(it.Box).Values;
+                if ((p.Flags & FrameFlags.ScrollContainer) != 0)
+                {
+                    ovL = Math.Min(ovL, -Math.Max(0, MarginPx(mv.MarginLeft, fx.CW)));
+                    ovT = Math.Min(ovT, -Math.Max(0, BlockMargin(mv.MarginTop, fx.CW)));
+                    ovR = Math.Max(ovR, w + Math.Max(0, MarginPx(mv.MarginRight, fx.CW)));
+                    ovB = Math.Max(ovB, h + Math.Max(0, BlockMargin(mv.MarginBottom, fx.CW)));
+                }
+
                 p.OvL = Math.Min(p.OvL, px + dx + ovL);
                 p.OvT = Math.Min(p.OvT, py + dy + ovT);
                 p.OvR = Math.Max(p.OvR, px + dx + ovR);
@@ -462,12 +593,12 @@ public sealed partial class BlockLayoutEngine
                 double inflow = py + h + MarginPx(_boxes.Make(it.Box).Values.MarginBottom, fx.CW);
                 p.InflowEnd = double.IsNaN(p.InflowEnd) ? inflow : Math.Max(p.InflowEnd, inflow);
                 p.InflowEndX = Math.Max(p.InflowEndX, px + w + MarginPx(_boxes.Make(it.Box).Values.MarginRight, fx.CW));
-                p.InflowStartX = Math.Min(p.InflowStartX, px);
+                p.InflowStartX = Math.Min(p.InflowStartX, px - Math.Max(0, MarginPx(mv.MarginLeft, fx.CW)));
                 p.InflowStartY = Math.Min(p.InflowStartY, py);
                 if ((it.Flags & LastBaselineFlag) != 0)
                 {
                     // Walking down the last children costs the item's depth, so it is only done for items that align on it.
-                    it.FinalLastBase = LastBaselineFromFragment(frag, h);
+                    it.FinalLastBase = WithinScroller(_boxes.Make(it.Box), LastBaselineOfItem(frag, h), h);
                 }
             }
         }
@@ -475,11 +606,25 @@ public sealed partial class BlockLayoutEngine
         fx.Mode = ModeIdle;
     }
 
+    // A flex item's content is already turned to the page's axes when its blocks stack against its container's, so its lines are read across.
+    private double LastBaselineOfItem(Fragment frag, double height)
+    {
+        ref readonly ComputedValues v = ref frag.Box.Values;
+        return LastBaselineFromFragment(frag, height, false, OppositeBlockFlow(v.Frame, v.OwnFrame));
+    }
+
     /// <summary>
     /// The last baseline of a laid-out box: the baseline of the last line box in flow order, which skips trailing boxes that have no line
     /// (CSS Box Alignment 3 section 9.1: the last in-flow child that has a baseline), and in a multi-column container is the last
     /// column's that has one. NaN when the box has no line. The walk is iterative and bounded, so tree depth cannot overflow the stack.
     /// </summary>
+    private static bool IsApartFromContent(Box b) =>
+        !b.IsNull && (b.Values.Control == OneRender.Forms.ControlKind.Legend || b.Context == FormattingContext.TableCaption);
+
+    // Box Alignment 3 section 9.1: a scroll container's baseline comes from its content but is kept within its border box.
+    private static double WithinScroller(Box b, double baseline, double height) =>
+        b.Values.IsScrollContainer && !double.IsNaN(baseline) ? Math.Clamp(baseline, 0, Math.Max(0, height)) : baseline;
+
     private double LastBaselineFromFragment(Fragment frag, double height) => LastBaselineFromFragment(frag, height, false);
 
     /// <summary>As above; with <paramref name="ownFrame"/> the lines are read in the writing mode of the box that holds them, not of the box that contains that one (a flow root laid out inside an orthogonal grid).</summary>
@@ -491,7 +636,7 @@ public sealed partial class BlockLayoutEngine
         return ownFrame && (v.Frame == FlowFrame.HorizontalTb) != (v.OwnFrame == FlowFrame.HorizontalTb) ? v.OwnFrame : v.Frame;
     }
 
-    private double LastBaselineFromFragment(Fragment frag, double height, bool ownFrame, bool opposite = false)
+    private double LastBaselineFromFragment(Fragment frag, double height, bool ownFrame, bool opposite = false, int depth = 0)
     {
         int plan = _frag.PlanOf(frag.Index);
         if (plan >= 0)
@@ -514,6 +659,21 @@ public sealed partial class BlockLayoutEngine
                 {
                     return lastSet;
                 }
+            }
+        }
+
+        if (!opposite)
+        {
+            double rows = TableLastBaseline(frag);
+            if (!double.IsNaN(rows))
+            {
+                return rows;
+            }
+
+            double items = ItemsLastBaseline(frag, depth);
+            if (!double.IsNaN(items))
+            {
+                return items;
             }
         }
 
@@ -540,6 +700,18 @@ public sealed partial class BlockLayoutEngine
                 {
                     best = off + cur.BorderBox.Y + (underAtStart ? cur.BorderBox.Height - cur.Baseline : cur.Baseline);
                 }
+            }
+            else if (kind == FragmentKind.Box && IsApartFromContent(cur.Box))
+            {
+                // A rendered legend (HTML section 15.3.13) and a table's captions are no part of the content that has the baseline.
+            }
+            else if (kind == FragmentKind.Box && !opposite && TableLastBaseline(cur) is var inTable && !double.IsNaN(inTable))
+            {
+                best = off + cur.BorderBox.Y + inTable;
+            }
+            else if (kind == FragmentKind.Box && !opposite && ItemsLastBaseline(cur, depth) is var inContainer && !double.IsNaN(inContainer))
+            {
+                best = off + cur.BorderBox.Y + inContainer;
             }
             else if ((kind == FragmentKind.Box || kind == FragmentKind.Column) && !cur.FirstChild.IsNull)
             {
@@ -601,7 +773,8 @@ public sealed partial class BlockLayoutEngine
             bool last = true;
             for (Fragment b = frag.FirstChild; !b.IsNull && last; b = b.NextSibling)
             {
-                if (b.Kind != FragmentKind.Box || b.Index == a.Index)
+                // An item with nothing in it has no baseline, so it does not take the last place from the one above it.
+                if (b.Kind != FragmentKind.Box || b.Index == a.Index || b.FirstChild.IsNull)
                 {
                     continue;
                 }
@@ -641,6 +814,7 @@ public sealed partial class BlockLayoutEngine
         ref FlexFrame fx = ref _fx[fi];
         FlexComputeBaseline(fi);
         FlexPatchAbsolute(fi);
+        FlexOrderAbsolute(top, fi);
         RecordFlexGaps(top, fi);
         double contentH = fx.Row ? fx.CrossSize : fx.MainSize;
         if (double.IsNaN(contentH))
@@ -736,6 +910,10 @@ public sealed partial class BlockLayoutEngine
         return _pctBlock[box] ? ch : double.NaN;
     }
 
+    private static bool ReadsBlockPercent(in ComputedValues v) =>
+        v.Height.IsPercentage || v.MinHeight.IsPercentage || v.MaxHeight.IsPercentage || v.Height.Kind == LengthKind.Stretch
+        || v.Top.IsPercentage || v.Bottom.IsPercentage || v.FlexBasis.IsPercentage || v.RowGap.IsPercentage;
+
     private void ComputePctBlock()
     {
         int n = _boxes.Count;
@@ -776,9 +954,7 @@ public sealed partial class BlockLayoutEngine
             Box b = _boxes.Make(i);
             if (b.Kind is BoxKind.Container or BoxKind.Replaced)
             {
-                ref readonly ComputedValues v = ref b.Values;
-                if (v.Height.IsPercentage || v.MinHeight.IsPercentage || v.MaxHeight.IsPercentage || v.Height.Kind == LengthKind.Stretch
-                    || v.Top.IsPercentage || v.Bottom.IsPercentage || v.FlexBasis.IsPercentage || v.RowGap.IsPercentage)
+                if (ReadsBlockPercent(in b.Values))
                 {
                     _pctBlock[i] = true;
                 }
@@ -795,6 +971,29 @@ public sealed partial class BlockLayoutEngine
         }
 
         _pctReady = true;
+    }
+
+    private void GrowMemoKill(int boxCount)
+    {
+        if (_memoKill.Length < boxCount)
+        {
+            Array.Resize(ref _memoKill, boxCount + (boxCount / 2) + 1);
+        }
+    }
+
+    // Before another scrollbar pass over the same boxes: the measurements of the pass before stay, except those of the boxes whose bars
+    // changed in it and of the boxes that contain them.
+    private void KeepMeasures(BoxTree boxes)
+    {
+        _keepMeasures = true;
+        GrowMemoKill(boxes.Count);
+        for (int i = 0; i < _sbTouchedCount; i++)
+        {
+            for (int b = _sbTouched[i]; b >= 0 && _memoKill[b] != _memoGen; b = boxes.ParentOf(b))
+            {
+                _memoKill[b] = _memoGen;
+            }
+        }
     }
 
     // An entry is live when it was written by this layout, or by an earlier one for a box that has not changed since: a measurement
@@ -818,9 +1017,16 @@ public sealed partial class BlockLayoutEngine
 
             if (m.Box == box && Bits(m.W) == Bits(w) && Bits(m.H) == Bits(h) && Bits(m.CW) == Bits(cw) && Bits(m.CH) == Bits(ch) && Bits(m.X) == Bits(x) && Bits(m.Y) == Bits(y) && FlexMemoLive(in m))
             {
-                resH = m.ResH;
-                resBase = m.ResBase;
-                return true;
+                if (m.Gen == _memoGen || QuestionNoted(in m))
+                {
+                    resH = m.ResH;
+                    resBase = m.ResBase;
+                    return true;
+                }
+
+                // Measured again, so that the question is noted with its answer. This entry is dead from here on: it would be found before the one that takes its place.
+                m.Gen = -1;
+                MeasuredAgain++;
             }
 
             i = (i + 1) & mask;
@@ -829,6 +1035,22 @@ public sealed partial class BlockLayoutEngine
 
     private void MemoStore(int box, double w, double h, double cw, double ch, double resH, double resBase, double x = 0, double y = double.NaN)
     {
+        if (_shallowRoot >= 0)
+        {
+            // An item that stands in for itself may not have known its answer (_shallowMiss); nothing said there is a measurement.
+            return;
+        }
+
+        long ask = 0;
+        if (_lastAsk >= 0 && _lastAskBox == box && _asks[_lastAsk].Height == resH)
+        {
+            ref AskRec q = ref _asks[_lastAsk];
+            ask = q.Id;
+            q.Kept = Bits(q.Baseline) == Bits(resBase);
+            (q.KeepW, q.KeepH, q.KeepCW, q.KeepCH, q.KeepX, q.KeepY) = (w, h, cw, ch, x, y);
+        }
+
+        _lastAsk = -1;
         ch = PctKey(box, ch);
         if ((_memoUsed + 1) * 2 > _memo.Length)
         {
@@ -847,7 +1069,7 @@ public sealed partial class BlockLayoutEngine
             _memoUsed++;
         }
 
-        _memo[i] = new FlexMemo { Gen = _memoGen, Box = box, W = w, H = h, CW = cw, CH = ch, X = x, Y = y, ResH = resH, ResBase = resBase };
+        _memo[i] = new FlexMemo { Gen = _memoGen, Box = box, W = w, H = h, CW = cw, CH = ch, X = x, Y = y, ResH = resH, ResBase = resBase, Ask = ask };
     }
 
     // Rebuilds the table from its live entries, larger when they fill more than a quarter of it.

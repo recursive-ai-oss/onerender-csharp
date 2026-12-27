@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using OneRender.Style;
 
 namespace OneRender.Tree;
@@ -23,11 +24,16 @@ public sealed partial class BoxTree
     {
         StyledTree st = Styled;
         _count = 0;
+        Reserve(st.Count);
         _limitReported = false;
         _structMode = false;
         _regenBox = -1;
+        _structContainer = -1;
+        _structAddedCount = 0;
+        _structGoneCount = 0;
         _freeBoxCount = 0;
         _twin.Clear();
+        _foreignFrames.Clear();
         _twinOrigin.Clear();
         _spanOverride.Clear();
         _rubyBoxes = 0;
@@ -77,6 +83,40 @@ public sealed partial class BoxTree
         }
     }
 
+    // The rows Visit derives are made in methods of their own: a method clears its large value locals on entry, and every node of every
+    // build passes through Visit.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static StyleId InlineBlockStyle(StyledTree st, StyleId sid)
+    {
+        ComputedValues v = st.Styles[sid];
+        v.Display = new DisplayType(OuterDisplay.Inline, InnerDisplay.FlowRoot);
+        return st.Styles.Derive(sid, in v);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static StyleId SkippedTextStyle(StyledTree st, StyleId sid)
+    {
+        ComputedValues v = st.Styles[sid];
+        v.Visibility = VisibilityKind.Hidden;
+        v.InSkippedSubtree = true;
+        v.ContentVisibility = ContentVisibilityKind.Visible;
+        return st.Styles.Derive(sid, in v);
+    }
+
+    // Inside combined text an inline box is set horizontally, with the cell's line and spacing.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static StyleId InCombinedStyle(StyledTree st, StyleId sid, StyleId cell)
+    {
+        ComputedValues v = st.Styles[sid];
+        ref readonly ComputedValues pv = ref st.Styles[cell];
+        v.WritingMode = WritingModeKind.HorizontalTb;
+        v.Direction = DirectionKind.Ltr;
+        v.LineHeight = pv.LineHeight;
+        v.LetterSpacing = pv.LetterSpacing;
+        v.TextWrapMode = pv.TextWrapMode;
+        return st.Styles.Derive(sid, in v);
+    }
+
     private void Visit(int s)
     {
         StyledTree st = Styled;
@@ -107,10 +147,7 @@ public sealed partial class BoxTree
                     {
                         // Text of a block that inherits `all` is combined as a run of its own (CSS Writing Modes 4 §9.1).
                         StyleId cellSid = CombinedCellStyle(st, sid);
-                        ComputedValues cellValues = st.Styles[cellSid];
-                        cellValues.Display = new DisplayType(OuterDisplay.Inline, InnerDisplay.FlowRoot);
-                        StyleId boxSid = st.Styles.Derive(cellSid, in cellValues);
-                        int cell = NewBox(BoxKind.Container, BoxLevel.Inline, FormattingContext.FlowRoot, BoxTraits.CombinedText, boxSid, _node[parentBox], parentBox);
+                        int cell = NewBox(BoxKind.Container, BoxLevel.Inline, FormattingContext.FlowRoot, BoxTraits.CombinedText, InlineBlockStyle(st, cellSid), _node[parentBox], parentBox);
                         if (cell >= 0)
                         {
                             _childLayout[cell] = (byte)ChildLayout.Inline;
@@ -127,11 +164,7 @@ public sealed partial class BoxTree
                     if (st.Styles[sid].SkipsContents)
                     {
                         // Text directly in a content-visibility: hidden element shares its style: it stays laid out, but hidden (Containment 2 section 3.2).
-                        ComputedValues hv = st.Styles[sid];
-                        hv.Visibility = VisibilityKind.Hidden;
-                        hv.InSkippedSubtree = true;
-                        hv.ContentVisibility = ContentVisibilityKind.Visible;
-                        sid = st.Styles.Derive(sid, in hv);
+                        sid = SkippedTextStyle(st, sid);
                     }
 
                     int t = NewBox(BoxKind.Text, BoxLevel.Inline, FormattingContext.None, BoxTraits.None, sid, s, parentBox);
@@ -162,13 +195,7 @@ public sealed partial class BoxTree
             if (pv.WritingMode == WritingModeKind.HorizontalTb && pv.TextCombineUpright != TextCombineKind.None
                 && ((_flags[parentBox] & (ushort)BoxTraits.CombinedText) != 0 || (BoxKind)_kind[parentBox] == BoxKind.Inline))
             {
-                ComputedValues hv = v;
-                hv.WritingMode = WritingModeKind.HorizontalTb;
-                hv.Direction = DirectionKind.Ltr;
-                hv.LineHeight = pv.LineHeight;
-                hv.LetterSpacing = pv.LetterSpacing;
-                hv.TextWrapMode = pv.TextWrapMode;
-                sid = st.Styles.Derive(sid, in hv);
+                sid = InCombinedStyle(st, sid, new StyleId(_style[parentBox]));
                 v = ref st.Styles[sid];
             }
         }
@@ -195,18 +222,18 @@ public sealed partial class BoxTree
         }
 
         ReplacedKind replaced = st.ReplacedOf(s);
-        bool isBr = kind == StyledNodeKind.Element && replaced == ReplacedKind.None && st.IsLineBreakElement(s);
+        bool isBr = kind == StyledNodeKind.Element && replaced == ReplacedKind.None && st.TagNameOf(s).Equals("br", StringComparison.Ordinal);
         if (d.IsContents)
         {
             // CSS Display 3 §2.5: the element generates no box and its children are generated as if they were its parent's children;
             // replaced elements and br have no children to promote, so they generate nothing.
-            if (replaced == ReplacedKind.None && !isBr && (kind == StyledNodeKind.Element || (kind is StyledNodeKind.Before or StyledNodeKind.After && st.FirstChildOf(s) >= 0)))
+            if (replaced == ReplacedKind.None && !isBr && (kind == StyledNodeKind.Element || (kind is StyledNodeKind.Before or StyledNodeKind.After or StyledNodeKind.ScrollMarker && st.FirstChildOf(s) >= 0)))
             {
                 PushFrame(s, st.FirstChildOf(s), -1, -1);
             }
-            else if (kind is StyledNodeKind.Before or StyledNodeKind.After && parentBox >= 0 && !st.TextOf(s).IsEmpty)
+            else if (kind is StyledNodeKind.Before or StyledNodeKind.After or StyledNodeKind.ScrollMarker && parentBox >= 0 && !st.TextOf(s).IsEmpty)
             {
-                // The generated string of a ::before or ::after that computes to display: contents is its only child, so the text is
+                // The generated string of a ::before, ::after or ::scroll-marker that computes to display: contents is its only child, so the text is
                 // generated in the pseudo-element's place (CSS Display 3 section 2.5).
                 int gt = NewBox(BoxKind.Text, BoxLevel.Inline, FormattingContext.None, BoxTraits.None, sid, s, parentBox);
                 if (gt >= 0)
@@ -216,6 +243,13 @@ public sealed partial class BoxTree
             }
 
             return;
+        }
+
+        if (isBr)
+        {
+            // HTML rendering section 15.3.1 makes a br a newline. Browsers keep it one under any display the author gives it (display: none
+            // and contents, handled above, remove it), so no other value reaches the box tree.
+            d = DisplayType.Inline;
         }
 
         // CSS Writing Modes 3 §3.1: an inline box whose block flow direction differs from its parent's computes to inline-block.
@@ -267,6 +301,12 @@ public sealed partial class BoxTree
 
         bool outOfFlow = v.IsOutOfFlow;
         BoxTraits flags = outOfFlow ? BoxTraits.OutOfFlow : BoxTraits.None;
+        if (d.Outside == OuterDisplay.Block && d.Inside is InnerDisplay.Flow or InnerDisplay.FlowRoot && !outOfFlow && InlinizedByRuby(parentBox))
+        {
+            // CSS Ruby 1 section 2: the in-flow content of ruby boxes is inlinized, all the way down.
+            d = new DisplayType(OuterDisplay.Inline, d.Inside, d.IsListItem);
+        }
+
         if (combinedCell)
         {
             flags |= BoxTraits.CombinedText;
@@ -399,6 +439,7 @@ public sealed partial class BoxTree
             _flags[placeParent] |= (ushort)BoxTraits.RubyOrphans;
         }
 
+        int leafBlockFrame = _top + 1;
         MakeFirstLineTwin(b, st.FirstLineOf(s), s);
         if (bk == BoxKind.Container && !st.FirstLineBackgroundOf(s).IsNone)
         {
@@ -409,6 +450,12 @@ public sealed partial class BoxTree
                 _twinOrigin[bgBox] = b;
             }
         }
+        if (bk == BoxKind.Replaced && replaced == ReplacedKind.Svg && st.FirstChildOf(s) >= 0)
+        {
+            // The foreignObject boxes of an inline svg (SVG 2 §13.5) hang off the svg's box; layout places them once its size is known.
+            PushFrame(s, st.FirstChildOf(s), b, -1);
+        }
+
         if (bk is BoxKind.Container or BoxKind.Inline)
         {
             bool hasChildren = kind is StyledNodeKind.Element or StyledNodeKind.SliderContainer or StyledNodeKind.SliderTrack or StyledNodeKind.SliderThumb || st.FirstChildOf(s) >= 0;
@@ -441,11 +488,26 @@ public sealed partial class BoxTree
                 }
             }
         }
+        else if (splitBase >= 0)
+        {
+            // A block with no frame of its own (an img, say) splits the inline boxes as soon as it is generated.
+            MakeContinuations(splitBase, leafBlockFrame);
+        }
     }
 
     // HTML rendering section 15.5.4: the contents of a closed details element are not rendered, so they have no boxes and every query for
     // them answers with an empty rectangle. (An author's content-visibility: hidden keeps its contents laid out; see ComputedValues.SkipsContents.)
-    private bool ContentsNotRendered(int s) => (StyledNodeKind)Styled.KindOf(s) == StyledNodeKind.Element && Styled.Styles[Styled.StyleOf(s)] is { DetailsClosed: true, SkipsContents: true };
+    private bool ContentsNotRendered(int s)
+    {
+        if ((StyledNodeKind)Styled.KindOf(s) != StyledNodeKind.Element)
+        {
+            return false;
+        }
+
+        // Read in place: a pattern on the returned row would copy all of it for every element.
+        ref readonly ComputedValues v = ref Styled.Styles[Styled.StyleOf(s)];
+        return v.DetailsClosed && v.SkipsContents;
+    }
 
     private static int BlockFlowOf(WritingModeKind m) => m switch
     {
@@ -1143,7 +1205,9 @@ public sealed partial class BoxTree
         for (int c = _first[box]; c >= 0;)
         {
             int next = _next[c];
-            if ((BoxKind)_kind[c] == BoxKind.Text)
+            // A br is inline content like the text around it, so it joins the run's anonymous item (it breaks the line inside it).
+            bool lineBreak = (BoxKind)_kind[c] == BoxKind.LineBreak;
+            if ((BoxKind)_kind[c] == BoxKind.Text || lineBreak)
             {
                 if (runHead < 0)
                 {
@@ -1151,7 +1215,7 @@ public sealed partial class BoxTree
                 }
 
                 runTail = c;
-                anyText |= !IsWhiteSpaceOnly(c);
+                anyText |= !lineBreak && !IsWhiteSpaceOnly(c);
             }
             else if (runHead >= 0)
             {

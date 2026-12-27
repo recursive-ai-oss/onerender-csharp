@@ -113,6 +113,14 @@ public sealed partial class BlockLayoutEngine
         return Math.Max(0, bb ? r - it.PBMain : r);
     }
 
+    // A width as a content size beside the box's scrollbar, where ph holds the gutter. A scrollbar comes out of a given width and never adds
+    // to it (CSS Overflow 3 section 3): a border box narrower than the bar stays that narrow. Content sizes leave the gutter out, so for such
+    // a box they go below zero, down to the gutter's width.
+    private double ResolveWidthBesideGutter(Box c, Length l, double containing, double ph, double gutter, BoxSizingKind sizing, double available, bool isMin) =>
+        gutter > 0 && l.Kind is LengthKind.Px or LengthKind.Percent or LengthKind.Calc
+            ? ResolveWidthLength(c, l, containing, ph - gutter, sizing, available, isMin, gutterInPadding: true) - gutter
+            : ResolveWidthLength(c, l, containing, ph, sizing, available, isMin, gutterInPadding: true);
+
     private static double Clamp(double v, double min, double max) => Math.Max(min, Math.Min(max, v));
 
     /// <summary>Flexbox §9.1 to §9.2: collects the items and settles everything about them that needs no layout.</summary>
@@ -126,17 +134,24 @@ public sealed partial class BlockLayoutEngine
         double cw = fr.ContentWidth;
         fx.CW = cw;
         fx.SpecH = fr.SpecH;
+        // Flexbox §9.8: the used height of a flexed item of an indefinite column is not one a percentage of its content can resolve against.
         fx.MinH = fr.MinH;
         fx.MaxH = fr.MaxH;
+        fx.RatioCross = Math.Max(fr.MinH, Math.Min(fr.MaxH, fr.RatioH));
         bool rtl = v.Direction == DirectionKind.Rtl;
         FlexDirectionKind dir = v.FlexDirection;
         bool row = dir is FlexDirectionKind.Row or FlexDirectionKind.RowReverse;
         fx.Row = row;
+        // CSS Sizing 4 §5.1: a column container whose height comes from its preferred aspect ratio is as definite for its items' percentages.
+        double pctBasis = !row && double.IsNaN(fr.SpecH) ? fx.RatioCross : fr.SpecH;
+        fx.PctH = (fr.Flags & FrameFlags.PercentHeightIndefinite) != 0 ? double.NaN : pctBasis;
         fx.Rtl = rtl;
         fx.DirRev = dir is FlexDirectionKind.RowReverse or FlexDirectionKind.ColumnReverse;
         fx.MainRev = row ? fx.DirRev ^ rtl : fx.DirRev;
         fx.Wrap = v.FlexWrap != FlexWrapKind.NoWrap;
-        fx.WrapRev = v.FlexWrap == FlexWrapKind.WrapReverse;
+        fx.WrapRev = v.FlexWrap is FlexWrapKind.WrapReverse or FlexWrapKind.BalanceReverse;
+        fx.Balance = v.FlexWrap is FlexWrapKind.Balance or FlexWrapKind.BalanceReverse;
+        fx.MinLines = v.Ext.FlexLineCountM1 + 1;
         fx.CrossRev = row ? fx.WrapRev : rtl ^ fx.WrapRev;
         if (v.Ext.MarginTrim != 0)
         {
@@ -147,7 +162,7 @@ public sealed partial class BlockLayoutEngine
             fx.TrimCE = row ? (fx.CrossRev ? trimTop : trimBottom) : (fx.CrossRev ? trimLeft : trimRight);
         }
         double columnGap = GapPx(v.ColumnGap, cw);
-        double rowGap = GapPx(v.RowGap, fx.SpecH);
+        double rowGap = GapPx(v.RowGap, fx.PctH);
         fx.MainGap = row ? columnGap : rowGap;
         fx.CrossGap = row ? rowGap : columnGap;
         if (row)
@@ -205,7 +220,13 @@ public sealed partial class BlockLayoutEngine
                 Array.Resize(ref _items, _items.Length * 2);
             }
 
-            FlexPrepItem(ref fx, k, ref _items[start + n], in v);
+            // Sizing an item can lay out a flex container inside it (a box whose lines cross this one's), which takes item slots of its own:
+            // this item's slot is claimed first and filled from a copy, since those layouts may also move the arrays.
+            _itemTop = start + n + 1;
+            FlexItem item = default;
+            FlexPrepItem(ref fx, k, ref item, in v);
+            _items[start + n] = item;
+            fx = ref _fx[fi];
             n++;
         }
 
@@ -213,6 +234,17 @@ public sealed partial class BlockLayoutEngine
         fx.AbsCount = _absTop - fx.AbsStart;
         fx.ItemStart = start;
         fx.ItemCount = n;
+        fx.MainSize0 = fx.MainSize;
+        fx.CrossSize0 = fx.CrossSize;
+        for (int i = start; i < start + n; i++)
+        {
+            if ((_items[i].Flags & CollapsedFlag) != 0)
+            {
+                fx.Collapsing = true;
+                break;
+            }
+        }
+
         _itemTop = start + n;
         FlexSortByOrder(start, n);
         fx.LineStart = _lineTop;
@@ -291,12 +323,13 @@ public sealed partial class BlockLayoutEngine
         it.Grow = iv.FlexGrow;
         it.Shrink = iv.FlexShrink;
         bool borderBox = iv.BoxSizing == BoxSizingKind.BorderBox;
-        double pl = Pad(iv.PaddingLeft, cw), pr = Pad(iv.PaddingRight, cw), pt = Pad(iv.PaddingTop, cw), pb = Pad(iv.PaddingBottom, cw);
-        double ph = pl + pr + iv.BorderLeftWidth + iv.BorderRightWidth + GutterWidth(k.Index, in iv);
+        double pl = Pad(iv.PaddingLeft, cw), pr = Pad(iv.PaddingRight, cw), pt = BlockPad(iv.PaddingTop, cw), pb = BlockPad(iv.PaddingBottom, cw);
+        double gutter = GutterWidth(k.Index, in iv);
+        double ph = pl + pr + iv.BorderLeftWidth + iv.BorderRightWidth + gutter;
         double pv = pt + pb + iv.BorderTopWidth + iv.BorderBottomWidth;
         bool mlA = iv.MarginLeft.IsAuto, mrA = iv.MarginRight.IsAuto, mtA = iv.MarginTop.IsAuto, mbA = iv.MarginBottom.IsAuto;
         double mL = mlA ? 0 : MarginPx(iv.MarginLeft, cw), mR = mrA ? 0 : MarginPx(iv.MarginRight, cw);
-        double mT = mtA ? 0 : MarginPx(iv.MarginTop, cw), mB = mbA ? 0 : MarginPx(iv.MarginBottom, cw);
+        double mT = mtA ? 0 : BlockMargin(iv.MarginTop, cw), mB = mbA ? 0 : BlockMargin(iv.MarginBottom, cw);
         int mask = 0;
         if (row)
         {
@@ -328,6 +361,7 @@ public sealed partial class BlockLayoutEngine
             }
 
             it.PBMain = ph;
+            it.MainGutter = gutter;
             it.PBCross = pv;
         }
         else
@@ -367,27 +401,53 @@ public sealed partial class BlockLayoutEngine
         it.OME = it.ME;
         it.OCS = it.CS;
         it.OCE = it.CE;
-        AlignKind a = iv.AlignSelf == AlignKind.Auto ? cv.AlignItems : iv.AlignSelf;
-        it.AlignOv = iv.AlignSelf == AlignKind.Auto ? cv.AlignItemsOverflow : iv.AlignSelfOverflow;
+        bool ownAlign = iv.AlignSelf != AlignKind.Auto && !cv.Ext.LegacyBox;
+        AlignKind a = ownAlign ? iv.AlignSelf : cv.AlignItems;
+        it.AlignOv = ownAlign ? iv.AlignSelfOverflow : cv.AlignItemsOverflow;
         if (a == AlignKind.Normal)
         {
             a = AlignKind.Stretch;
         }
 
-        if (!row && a is AlignKind.Baseline or AlignKind.LastBaseline)
+        // Box Alignment 3 §9.1: an item shares its own baseline along the cross axis when its lines run along the main axis. A column of
+        // horizontal text has no baseline to share there, so those items are synthesized from their border boxes and still share it. Any other
+        // column item falls back to the start edge of the writing mode for a first baseline and the end edge for a last one (§9.3).
+        bool crossVertical = (cv.OwnFrame == FlowFrame.HorizontalTb) == row;
+        bool alongMain = (iv.OwnFrame != FlowFrame.HorizontalTb) != crossVertical;
+        if (!row && a is AlignKind.Baseline or AlignKind.LastBaseline && !alongMain
+            && (cv.WritingMode != WritingModeKind.HorizontalTb || iv.WritingMode != WritingModeKind.HorizontalTb))
         {
-            // Baselines are only shared along the cross axis of a row container; a column falls back to flex-start (Flexbox §8.3).
-            a = AlignKind.FlexStart;
+            a = iv.WritingMode != cv.WritingMode ? AlignKind.FlexStart : a == AlignKind.Baseline ? AlignKind.Start : AlignKind.End;
         }
 
         it.Align = a;
-        if (a == AlignKind.Baseline)
+        if (iv.Visibility == VisibilityKind.Collapse)
         {
-            it.Flags |= BaselineFlag;
+            it.Flags |= CollapsedFlag;
         }
-        else if (a == AlignKind.LastBaseline)
+
+        // Flexbox 1 §8.3: with an auto margin in the cross axis align-self has no effect, so the item shares no baseline.
+        if (a is AlignKind.Baseline or AlignKind.LastBaseline && (mask & 12) == 0)
         {
-            it.Flags |= BaselineFlag | LastBaselineFlag;
+            bool last = a == AlignKind.LastBaseline;
+            it.Flags |= last ? BaselineFlag | LastBaselineFlag : BaselineFlag;
+            // Items whose baselines lie on the same side share one group (§9.3): an item's first baseline sits at its block-start side, its
+            // last one at the other. An item with a synthesized baseline goes with the container.
+            bool end = last;
+            if (alongMain)
+            {
+                bool lowSide = StartIsLow(iv.OwnFrame, iv.Direction == DirectionKind.Rtl, crossVertical) != last;
+                end = lowSide != StartIsLow(cv.OwnFrame, cv.Direction == DirectionKind.Rtl, crossVertical);
+                if (!row)
+                {
+                    it.Flags |= MeasureBaselineFlag;
+                }
+            }
+
+            if (end)
+            {
+                it.Flags |= BaselineEndFlag;
+            }
         }
 
         bool replaced = k.Kind == BoxKind.Replaced;
@@ -396,38 +456,96 @@ public sealed partial class BlockLayoutEngine
             it.Flags |= ReplacedFlag;
         }
 
-        bool scroll = iv.IsScrollContainer;
+        // An element whose content is an image (CSS Content 3 §2) is drawn by browsers as a block container around the image, so a scroll
+        // value of overflow does not take its automatic minimum size down to 0 (Flexbox 1 §4.5); svg and img items still do.
+        bool scroll = iv.IsScrollContainer && !(replaced && iv.ContentImage.Kind != ImageSourceKind.None);
         if (scroll)
         {
             it.Flags |= ScrollFlag;
         }
 
-        double availInner = Math.Max(0, cw - mL - mR - ph);
-        double wS = ResolveWidthLength(k, iv.Width, cw, ph, iv.BoxSizing, availInner, false);
-        double wMin = ResolveWidthLength(k, iv.MinWidth, cw, ph, iv.BoxSizing, availInner, true);
-        double wMax = ResolveWidthLength(k, iv.MaxWidth, cw, ph, iv.BoxSizing, availInner, false);
+        // Flexbox 2 section 6.1: with flex-line-count N the room the items of a wrapping column are measured in is one of N equal shares of the
+        // cross size less the N - 1 gaps; percentages still resolve against the container.
+        double shareW = !row && fx.Wrap && fx.MinLines > 1 ? Math.Max(0, (cw - ((fx.MinLines - 1) * fx.CrossGap)) / fx.MinLines) : cw;
+        double availInner = Math.Max(-gutter, shareW - mL - mR - ph);
+        // The least a content size can be: below zero the gutter gives way (see ResolveWidthBesideGutter).
+        double mainFloor = row ? -gutter : 0, crossFloor = row ? 0 : -gutter;
+        double wS = ResolveWidthBesideGutter(k, iv.Width, cw, ph, gutter, iv.BoxSizing, availInner, false);
+        // In a column the width is the cross axis, where the automatic minimum is 0: calc-size(auto, ...) works on that.
+        if (!row && AutoBasedCalcMin(iv.MinWidth))
+        {
+            _calcSizeAuto = 0;
+        }
+
+        double wMin = ResolveWidthBesideGutter(k, iv.MinWidth, cw, ph, gutter, iv.BoxSizing, availInner, true);
+        _calcSizeAuto = double.NaN;
+        double wMax = ResolveWidthBesideGutter(k, iv.MaxWidth, cw, ph, gutter, iv.BoxSizing, availInner, false);
+
+        if (k.Kind == BoxKind.Container && k.Context == FormattingContext.Table)
+        {
+            // CSS Tables 3 section 4.1 and 5: a table is never narrower than its min-content width, whatever width, min-width or max-width
+            // (or flexing) asks for.
+            GetIntrinsic(k, out double tableMin, out _);
+            if (!double.IsNaN(wS))
+            {
+                wS = Math.Max(wS, tableMin);
+            }
+
+            wMin = double.IsNaN(wMin) ? tableMin : Math.Max(wMin, tableMin);
+            if (!double.IsNaN(wMax))
+            {
+                wMax = Math.Max(wMax, tableMin);
+            }
+        }
+
         double marginsV = (double.IsNaN(mT) ? 0 : mT) + (double.IsNaN(mB) ? 0 : mB);
-        double hS = HeightLen(iv.Height, fx.SpecH, pv, borderBox, marginsV);
-        double hMin = HeightLen(iv.MinHeight, fx.SpecH, pv, borderBox, marginsV);
-        double hMax = HeightLen(iv.MaxHeight, fx.SpecH, pv, borderBox, marginsV);
+        double hS = HeightLen(iv.Height, fx.PctH, pv, borderBox, marginsV);
+        double hMin = HeightLen(iv.MinHeight, fx.PctH, pv, borderBox, marginsV);
+        double hMax = HeightLen(iv.MaxHeight, fx.PctH, pv, borderBox, marginsV);
         double mainS = row ? wS : hS;
         double crossS = row ? (iv.HeightIsIntrinsic ? double.NaN : hS) : iv.WidthIsIntrinsic ? double.NaN : wS;
         double minMain = row ? wMin : hMin, maxMain = row ? wMax : hMax;
         double minCross = row ? hMin : wMin, maxCross = row ? hMax : wMax;
-        bool minAuto = row ? iv.MinWidth.Kind == LengthKind.Auto : iv.MinHeight.Kind == LengthKind.Auto;
+        // CSS Sizing 3 §5.1: in the block axis (a column's main axis) min-content, max-content and fit-content are the same as auto.
+        bool minAuto = row ? iv.MinWidth.Kind == LengthKind.Auto : iv.MinHeight.Kind is LengthKind.Auto or LengthKind.MinContent or LengthKind.MaxContent or LengthKind.FitContent or LengthKind.FitContentPx or LengthKind.FitContentPercent;
         // CSS Values 5: min-width: calc-size(auto, ...) works on the automatic minimum size, so that is computed first and the calculation applied to it.
         minAuto |= AutoBasedCalcMin(row ? iv.MinWidth : iv.MinHeight);
+        if (!row && iv.MinHeight.Kind is LengthKind.MinContent or LengthKind.MaxContent or LengthKind.FitContent or LengthKind.FitContentPx or LengthKind.FitContentPercent)
+        {
+            // An explicit intrinsic minimum is the content size, which a smaller max-height does not hold down (CSS Sizing 3 §5.1: it is not the
+            // automatic minimum, which Flexbox §4.5 clamps).
+            it.Flags |= MinKeywordFlag;
+        }
+        it.Flags &= ~CrossStretchFlag;
+        if ((row ? iv.Height : iv.Width).Kind == LengthKind.Stretch && (it.AutoMask & 12) == 0 && (fx.Wrap || double.IsNaN(crossS)))
+        {
+            // CSS Sizing 4 §4.2: a stretch cross size fills the item's flex line, as align-self: stretch does with an auto one (observed in
+            // Chrome). Against a definite container it still counts as that size while the line is measured.
+            it.Align = AlignKind.Stretch;
+            it.Flags |= CrossStretchFlag;
+        }
+
+        if (it.Align == AlignKind.Stretch && double.IsNaN(crossS) && (row ? iv.Height : iv.Width) is var cross
+            && !(row ? iv.HeightIsIntrinsic : iv.WidthIsIntrinsic)
+            && (cross.Kind is LengthKind.Percent or LengthKind.Calc || (cross.IsIntrinsicKeyword && cross.Kind != LengthKind.Stretch)))
+        {
+            // Flexbox §8.3: stretch needs a computed cross size of auto; a percentage that behaves as auto (its basis is indefinite) is not auto,
+            // and neither is a sizing keyword such as fit-content.
+            it.Align = AlignKind.FlexStart;
+        }
+
         it.MainSpec = mainS;
         it.RatioMain = double.NaN;
         it.CrossStyle = crossS;
-        it.MinC = double.IsNaN(minCross) ? 0 : minCross;
+        it.MinC = double.IsNaN(minCross) ? crossFloor : minCross;
         it.MaxC = double.IsNaN(maxCross) ? double.PositiveInfinity : maxCross;
         it.MaxM = double.IsNaN(maxMain) ? double.PositiveInfinity : maxMain;
 
         double rw = 0, rh = 0;
         if (replaced)
         {
-            double stretchH = row && !double.IsNaN(fx.SpecH) ? Math.Max(0, fx.SpecH - marginsV - pv) : double.NaN;
+            double definiteH = double.IsNaN(fx.SpecH) && !fx.Wrap ? fx.RatioCross : fx.SpecH;
+            double stretchH = row && !double.IsNaN(definiteH) ? Math.Max(0, definiteH - marginsV - pv) : double.NaN;
             ReplacedContentSize(k, in iv, cw, fx.SpecH, ph, pv, availInner, out rw, out rh, stretchH);
         }
 
@@ -466,12 +584,12 @@ public sealed partial class BlockLayoutEngine
                     _calcSizeAuto = double.IsNaN(mainS) ? basisMax : mainS;
                 }
 
-                basis = ResolveWidthLength(k, fb, cw, ph, iv.BoxSizing, availInner, false);
+                basis = ResolveWidthBesideGutter(k, fb, cw, ph, gutter, iv.BoxSizing, availInner, false);
                 _calcSizeAuto = double.NaN;
             }
             else
             {
-                basis = HeightLen(fb, fx.SpecH, pv, borderBox);
+                basis = HeightLen(fb, fx.PctH, pv, borderBox);
             }
         }
 
@@ -497,11 +615,13 @@ public sealed partial class BlockLayoutEngine
         if (double.IsNaN(crossForRatio) && ratio > 0 && it.Align == AlignKind.Stretch && (mask & 12) == 0 && !fx.Wrap)
         {
             // Flexbox §9.8 (definite sizes): the stretched cross size of a single-line container with a definite cross size is definite.
-            double contCross = row ? fx.SpecH : cw;
+            // A height that comes from the container's preferred aspect ratio is just as definite for an image, whose size does not
+            // depend on its content (CSS Sizing 4 section 5.1).
+            double contCross = row ? (double.IsNaN(fx.SpecH) && !fx.Wrap && replaced ? fx.RatioCross : fx.SpecH) : cw;
             if (!double.IsNaN(contCross))
             {
                 double boxCross = Math.Max(0, contCross - it.CS - it.CE);
-                crossForRatio = borderBox ? boxCross : Math.Max(0, boxCross - it.PBCross);
+                crossForRatio = Clamp(Math.Max(0, boxCross - it.PBCross), it.MinC, it.MaxC);
             }
         }
 
@@ -534,7 +654,7 @@ public sealed partial class BlockLayoutEngine
         {
             baseSize = basis;
         }
-        else if (replaced && double.IsNaN(crossS) && ratio > 0 && !double.IsNaN(crossForRatio) && ratio != iv.AspectRatio)
+        else if (replaced && double.IsNaN(crossS) && ratio > 0 && !double.IsNaN(crossForRatio))
         {
             // Flexbox §9.8: a stretched item's cross size is definite, so the natural ratio carries it to the main size.
             baseSize = Math.Max(0, row ? crossForRatio * ratio : crossForRatio / ratio);
@@ -542,6 +662,14 @@ public sealed partial class BlockLayoutEngine
         else if (replaced)
         {
             baseSize = row ? rw : rh;
+            // Flexbox 1 section 9.2: the flex base size is not held by the item's own minimum. With nothing but a main minimum in the way, it is
+            // the natural size; the minimum then applies to the hypothetical size and to the flexed one.
+            double natural = row ? k.Node.ScaledNaturalWidth : k.Node.ScaledNaturalHeight;
+            if (double.IsNaN(mainS) && double.IsNaN(crossS) && it.MinC == 0 && double.IsPositiveInfinity(it.MaxC) && minMain > natural && natural > 0
+                && iv.Frame == FlowFrame.HorizontalTb && !iv.HasSizeContainment && !k.Node.NaturalIsDefault)
+            {
+                baseSize = natural;
+            }
         }
         else if (ratio > 0 && !double.IsNaN(crossForRatio))
         {
@@ -549,6 +677,11 @@ public sealed partial class BlockLayoutEngine
             double crossBox = ratioBorderBox ? crossForRatio + it.PBCross : crossForRatio;
             double mainBox = row ? crossBox * ratio : crossBox / ratio;
             baseSize = Math.Max(0, ratioBorderBox ? mainBox - it.PBMain : mainBox);
+        }
+        else if (row && IsOrthogonalFlowRoot(k) && it.Align == AlignKind.Stretch && (mask & 12) == 0 && !fx.Wrap && !double.IsNaN(fx.SpecH))
+        {
+            // Flexbox §9.8: the stretched cross size of an orthogonal item is definite, so its content is measured at that line length.
+            baseSize = OrthogonalContentWidth(k, Math.Max(0, fx.SpecH - it.CS - it.CE - it.PBCross));
         }
         else if (row)
         {
@@ -561,21 +694,32 @@ public sealed partial class BlockLayoutEngine
             needBaseTrial = true;
         }
 
-        it.Base = Math.Max(0, baseSize);
+        it.Base = Math.Max(mainFloor, baseSize);
 
         // Flexbox §4.5: the automatic minimum size.
         if (minAuto)
         {
             if (scroll)
             {
-                it.MinM = 0;
+                it.MinM = AutoBasedCalcMin(row ? iv.MinWidth : iv.MinHeight) ? ApplyCalcMin(in it, row, 0) : mainFloor;
             }
             else if (row)
             {
                 GetIntrinsic(k, out double imin, out _);
                 if (replaced)
                 {
-                    imin = rw;
+                    // A replaced item whose width is auto and whose minimum height gives it a width through its ratio has that width as its
+                    // content size suggestion (Flexbox section 4.5, CSS Sizing 4 section 5.1).
+                    imin = double.IsNaN(crossS) && ratio > 0 && it.MinC > 0 ? (ratioBorderBox ? ((it.MinC + it.PBCross) * ratio) - it.PBMain : it.MinC * ratio) : rw;
+                    if (ratio > 0 && !double.IsNaN(crossForRatio) && !(double.IsNaN(crossS) && it.MinC > 0))
+                    {
+                        // Flexbox §4.5 and §9.8: a definite cross size (the style's, or a stretched item's) held by the minimum and maximum
+                        // cross sizes gives, through the ratio, the width the content needs (CSS Sizing 4 §5.1).
+                        double cc = Clamp(crossForRatio, it.MinC, it.MaxC);
+                        double cbox = ratioBorderBox ? cc + it.PBCross : cc;
+                        double mbox = cbox * ratio;
+                        imin = Math.Max(0, ratioBorderBox ? mbox - it.PBMain : mbox);
+                    }
                 }
                 else if (IsOrthogonalFlowRoot(k))
                 {
@@ -597,7 +741,23 @@ public sealed partial class BlockLayoutEngine
             else if (replaced)
             {
                 double spec = double.IsNaN(mainS) ? double.PositiveInfinity : mainS;
-                it.MinM = ApplyCalcMin(in it, row, Math.Min(Math.Min(spec, rh), it.MaxM));
+                // Flexbox section 4.5: with a preferred ratio and a definite cross size the content size suggestion is the main size that ratio
+                // gives, not the natural one (and not the specified height, which is the specified size suggestion).
+                double contentSize = rh;
+                if (!double.IsNaN(ratioMain) && !double.IsNaN(crossForRatio))
+                {
+                    // The cross size (a stretched item's is definite, Flexbox §9.8) reaches the ratio held by its minimum and maximum
+                    // (Flexbox section 4.5, transferred size suggestion).
+                    double cc = Clamp(crossForRatio, it.MinC, it.MaxC);
+                    double cbox = ratioBorderBox ? cc + it.PBCross : cc;
+                    contentSize = Math.Max(0, ratioBorderBox ? (cbox / ratio) - it.PBMain : cbox / ratio);
+                }
+                it.MinM = ApplyCalcMin(in it, row, Math.Min(Math.Min(spec, contentSize), it.MaxM));
+            }
+            else if (iv.HeightIsIntrinsic && !double.IsNaN(mainS))
+            {
+                // A form control's own height is its content size (it has no children to measure), so it is its automatic minimum.
+                it.MinM = ApplyCalcMin(in it, row, Math.Min(mainS, it.MaxM));
             }
             else
             {
@@ -606,7 +766,21 @@ public sealed partial class BlockLayoutEngine
         }
         else
         {
-            it.MinM = double.IsNaN(minMain) ? 0 : minMain;
+            it.MinM = double.IsNaN(minMain) ? mainFloor : minMain;
+        }
+
+        if (!row && k.Kind == BoxKind.Container && k.Context == FormattingContext.Table && !scroll)
+        {
+            // CSS Tables 3 §3.2 and §4: a table is never shorter than its rows need, whatever min-height and height say, so the content
+            // height is a floor for it (on top of an explicit minimum).
+            it.Flags |= NeedMinTrial | TableMinFlag;
+            double def = double.IsNaN(basis) ? (iv.FlexBasisContent || iv.FlexBasis.Kind != LengthKind.Auto ? double.NaN : mainS) : basis;
+            if (!double.IsNaN(def))
+            {
+                it.Flags |= NeedBaseTrial | TableCapFlag;
+                it.TableDef = def;
+            }
+            it.MinExplicit = double.IsNaN(minMain) ? 0 : minMain;
         }
 
         if (needBaseTrial || (it.Flags & BasisCalcFlag) != 0)
@@ -708,7 +882,7 @@ public sealed partial class BlockLayoutEngine
                 double content = Math.Max(0, it.TrialH - it.PBMain);
                 if ((it.Flags & NeedBaseTrial) != 0)
                 {
-                    it.Base = (it.Flags & BasisCalcFlag) != 0 ? CalcBasisColumn(in it, content, fx.SpecH) : content;
+                    it.Base = (it.Flags & TableCapFlag) != 0 ? it.TableDef + it.TrialCaps : (it.Flags & BasisCalcFlag) != 0 ? CalcBasisColumn(in it, content, fx.SpecH) : content;
                 }
 
                 if ((it.Flags & NeedMinTrial) != 0)
@@ -716,7 +890,9 @@ public sealed partial class BlockLayoutEngine
                     double spec = double.IsNaN(it.MainSpec) ? double.PositiveInfinity : it.MainSpec;
                     // With a preferred ratio and a definite cross size the content size suggestion also holds the size the ratio gives.
                     double suggestion = Math.Min(double.IsNaN(it.RatioMain) ? content : Math.Max(content, it.RatioMain), it.RatioMaxMain);
-                    it.MinM = ApplyCalcMin(in it, fx.Row, Math.Min(Math.Min(spec, suggestion), it.MaxM));
+                    it.MinM = (it.Flags & TableMinFlag) != 0
+                        ? Math.Max(it.MinExplicit, content)
+                        : ApplyCalcMin(in it, fx.Row, Math.Min(Math.Min(spec, suggestion), (it.Flags & MinKeywordFlag) != 0 ? double.PositiveInfinity : it.MaxM));
                 }
             }
 
@@ -734,12 +910,16 @@ public sealed partial class BlockLayoutEngine
         // With margin-trim the item that ends a line has its main-end margin discarded and the one that starts it its main-start margin, so a
         // line's size counts the margin of the last item so far as discarded until another item joins it.
         double lastTrim = 0;
+        bool lineActive = false;
+        bool balanced = fx.Wrap && fx.Balance && n > 1 && BalanceBreaks(in fx, s, n, avail);
         for (int i = s; i < s + n; i++)
         {
             ref FlexItem it = ref _items[i];
             double outer = it.Hypo + it.PBMain + it.MS + it.ME;
             double tEnd = fx.TrimME ? it.ME : 0;
-            bool breakBefore = fx.Wrap && i > first && sum + lastTrim + fx.MainGap + outer - tEnd > avail + 1e-6;
+            bool ignored = fx.Round2 && (it.Flags & CollapsedFlag) != 0;
+            double gapHere = ignored || !lineActive ? 0 : fx.MainGap;
+            bool breakBefore = fx.Wrap && i > first && !ignored && (balanced ? _balBreak[i - s] : sum + lastTrim + gapHere + outer - tEnd > avail + 1e-6);
             if (breakBefore)
             {
                 AddLine(lineStart + lines++, first, i - first, sum);
@@ -747,6 +927,8 @@ public sealed partial class BlockLayoutEngine
                 first = i;
                 sum = 0;
                 lastTrim = 0;
+                lineActive = false;
+                gapHere = 0;
             }
 
             if (i > first)
@@ -755,7 +937,8 @@ public sealed partial class BlockLayoutEngine
             }
 
             double tStart = i == first && fx.TrimMS ? it.MS : 0;
-            sum += (i > first ? fx.MainGap : 0) + outer - tStart - tEnd;
+            sum += gapHere + outer - tStart - tEnd;
+            lineActive |= !ignored;
             lastTrim = tEnd;
         }
 
@@ -852,7 +1035,7 @@ public sealed partial class BlockLayoutEngine
         {
             ref FlexItem it = ref _items[i];
             it.Flags &= ~NeedCrossTrial;
-            if (!fx.Row)
+            if (!fx.Row || (fx.Round2 && (it.Flags & CollapsedFlag) != 0))
             {
                 continue;
             }
@@ -872,6 +1055,169 @@ public sealed partial class BlockLayoutEngine
         }
     }
 
+    private bool[] _balBreak = [];
+    private double[] _balCost = [];
+    private double[] _balSize = [];
+
+    // The most items times lines the balancing tables hold; a container past it breaks greedily like an unbalanced one.
+    private const int MaxBalanceCells = 1 << 20;
+
+    /// <summary>
+    /// Flexbox 2 §9.3 and §9.7: the line breaks of a balancing multi-line container. The line count is what greedy filling gives with item sizes
+    /// floored at zero, or the minimum line count if that is larger (and not more than the items); the items are then divided into that many
+    /// contiguous lines, none over the inner main size unless it holds one item, minimizing the sum of squared differences from the inner main
+    /// size, ties going to the most items on the first line, then the second, and so on. Sets <c>_balBreak[k]</c> when item k starts a line.
+    /// Returns false when the tables would be too large, and the caller then fills greedily.
+    /// </summary>
+    private bool BalanceBreaks(in FlexFrame fx, int s, int n, double avail)
+    {
+        if (_balSize.Length < n + 1)
+        {
+            _balSize = new double[Math.Max(n + 1, _balSize.Length * 2)];
+            _balBreak = new bool[_balSize.Length];
+        }
+
+        double[] size = _balSize;
+        for (int k = 0; k < n; k++)
+        {
+            ref FlexItem it = ref _items[s + k];
+            size[k] = Math.Max(0, it.Hypo + it.PBMain + it.MS + it.ME);
+        }
+
+        // The greedy line count with sizes floored at zero.
+        int lines = 1;
+        double run = size[0];
+        for (int k = 1; k < n; k++)
+        {
+            if (run + fx.MainGap + size[k] > avail + 1e-6)
+            {
+                lines++;
+                run = size[k];
+            }
+            else
+            {
+                run += fx.MainGap + size[k];
+            }
+        }
+
+        lines = Math.Max(lines, Math.Min(fx.MinLines, n));
+        return lines > 1 && BalanceCore(size, _balBreak, n, fx.MainGap, avail, lines);
+    }
+
+    /// <summary>
+    /// Divides <paramref name="n"/> items of the given sizes into exactly <paramref name="lines"/> contiguous lines as Flexbox 2 §9.7 asks (see
+    /// <see cref="BalanceBreaks"/>), setting <c>breaks[k]</c> when item k starts a line. An infinite <paramref name="avail"/> minimizes the
+    /// sum of squared line sizes instead, which is the same order the differences from a very large size give. False when no division exists
+    /// or the tables would be too large.
+    /// </summary>
+    private bool BalanceCore(ReadOnlySpan<double> size, bool[] breaks, int n, double gap, double avail, int lines)
+    {
+        if ((long)lines * (n + 1) > MaxBalanceCells)
+        {
+            return false;
+        }
+
+        int cells = (lines + 1) * (n + 1);
+        if (_balCost.Length < cells)
+        {
+            _balCost = new double[cells];
+        }
+
+        // best[k * (n + 1) + i]: the least squared error dividing items i.. into k lines; infinity when it cannot be done.
+        const double Inf = double.PositiveInfinity;
+        bool open = double.IsInfinity(avail);
+        int w = n + 1;
+        double[] best = _balCost;
+        for (int i = 0; i <= n; i++)
+        {
+            best[i] = i == n ? 0 : Inf;
+        }
+
+        for (int k = 1; k <= lines; k++)
+        {
+            for (int i = 0; i < n; i++)
+            {
+                double least = Inf;
+                double len = 0;
+                for (int j = i + 1; j <= n; j++)
+                {
+                    len += size[j - 1] + (j - 1 > i ? gap : 0);
+                    if (j - i > 1 && len > avail + 1e-6)
+                    {
+                        break;
+                    }
+
+                    double rest = best[((k - 1) * w) + j];
+                    if (rest == Inf)
+                    {
+                        continue;
+                    }
+
+                    double e = open ? len : avail - len;
+                    double c = (e * e) + rest;
+                    if (c < least)
+                    {
+                        least = c;
+                    }
+                }
+
+                best[(k * w) + i] = least;
+            }
+
+            best[(k * w) + n] = Inf;
+        }
+
+        if (best[(lines * w) + 0] == Inf)
+        {
+            return false;
+        }
+
+        // Walk from the front, taking at every line the longest first segment that still reaches the least total (ties to the most items).
+        Array.Clear(breaks, 0, n);
+        int at = 0;
+        for (int k = lines; k >= 1; k--)
+        {
+            double target = best[(k * w) + at];
+            int chosen = -1;
+            double len = 0;
+            double limit = 1e-9 * Math.Max(1, Math.Abs(target));
+            for (int j = at + 1; j <= n; j++)
+            {
+                len += size[j - 1] + (j - 1 > at ? gap : 0);
+                if (j - at > 1 && len > avail + 1e-6)
+                {
+                    break;
+                }
+
+                double rest = best[((k - 1) * w) + j];
+                if (rest == Inf)
+                {
+                    continue;
+                }
+
+                double e = open ? len : avail - len;
+                if (Math.Abs((e * e) + rest - target) <= limit)
+                {
+                    chosen = j;
+                }
+            }
+
+            if (chosen < 0)
+            {
+                return false;
+            }
+
+            if (at > 0)
+            {
+                breaks[at] = true;
+            }
+
+            at = chosen;
+        }
+
+        return true;
+    }
+
     private void AddLine(int index, int first, int count, double used)
     {
         if (index >= _lines.Length)
@@ -887,7 +1233,7 @@ public sealed partial class BlockLayoutEngine
     {
         ref FlexLine line = ref _lines[lineIdx];
         int a = line.First, b = line.First + line.Count;
-        double gaps = fx.MainGap * Math.Max(0, line.Count - 1);
+        double gaps = fx.MainGap * Math.Max(0, ActiveCount(in fx, in line) - 1);
         bool grow = line.MainUsed < fx.MainSize;
         double initialFree = 0;
         int unfrozen = 0;
@@ -921,7 +1267,7 @@ public sealed partial class BlockLayoutEngine
                 {
                     double f = grow ? it.Grow : it.Shrink;
                     sumFactor += f;
-                    scaledSum += it.Shrink * it.Base;
+                    scaledSum += it.Shrink * Math.Max(0, it.Base + it.MainGutter);
                 }
             }
 
@@ -953,13 +1299,15 @@ public sealed partial class BlockLayoutEngine
                 }
                 else if (scaledSum > 0)
                 {
-                    t = it.Base + remaining * (it.Shrink * it.Base) / scaledSum;
+                    t = it.Base + remaining * (it.Shrink * Math.Max(0, it.Base + it.MainGutter)) / scaledSum;
                 }
 
                 double clamped = Clamp(t, it.MinM, it.MaxM);
-                if (clamped < 0)
+                // Below zero only as far as the minimum goes there (see ResolveWidthBesideGutter).
+                double least = Math.Min(0, it.MinM);
+                if (clamped < least)
                 {
-                    clamped = 0;
+                    clamped = least;
                 }
 
                 total += clamped - t;
@@ -995,6 +1343,26 @@ public sealed partial class BlockLayoutEngine
             it.Flags &= ~FrozenFlag;
             it.BaseAbove = 0;
         }
+    }
+
+    // Flexbox §9.4 step 11: in the second round collapsed items are ignored entirely, so they take no gap either.
+    private int ActiveCount(in FlexFrame fx, in FlexLine line)
+    {
+        if (!fx.Round2)
+        {
+            return line.Count;
+        }
+
+        int n = 0;
+        for (int i = line.First; i < line.First + line.Count; i++)
+        {
+            if ((_items[i].Flags & CollapsedFlag) == 0)
+            {
+                n++;
+            }
+        }
+
+        return n;
     }
 
     private double FreeSpace(int a, int b, double mainSize, double gaps)

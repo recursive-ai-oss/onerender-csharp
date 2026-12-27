@@ -41,30 +41,58 @@ internal static class ViewportOverflow
 
         if (!root.Node.IsNull && root.Node.TagName.Equals("html", StringComparison.OrdinalIgnoreCase))
         {
-            for (Box c = root.FirstChild; !c.IsNull; c = c.NextSibling)
+            Box c = boxes.BodyBox();
+            if (c.IsNull)
             {
-                if (c.Kind != BoxKind.Container || c.Node.IsNull || !c.Node.TagName.Equals("body", StringComparison.OrdinalIgnoreCase))
-                {
-                    continue;
-                }
-
-                ref readonly ComputedValues bv = ref c.Values;
-                if ((bv.Contain & PropagationBlockers) != 0)
-                {
-                    return;
-                }
-
-                if (bv.OverflowX != OverflowKind.Visible || bv.OverflowY != OverflowKind.Visible)
-                {
-                    source = c.Index;
-                    x = Map(bv.OverflowX);
-                    y = Map(bv.OverflowY);
-                }
-
                 return;
+            }
+
+            ref readonly ComputedValues bv = ref c.Values;
+            if ((bv.Contain & PropagationBlockers) != 0)
+            {
+                return;
+            }
+
+            if (bv.OverflowX != OverflowKind.Visible || bv.OverflowY != OverflowKind.Visible)
+            {
+                source = c.Index;
+                x = Map(bv.OverflowX);
+                y = Map(bv.OverflowY);
             }
         }
     }
+
+    /// <summary>
+    /// Whether the viewport's content starts at its right edge, so its scroll positions run negative to the left. Browsers take the viewport's
+    /// direction from the body when the document has one (a <c>dir</c> on the body makes the page start at the right as one on the root does),
+    /// from the root otherwise; the scrollable area then reaches the left but never the right of the start edge (CSSOM View section 6).
+    /// </summary>
+    /// <param name="boxes">The box tree.</param>
+    public static bool StartsAtRight(BoxTree boxes)
+    {
+        Box root = boxes.Root;
+        if (root.IsNull)
+        {
+            return false;
+        }
+
+        ref readonly ComputedValues v = ref root.Values;
+        if (!root.Node.IsNull && root.Node.TagName.Equals("html", StringComparison.OrdinalIgnoreCase))
+        {
+            Box c = boxes.BodyBox();
+            if (!c.IsNull)
+            {
+                return FlowsLeft(in c.Values);
+            }
+        }
+
+        return FlowsLeft(in v);
+    }
+
+    // A vertical-rl page starts at its right edge whatever its direction (CSSOM View section 6); a horizontal one by its direction.
+    private static bool FlowsLeft(in ComputedValues v) => v.WritingMode == WritingModeKind.HorizontalTb
+        ? ScrollRange.RightToLeftOrigin(in v)
+        : v.WritingMode is WritingModeKind.VerticalRl or WritingModeKind.SidewaysRl;
 
     /// <summary>The <c>contain</c> values that stop the body's overflow and background from reaching the viewport and canvas.</summary>
     internal const ContainParts PropagationBlockers = ContainParts.Size | ContainParts.Layout | ContainParts.Paint | ContainParts.Style;

@@ -23,9 +23,61 @@ public sealed class InlineLayoutEngine : IInlineLayout, IAtomicInlineHostAware
     private IAtomicInlineHost? _host;
     private int _depth;
 
+    // Whether the content last measured had no atomic inline and no float: its widths asked nothing of the block layout.
+    internal bool MeasuredTextOnly { get; private set; }
+
     /// <summary>Creates an inline layout. Pass it to <see cref="BlockLayoutEngine"/>, which supplies the atomic-inline services.</summary>
     public InlineLayoutEngine()
     {
+    }
+
+    // Frees the workers' per-box tables; the next inline layout makes them again. Between layouts only.
+    internal void ReleaseWorkers()
+    {
+        Array.Clear(_workers);
+        _prepared = null;
+        _lines = null;
+    }
+
+    private Dictionary<int, InlineWorker.PreparedParagraph>? _prepared;
+    private FragmentTree? _lines;
+    private bool _keepPrepared;
+
+    // Off only for the test that compares the two.
+    internal static bool ReusePreparedParagraphs { get => !t_reusePreparedParagraphsOff; set => t_reusePreparedParagraphsOff = !value; }
+
+    [System.ThreadStatic]
+    private static bool t_reusePreparedParagraphsOff;
+
+    // Between these two the box tree is one layout's: paragraphs prepared once are placed from what was kept.
+    internal void BeginLayout()
+    {
+        _keepPrepared = ReusePreparedParagraphs;
+        _prepared = null;
+        _lines = null;
+    }
+
+    internal void EndLayout()
+    {
+        _keepPrepared = false;
+        _prepared = null;
+        _lines = null;
+        foreach (InlineWorker? worker in _workers)
+        {
+            if (worker is not null)
+            {
+                worker.Prepared = null;
+                worker.Lines = null;
+            }
+        }
+    }
+
+    private InlineWorker Worker(BoxTree? boxes)
+    {
+        InlineWorker worker = _workers[_depth] ??= new InlineWorker();
+        worker.Prepared = _keepPrepared ? _prepared ??= [] : null;
+        worker.Lines = _keepPrepared && boxes is not null ? (_lines?.Boxes == boxes ? _lines : _lines = new FragmentTree(boxes)) : null;
+        return worker;
     }
 
     /// <inheritdoc />
@@ -44,7 +96,7 @@ public sealed class InlineLayoutEngine : IInlineLayout, IAtomicInlineHostAware
             return new InlineLayoutResult(0, 0, double.NaN, double.NaN);
         }
 
-        InlineWorker worker = _workers[_depth] ??= new InlineWorker();
+        InlineWorker worker = Worker(request.Container.Tree);
         _depth++;
         try
         {
@@ -61,16 +113,18 @@ public sealed class InlineLayoutEngine : IInlineLayout, IAtomicInlineHostAware
     {
         minContent = 0;
         maxContent = 0;
+        MeasuredTextOnly = false;
         if (container.IsNull || fonts is null || _depth >= MaxDepth)
         {
             return;
         }
 
-        InlineWorker worker = _workers[_depth] ??= new InlineWorker();
+        InlineWorker worker = Worker(container.Tree);
         _depth++;
         try
         {
             worker.Measure(container, fonts, _host, out minContent, out maxContent);
+            MeasuredTextOnly = worker.TextOnly;
         }
         finally
         {

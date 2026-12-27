@@ -1,3 +1,4 @@
+using System.Linq;
 using OneRender.Image;
 using OneRender.Painting;
 using OneRender.Style;
@@ -228,6 +229,41 @@ public class NestedDocumentTests
         Assert.Equal("inner", element.GetAttribute("id"));
         Assert.NotNull(child);
         Assert.False(page.TryElementFromPointInFrame(10, 5, out _, out _));
+    }
+
+    [Fact]
+    public void ReloadFramesAsksTheHostAgainForADocumentThatArrivedLater()
+    {
+        var sources = new Dictionary<string, string>();
+        var docs = new Documents(sources);
+        Interaction.InteractivePage page = Interaction.InteractivePage.Create("<!DOCTYPE html><body style='margin:0'><iframe id=f src='c.html' style='display:block;border:0;width:100px;height:50px'></iframe><iframe id=g src='d.html' style='display:block;border:0;width:100px;height:50px'></iframe>",
+            new HtmlPageOptions(FontProviders.CreateDefault()) { Replaced = docs, BaseUrl = "http://host/dir/page.html", Scrollbars = Layout.ScrollbarMode.Hidden });
+        var painter = new Painter();
+        var retained = new RetainedDisplayList();
+        page.Repaint(painter, retained, new PaintOptions(800, 600));
+        Assert.False(HasFill(retained.Current, c => c.G > 0.9f && c.R < 0.1f, out _, out _));
+        page.Repaint(painter, retained, new PaintOptions(800, 600));
+        Assert.Equal(1, docs.Asked.AsEnumerable().Count(a => a == "http://host/dir/c.html"));
+
+        // The document arrives; without a reload the frame stays empty.
+        sources["http://host/dir/c.html"] = "<body style='margin:0'><div style='height:30px;background:#0f0'></div>";
+        page.Repaint(painter, retained, new PaintOptions(800, 600));
+        Assert.False(HasFill(retained.Current, c => c.G > 0.9f && c.R < 0.1f, out _, out _));
+
+        // Another address: nothing to do.
+        Assert.Equal(Interaction.InputOutcome.None, page.ReloadFrames("http://host/dir/other.html"));
+        Assert.Equal(Interaction.InputOutcome.Relaid, page.ReloadFrames("http://host/dir/c.html#part"));
+        int askedForD = docs.Asked.AsEnumerable().Count(a => a == "http://host/dir/d.html");
+        page.Repaint(painter, retained, new PaintOptions(800, 600));
+        Assert.True(HasFill(retained.Current, c => c.G > 0.9f && c.R < 0.1f, out _, out RectF area));
+        Assert.Equal(new RectF(0, 0, 100, 30), area);
+        Assert.Equal(askedForD, docs.Asked.AsEnumerable().Count(a => a == "http://host/dir/d.html"));
+
+        // Every frame.
+        sources["http://host/dir/d.html"] = "<body style='margin:0'><div style='height:20px;background:#00f'></div>";
+        Assert.Equal(Interaction.InputOutcome.Relaid, page.ReloadFrames());
+        page.Repaint(painter, retained, new PaintOptions(800, 600));
+        Assert.True(HasFill(retained.Current, c => c.B > 0.9f && c.R < 0.1f && c.G < 0.1f, out _, out _));
     }
 
     private static Interaction.InteractivePage FramePage(string child, out Painter painter, out RetainedDisplayList retained)

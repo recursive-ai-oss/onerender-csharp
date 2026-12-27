@@ -71,6 +71,12 @@ public readonly struct InlineLayoutRequest
     /// <summary>The number of lines left before the clamp point when <see cref="HasLineLimit"/> is true. Lines after them are not laid out.</summary>
     public int LineLimit { get; init; }
 
+    // A -webkit-line-clamp container: lines past the limit are laid out too, and the result's height still ends at the clamp point.
+    internal bool KeepsClampedLines { get; init; }
+
+    // The kept clamp point lies before this container.
+    internal bool PastClampPoint { get; init; }
+
     /// <summary>True when an in-flow box follows the container inside the line-clamp container, so that a clamp opportunity exists after the container's last line.</summary>
     public bool InFlowFollows { get; init; }
 
@@ -79,6 +85,14 @@ public readonly struct InlineLayoutRequest
 
     /// <summary>True while a line-clamp container's height is being probed: lines are laid out as ordinary breaking gives them, because the clamp point is chosen before any balancing (CSS Overflow 4 section 5.3).</summary>
     public bool NoBalance { get; init; }
+
+    // The record of this paragraph's last layout and the fragment tree that layout is in, or null when the paragraph must be laid out whole.
+    internal HardLineMemo? HardLines { get; init; }
+
+    // No float is beside the paragraph or waiting for its place, so the lines take nothing from the exclusions.
+    internal bool NoFloats { get; init; }
+
+    internal FragmentTree? PreviousTree { get; init; }
 
     /// <summary>While a line-clamp container's height is re-probed with balancing, the number of lines still to be kept: only those are balanced. 0 means all of the content.</summary>
     public int BalanceLines { get; init; }
@@ -145,6 +159,12 @@ public readonly struct InlineLayoutResult
     /// <summary>True when the container's content was cut at the clamp point of a line-clamp container: lines after it were not laid out, and nothing after the container is to be shown.</summary>
     public bool ClampReached { get; init; }
 
+    // The height of all the lines laid out, those past a kept clamp point included.
+    internal double FullHeight { get; init; }
+
+    // The container's last child fragment before a kept clamp point, or -1 when everything it holds comes after it.
+    internal int ClampLastFragment { get; init; }
+
     /// <summary>Total height of the line boxes in px.</summary>
     public double Height { get; }
 
@@ -164,6 +184,10 @@ public readonly struct InlineLayoutResult
 /// Block layout owns everything outside: the container's own size and position, margin collapsing, and the stack of block
 /// siblings. Implementations must not allocate on the steady-state path and must be deterministic.
 /// </summary>
+/// <remarks>
+/// Layout of very deeply nested content may continue on a further thread while the calling thread waits, so this may be called on
+/// another thread than the one that called the engine (see docs/untrusted-input.md).
+/// </remarks>
 public interface IInlineLayout
 {
     /// <summary>
@@ -280,10 +304,10 @@ public sealed class PlaceholderInlineLayout : IInlineLayout
         Length lh = v.LineHeight;
         return lh.Kind switch
         {
-            LengthKind.Number => LayoutUnits.Floor(lh.Value * v.FontSize),
-            LengthKind.Px => LayoutUnits.Floor(lh.Value),
-            LengthKind.Percent => LayoutUnits.Floor(lh.Value / 100 * v.FontSize),
-            LengthKind.Calc => LayoutUnits.Floor(lh.Resolve(v.FontSize)),
+            LengthKind.Number => LayoutUnits.NumberLineHeight(lh.Value, v.FontSize),
+            LengthKind.Px => LayoutUnits.LengthLineHeight(lh.Value),
+            LengthKind.Percent => LayoutUnits.LengthLineHeight(lh.Value / 100 * v.FontSize),
+            LengthKind.Calc => LayoutUnits.LengthLineHeight(lh.Resolve(v.FontSize)),
             _ => v.FontSize * 1.2,
         };
     }

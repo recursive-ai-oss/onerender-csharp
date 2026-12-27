@@ -21,7 +21,10 @@ public sealed partial class FragmentTree
         (_traits, other._traits) = (other._traits, _traits);
         (_anchorBox, other._anchorBox) = (other._anchorBox, _anchorBox);
         (_anchorAxes, other._anchorAxes) = (other._anchorAxes, _anchorAxes);
+        (_anchorDx, other._anchorDx) = (other._anchorDx, _anchorDx);
+        (_anchorDy, other._anchorDy) = (other._anchorDy, _anchorDy);
         (AnyScrollShift, other.AnyScrollShift) = (other.AnyScrollShift, AnyScrollShift);
+        (AnyHidden, other.AnyHidden) = (other.AnyHidden, AnyHidden);
         (_box, other._box) = (other._box, _box);
         (_parent, other._parent) = (other._parent, _parent);
         (_first, other._first) = (other._first, _first);
@@ -39,10 +42,12 @@ public sealed partial class FragmentTree
         (_h, other._h) = (other._h, _h);
         (_baseline, other._baseline) = (other._baseline, _baseline);
         (_lineEdge, other._lineEdge) = (other._lineEdge, _lineEdge);
-        (_border, other._border) = (other._border, _border);
-        (_padding, other._padding) = (other._padding, _padding);
-        (_overflow, other._overflow) = (other._overflow, _overflow);
-        (_oofCb, other._oofCb) = (other._oofCb, _oofCb);
+        (_ex, other._ex) = (other._ex, _ex);
+        (_ed, other._ed) = (other._ed, _ed);
+        (_edCount, other._edCount) = (other._edCount, _edCount);
+        (_ox, other._ox) = (other._ox, _ox);
+        (_ov, other._ov) = (other._ov, _ov);
+        (_ovCount, other._ovCount) = (other._ovCount, _ovCount);
         (_boxFirst, other._boxFirst) = (other._boxFirst, _boxFirst);
         (_boxLast, other._boxLast) = (other._boxLast, _boxLast);
         (_runs, other._runs) = (other._runs, _runs);
@@ -52,7 +57,14 @@ public sealed partial class FragmentTree
         (_glyphY, other._glyphY) = (other._glyphY, _glyphY);
         (_glyphCluster, other._glyphCluster) = (other._glyphCluster, _glyphCluster);
         (_glyphCount, other._glyphCount) = (other._glyphCount, _glyphCount);
+        (_garbageGlyphs, other._garbageGlyphs) = (other._garbageGlyphs, _garbageGlyphs);
+        (_garbageRuns, other._garbageRuns) = (other._garbageRuns, _garbageRuns);
         (_count, other._count) = (other._count, _count);
+        ReshapeVersion = -1;
+        other.ReshapeVersion = -1;
+        (SlotsOutOfTreeOrder, other.SlotsOutOfTreeOrder) = (other.SlotsOutOfTreeOrder, SlotsOutOfTreeOrder);
+        (_free, other._free) = (other._free, _free);
+        (_freeCount, other._freeCount) = (other._freeCount, _freeCount);
         (_tbIndex, other._tbIndex) = (other._tbIndex, _tbIndex);
         (_tb, other._tb) = (other._tb, _tb);
         (_tbCount, other._tbCount) = (other._tbCount, _tbCount);
@@ -69,6 +81,8 @@ public sealed partial class FragmentTree
     internal int BoxColumnOf(int fragment) => _box[fragment];
 
     internal int FirstFragmentOfBox(int box) => box < _boxFirst.Length ? _boxFirst[box] : -1;
+
+    internal int NextFragmentOfBox(int fragment) => _nextOfBox[fragment];
 
     internal int CountInternal => _count;
 
@@ -98,6 +112,40 @@ public sealed partial class FragmentTree
         {
             CopyOneByOne(source, sourceParent, parent);
         }
+    }
+
+    // As CopyDescendants, but a box marked in leaveOut with the stamp comes as an empty fragment with nothing below it, as layout makes the placeholder
+    // of a positioned box.
+    internal void CopyDescendantsLeavingOut(FragmentTree source, int sourceParent, int parent, int[] leaveOut, int stamp)
+    {
+        if (source._first[sourceParent] < 0)
+        {
+            return;
+        }
+
+        _leaveOut = leaveOut;
+        _leaveOutStamp = stamp;
+        try
+        {
+            CopyOneByOne(source, sourceParent, parent);
+        }
+        finally
+        {
+            _leaveOut = null;
+        }
+    }
+
+    private int[]? _leaveOut;
+    private int _leaveOutStamp;
+
+    // As above, from a tree that is not the layout before: what is appended is new, so nothing of it is paired with old fragments.
+    internal void CopyDescendantsAnew(FragmentTree source, int sourceParent, int parent)
+    {
+        int from = _count;
+        bool shifted = _copyShifted;
+        CopyDescendants(source, sourceParent, parent);
+        Array.Fill(_srcOf, -1, from, _count - from);
+        _copyShifted = shifted;
     }
 
     // The number of fragments below sourceParent when they are exactly the indices after it in tree order, otherwise -1.
@@ -144,6 +192,13 @@ public sealed partial class FragmentTree
         }
     }
 
+    // What laying out a container's content writes on the container's own fragment: its used track sizes and its gap decorations.
+    internal void CopyOwnRecords(FragmentTree source, int s, int d)
+    {
+        CopyGapRules(source, s, d, 1);
+        CopyGridTracks(source, s, d, 1);
+    }
+
     private void CopyRange(FragmentTree source, int sourceParent, int n, int parent)
     {
         int s0 = sourceParent + 1;
@@ -159,7 +214,10 @@ public sealed partial class FragmentTree
         Array.Copy(source._traits, s0, _traits, d0, n);
         Array.Copy(source._anchorBox, s0, _anchorBox, d0, n);
         Array.Copy(source._anchorAxes, s0, _anchorAxes, d0, n);
+        Array.Copy(source._anchorDx, s0, _anchorDx, d0, n);
+        Array.Copy(source._anchorDy, s0, _anchorDy, d0, n);
         AnyScrollShift |= source.AnyScrollShift;
+        AnyHidden |= source.AnyHidden;
         Array.Copy(source._box, s0, _box, d0, n);
         Array.Copy(source._textStart, s0, _textStart, d0, n);
         Array.Copy(source._textLength, s0, _textLength, d0, n);
@@ -170,10 +228,11 @@ public sealed partial class FragmentTree
         Array.Copy(source._h, s0, _h, d0, n);
         Array.Copy(source._baseline, s0, _baseline, d0, n);
         Array.Copy(source._lineEdge, s0, _lineEdge, d0, n);
-        Array.Copy(source._border, s0, _border, d0, n);
-        Array.Copy(source._padding, s0, _padding, d0, n);
-        Array.Copy(source._overflow, s0, _overflow, d0, n);
-        Array.Copy(source._oofCb, s0, _oofCb, d0, n);
+        for (int k = 0; k < n; k++)
+        {
+            CopyEdges(source, s0 + k, d0 + k);
+        }
+
         Shift(source._parent, s0, _parent, d0, n, delta);
         Shift(source._first, s0, _first, d0, n, delta);
         Shift(source._last, s0, _last, d0, n, delta);
@@ -197,6 +256,14 @@ public sealed partial class FragmentTree
 
         _count = need;
         _copyShifted |= delta != 0;
+
+        if (source._tbCount > 0)
+        {
+            for (int k = 0; k < n; k++)
+            {
+                CopyTableBorders(source, s0 + k, d0 + k);
+            }
+        }
 
         CopyRuns(source, s0, d0, n);
         CopyGapRules(source, s0, d0, n);
@@ -333,7 +400,7 @@ public sealed partial class FragmentTree
                 for (int r = 0; r < runs; r++)
                 {
                     GlyphRun g = source._runs[first + r];
-                    _runs[_runCount + r] = new GlyphRun(g.Face, g.FontSize, g.GlyphStart + shift, g.GlyphCount, g.TextStart, g.TextLength, g.RightToLeft);
+                    _runs[_runCount + r] = new GlyphRun(g.Face, g.FontSize, g.GlyphStart + shift, g.GlyphCount, g.TextStart, g.TextLength, g.RightToLeft) { SyntheticBold = g.SyntheticBold, SyntheticSlant = g.SyntheticSlant, Upright = g.Upright, Wait = g.Wait };
                 }
 
                 _runCount += runs;
@@ -379,7 +446,7 @@ public sealed partial class FragmentTree
                     new ReadOnlySpan<int>(source._glyphId, r.GlyphStart, r.GlyphCount),
                     new ReadOnlySpan<double>(source._glyphX, r.GlyphStart, r.GlyphCount),
                     new ReadOnlySpan<double>(source._glyphY, r.GlyphStart, r.GlyphCount),
-                    new ReadOnlySpan<int>(source._glyphCluster, r.GlyphStart, r.GlyphCount), r.SyntheticBold, r.SyntheticSlant, r.Upright);
+                    new ReadOnlySpan<int>(source._glyphCluster, r.GlyphStart, r.GlyphCount), r.SyntheticBold, r.SyntheticSlant, r.Upright, r.Wait);
                 _runMap[run] = id.Index;
                 _runMapStamp[run] = _runMapCall;
             }
@@ -407,6 +474,13 @@ public sealed partial class FragmentTree
         {
             if (cur >= 0)
             {
+                if (_leaveOut is { } marked && (FragmentKind)source._kind[cur] == FragmentKind.Box && source._box[cur] >= 0 && marked[source._box[cur]] == _leaveOutStamp)
+                {
+                    AddBox(new Fragment(this, _copyStackDst[depth]), Boxes.Make(source._box[cur]), default);
+                    cur = source._next[cur];
+                    continue;
+                }
+
                 int n = CopyOne(source, cur, _copyStackDst[depth]);
                 if (source._first[cur] >= 0)
                 {
@@ -449,16 +523,17 @@ public sealed partial class FragmentTree
         _traits[i] = source._traits[c];
         _anchorBox[i] = source._anchorBox[c];
         _anchorAxes[i] = source._anchorAxes[c];
+        _anchorDx[i] = source._anchorDx[c];
+        _anchorDy[i] = source._anchorDy[c];
         AnyScrollShift |= source.AnyScrollShift;
+        AnyHidden |= source.AnyHidden;
         _textStart[i] = source._textStart[c];
         _textLength[i] = source._textLength[c];
         _fragmentainer[i] = source._fragmentainer[c];
         _baseline[i] = source._baseline[c];
         _lineEdge[i] = source._lineEdge[c];
-        _border[i] = source._border[c];
-        _padding[i] = source._padding[c];
-        _overflow[i] = source._overflow[c];
-        _oofCb[i] = source._oofCb[c];
+        CopyEdges(source, c, i);
+        CopyTableBorders(source, c, i);
         int run = source._run[c];
         if (run >= 0)
         {
@@ -470,7 +545,7 @@ public sealed partial class FragmentTree
                     new ReadOnlySpan<int>(source._glyphId, r.GlyphStart, r.GlyphCount),
                     new ReadOnlySpan<double>(source._glyphX, r.GlyphStart, r.GlyphCount),
                     new ReadOnlySpan<double>(source._glyphY, r.GlyphStart, r.GlyphCount),
-                    new ReadOnlySpan<int>(source._glyphCluster, r.GlyphStart, r.GlyphCount), r.SyntheticBold, r.SyntheticSlant, r.Upright);
+                    new ReadOnlySpan<int>(source._glyphCluster, r.GlyphStart, r.GlyphCount), r.SyntheticBold, r.SyntheticSlant, r.Upright, r.Wait);
                 _runMap[run] = id.Index;
                 _runMapStamp[run] = _runMapCall;
             }

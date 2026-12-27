@@ -47,4 +47,14 @@ public class SubgridPercentGapTests
         Assert.Equal(77.5, m["0/1/0/0/0"].Height, 6);
         Assert.Equal(122.5, m["0/1/0/0/1"].Y, 6);
     }
+
+    // Grid 2 §11.6: the first baseline of an inline grid whose only item is a subgrid is that of the subgrid's first row item, which has no
+    // baseline of its own and gets one from its bottom edge (1px border + 8px row = 9px; two rows make the grid 18px), so the line has no room for a descender below it.
+    [Fact]
+    public void InlineGridTakesItsBaselineFromTheSubgridInFirstRow()
+    {
+        var m = Lay("<div style='font:10px/1 monospace;line-height:1'><div style='display:inline-grid;grid-auto-columns:15px;border:1px solid'>"
+            + "<div style='display:grid;grid-template-columns:subgrid;grid-column:1/span 2;grid-auto-rows:8px'><div></div><div></div><div></div></div></div></div><div id=n></div>");
+        Assert.Equal(18, m["0/1/1"].Y, 6);
+    }
 }

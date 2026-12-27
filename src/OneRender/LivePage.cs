@@ -98,6 +98,10 @@ public sealed class LivePage
 {
     private readonly LivePageOptions _options;
     private readonly PipelineUpdater _updater;
+
+    internal PipelineUpdater Updater => _updater;
+
+    internal int OrdinalOf(int fragment) => _painter.OrdinalOf(fragment);
     private readonly Painter _painter = new();
     private int _generation;
 
@@ -231,6 +235,7 @@ public sealed class LivePage
         _updater.Restyle();
         FlushWork work = _updater.UpdateBoxesAndLayout(cancellationToken);
         int reused = _updater.ReusedSubtrees;
+        _nested?.ReleaseDetached(Styled);
         _paintWork |= work;
         // The layout delta describes one layout; after a second one before painting the list is painted in full.
         if ((work & FlushWork.Relaid) != 0 && ++_layoutsSincePaint > 1)
@@ -266,6 +271,8 @@ public sealed class LivePage
             return new FlushResult(work, reused);
         }
 
+        // A value a paint worklet read may have changed with nothing else to show for it.
+        _paintInFull |= _painter.PaintInputsChanged();
         FlushWork pending = _paintWork;
         try
         {
@@ -301,6 +308,14 @@ public sealed class LivePage
     /// <param name="image">The handle whose pixels changed.</param>
     /// <returns>The number of display items that draw the handle.</returns>
     public int InvalidateImage(ImageHandle image) => Display.InvalidateImage(image);
+
+    /// <summary>Has the next <see cref="Paint"/> paint everything, so that every <c>paint()</c> image is asked for again.</summary>
+    public void InvalidatePaintImages()
+    {
+        _paintPending = true;
+        _paintInFull = true;
+        _generation++;
+    }
 
     /// <summary>What the painter draws over the text control being edited (see <see cref="Interaction.LiveTextEditor"/>); null when none. Set by the editor, read at every paint. While it is set every flush paints the whole list.</summary>
     public Forms.TextEditView? Editing { get; set; }
@@ -363,4 +378,6 @@ public sealed class LivePage
 
     /// <summary>How many flushes rewrote only the changed items of the display list instead of painting all of it.</summary>
     internal int PatchedPaints => _painter.PatchedPaints;
+
+    internal string PaintCounters => $"patched {_painter.PatchedPaints} unit {_painter.UnitRepaints} shifted {_painter.ShiftedPaints} reshaped {_painter.ReshapedPaints}";
 }

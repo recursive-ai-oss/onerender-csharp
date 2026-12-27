@@ -108,6 +108,9 @@ public enum InputOutcome : byte
 
     /// <summary>The caret, selection or IME preedit of a text control changed (or the caret blinked): paint again. <see cref="Relaid"/> is set as well when the text itself changed.</summary>
     EditChanged = 64,
+
+    /// <summary>A control asked the host for something (a file chooser) and no host took the request; see <see cref="InteractivePage.UnavailableRequest"/>.</summary>
+    HostUnavailable = 128,
 }
 
 /// <summary>Values for the host-dependent numbers of input handling.</summary>
@@ -147,6 +150,15 @@ public sealed class InteractionOptions
     /// and the next Tab enters the page again at the first element (a window <c>focus</c> first). Set true to cycle inside the page.
     /// </summary>
     public bool WrapTabNavigation { get; init; }
+
+    /// <summary>
+    /// How long the page may stay unchanged, in the host's milliseconds, before it frees what only makes its next update quick
+    /// (<see cref="InteractivePage.TrimMemory"/>): the spare layout tree, the records that let a layout reuse the one before, the
+    /// painter's working arrays, the hit-test index and the spare display list. The first change after that is laid out and painted in
+    /// full, which takes noticeable time on a page of tens of thousands of boxes. The trim runs inside <see cref="InteractivePage.Advance"/>;
+    /// <see cref="InteractivePage.NextIdleTrimTime"/> tells a host when to call it. Default 0: never.
+    /// </summary>
+    public double IdleTrimMs { get; init; }
 
     /// <summary>The page's animation clock at creation, in the host's milliseconds. Animations and transitions started by the first style begin at this time. Default 0.</summary>
     public double AnimationStartTime { get; init; }
@@ -286,6 +298,12 @@ public readonly struct WheelInput
 
     /// <summary>The host's time in milliseconds.</summary>
     public double Time { get; init; }
+
+    /// <summary>
+    /// True when the host has taken the wheel turn for itself (Ctrl+wheel as page zoom, say): the <c>wheel</c> event still reaches the page's
+    /// listeners, which may see it, but the turn causes no default scroll. Default false.
+    /// </summary>
+    public bool HostConsumed { get; init; }
 }
 
 /// <summary>A key input from the host.</summary>
@@ -306,8 +324,33 @@ public readonly struct KeyInput
     /// <summary>The modifier keys held.</summary>
     public KeyModifiers Modifiers { get; init; }
 
+    /// <summary>
+    /// The Latin letter, <c>a</c> to <c>z</c> in either case, that the keyboard layout gives this key for shortcuts, for a layout whose
+    /// <see cref="Key"/> is not Latin (Ctrl+C on a Russian keyboard reports <c>с</c>). Editing shortcuts match it when it is set and
+    /// <see cref="Key"/> otherwise, and <c>keyCode</c> is its upper case; when it is not set, <see cref="Key"/> alone settles <c>keyCode</c>
+    /// for letters, digits and unshifted punctuation, with <see cref="Code"/> for the rest. <c>key</c>, <c>code</c> and the events are
+    /// unchanged, and it is no shortcut with Alt or AltGr held. Default <c>'\0'</c>, not set; any other character is ignored.
+    /// </summary>
+    public char ShortcutLetter { get; init; }
+
+    private static readonly string[] LatinLetters = ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m", "n", "o", "p", "q", "r", "s", "t", "u", "v", "w", "x", "y", "z"];
+
+    // What an editing shortcut matches: the layout's Latin letter where the host gives one, else the key.
+    internal string ShortcutKey =>
+        char.IsAsciiLetter(ShortcutLetter) && (Modifiers & KeyModifiers.Alt) == 0 ? LatinLetters[(ShortcutLetter | 0x20) - 'a'] : Key ?? string.Empty;
+
     /// <summary>True during IME composition.</summary>
     public bool IsComposing { get; init; }
+
+    /// <summary>
+    /// True when this key produces text that the host delivers separately, right after it, through <see cref="InteractivePage.InsertText"/>
+    /// (a key event followed by its own text event, as Win32, Wayland and X11 report a typed letter). The key still fires <c>keydown</c> and
+    /// <c>keypress</c> with <c>isComposing</c> false and a page may cancel them, but it does not edit a field itself; the text does. A
+    /// cancelled <c>keydown</c> or <c>keypress</c> makes the next <see cref="InteractivePage.InsertText"/> do nothing (UI Events: a canceled
+    /// keydown cancels the character input that follows). Ignored for keys that type no character (Enter, Tab, arrows, Backspace) and for
+    /// Ctrl or Meta shortcuts. Default false: the key types its own character.
+    /// </summary>
+    public bool TextFollows { get; init; }
 
     /// <summary>The host's time in milliseconds.</summary>
     public double Time { get; init; }

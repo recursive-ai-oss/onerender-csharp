@@ -181,4 +181,26 @@ public class CollapsedBorderLeakTests
 
         Assert.Equal(3, dashed);
     }
+
+    [Fact]
+    public void ASolidBorderReachesAcrossEmptyRowsToTheNextRowWithCells()
+    {
+        // Only the nearest rows with cells on either side decide how far the border reaches.
+        const string Row = "<tr><td>a</td></tr>";
+        const string Empty = "<tr style=height:2px></tr><tr style=height:2px></tr>";
+        DisplayList list = Paint("<!DOCTYPE html><style>table{border-collapse:collapse}td{border:10px solid;padding:0}</style><table>" + Row + Empty + Row + Empty + Row + "</table>");
+        var reaches = new List<float>();
+        for (int i = 0; i < list.Count; i++)
+        {
+            DisplayItem it = list[i];
+            if (it.Kind == ItemKind.FillRect && it.Rect.Height is > 0 and <= 10)
+            {
+                reaches.Add(it.Rect.Height);
+            }
+        }
+
+        // Two gaps, each reached into from above and from below.
+        Assert.Equal(4, reaches.Count);
+        Assert.All(reaches, h => Assert.Equal(reaches[0], h));
+    }
 }

@@ -1,4 +1,6 @@
+using System.Collections.Generic;
 using OneRender.Style;
+using RecursiveAI.OneHtml;
 using OneRender.Tree;
 
 namespace OneRender.Layout;
@@ -60,6 +62,13 @@ public readonly struct ScrollRange : IEquatable<ScrollRange>
     /// <inheritdoc />
     public override string ToString() => FormattableString.Invariant($"x {MinX:0.##}..{MaxX:0.##}, y {MinY:0.##}..{MaxY:0.##}");
 
+    // Whether content reaching this far scrolls in a port this long. Browsers compare the two rounded to whole px, so a fraction of a px
+    // past the edge makes no scrollbar (observed in Chrome: 800.49 in 800 does not scroll, 800.5 does, and so does 100.6 in 100.4).
+    internal static bool Overflows(double content, double port) => Math.Floor(content + 0.5 + 1e-6) > Math.Floor(port + 0.5 + 1e-6);
+
+    // To the nearest 1/65536 px, so sums of fractional layout lengths do not leave a whole position a hair short.
+    internal static double Reach(double content, double port) => Overflows(content, port) ? Math.Round((content - port) * 65536) / 65536 : 0;
+
     /// <summary>
     /// Whether a horizontal box's content starts at its right edge, so its scroll positions run negative to the left. A grid lanes container
     /// whose grid axis (column lanes, <c>track-reverse</c>) or stacking axis (row lanes, <c>fill-reverse</c>) is reversed starts at the left
@@ -82,6 +91,50 @@ public readonly struct ScrollRange : IEquatable<ScrollRange>
     }
 
     /// <summary>
+    /// Which edges a box's scroll positions start from: <paramref name="flowsLeft"/> when the content starts at the right edge (positions run
+    /// negative to the left), <paramref name="flowsUp"/> when it starts at the bottom edge. They follow the writing mode and direction (CSSOM View
+    /// section 6), and a flex container's reversed main axis moves its start to the other edge (Flexbox 1 section 5.1), so a right-to-left row
+    /// reversed starts at the left and a left-to-right one reversed at the right.
+    /// </summary>
+    /// <param name="v">The box's computed values.</param>
+    /// <param name="flexContainer">Whether the box lays out as a flex container.</param>
+    /// <param name="flowsLeft">Whether horizontal positions run negative.</param>
+    /// <param name="flowsUp">Whether vertical positions run negative.</param>
+    internal static void Origin(in ComputedValues v, bool flexContainer, out bool flowsLeft, out bool flowsUp)
+    {
+        bool vertical = v.WritingMode != WritingModeKind.HorizontalTb;
+        bool rtl = v.Direction == DirectionKind.Rtl;
+        flowsLeft = vertical ? v.WritingMode is WritingModeKind.VerticalRl or WritingModeKind.SidewaysRl : RightToLeftOrigin(in v);
+        flowsUp = vertical && (rtl != (v.WritingMode == WritingModeKind.SidewaysLr));
+        if (flexContainer && !vertical)
+        {
+            if (v.FlexDirection == FlexDirectionKind.RowReverse)
+            {
+                flowsLeft = !flowsLeft;
+            }
+            else if (v.FlexDirection == FlexDirectionKind.ColumnReverse)
+            {
+                flowsUp = true;
+            }
+        }
+    }
+
+    /// <summary>
+    /// <see cref="Origin"/> for the scrollbar decisions of layout, which take the direction alone in vertical writing modes.
+    /// </summary>
+    internal static void HorizontalOrigin(in ComputedValues v, bool flexContainer, out bool flowsLeft, out bool flowsUp)
+    {
+        if (v.WritingMode != WritingModeKind.HorizontalTb)
+        {
+            flowsLeft = RightToLeftOrigin(in v);
+            flowsUp = false;
+            return;
+        }
+
+        Origin(in v, flexContainer, out flowsLeft, out flowsUp);
+    }
+
+    /// <summary>
     /// The range of a fragment's box. The scrollport is the padding box (Overflow 3 §2.1); the scrollable overflow area was recorded
     /// by layout. Overflow that extends before the start edge of a left-to-right container cannot be reached (Overflow 3 §2.2).
     /// </summary>
@@ -93,28 +146,28 @@ public readonly struct ScrollRange : IEquatable<ScrollRange>
         double maxX = 0, minX = 0, maxY = 0, minY = 0;
         // CSSOM View §6 (scrolling area origin): the scroll position is 0 at the start edge of the content and runs negative toward the end
         // on an axis whose content flows right to left (x) or bottom to top (y).
-        bool vertical = v.WritingMode != WritingModeKind.HorizontalTb;
-        bool rtl = v.Direction == DirectionKind.Rtl;
-        bool flowsLeft = vertical ? v.WritingMode is WritingModeKind.VerticalRl or WritingModeKind.SidewaysRl : RightToLeftOrigin(in v);
-        bool flowsUp = vertical && (rtl != (v.WritingMode == WritingModeKind.SidewaysLr));
+        int boxIndex = tree.BoxOf(fragment);
+        Origin(in v, boxIndex >= 0 && tree.Boxes.Make(boxIndex).Context == FormattingContext.Flex, out bool flowsLeft, out bool flowsUp);
         // The scrollport is the padding box without the scrollbars' gutters (CSS Overflow 3 §3).
         ScrollbarBits.PhysicalGuttersOf(tree.Boxes, tree.BoxOf(fragment), in v, out double gutL, out double gutR, out double gutB);
         if (v.OverflowX != OverflowKind.Visible && v.OverflowX != OverflowKind.Clip)
         {
-            maxX = Math.Max(0, ov.Right - (bb.Width - border.Right - gutR));
+            double portW = bb.Width - border.Left - border.Right - gutL - gutR;
+            maxX = ScrollRange.Reach(ov.Right - border.Left - gutL, portW);
             if (flowsLeft)
             {
-                minX = Math.Min(0, ov.X - border.Left - gutL);
+                minX = 0 - ScrollRange.Reach(bb.Width - border.Right - gutR - ov.X, portW);
                 maxX = 0;
             }
         }
 
         if (v.OverflowY != OverflowKind.Visible && v.OverflowY != OverflowKind.Clip)
         {
-            maxY = Math.Max(0, ov.Bottom - (bb.Height - border.Bottom - gutB));
+            double portH = bb.Height - border.Top - border.Bottom - gutB;
+            maxY = ScrollRange.Reach(ov.Bottom - border.Top, portH);
             if (flowsUp)
             {
-                minY = Math.Min(0, ov.Y - border.Top);
+                minY = 0 - ScrollRange.Reach(bb.Height - border.Bottom - gutB - ov.Y, portH);
                 maxY = 0;
             }
         }
@@ -137,10 +190,60 @@ public readonly struct ScrollRange : IEquatable<ScrollRange>
 /// </remarks>
 public sealed class ScrollState
 {
+    /// <summary>The column scroll markers' counts and current columns, kept with the scroll positions so a page built again starts from them.</summary>
+    internal ColumnMarkerState Columns { get; } = new();
+
     private double[] _x = new double[16];
     private double[] _y = new double[16];
     // Generation of the node's slot plus one when the position was set; 0 for never set.
     private int[] _gen = new int[16];
+
+    /// <summary>Counts every position that was set, so a reader can tell whether anything moved since it last looked.</summary>
+    internal int Version { get; private set; }
+
+    // Carried with the scroll positions: it is the other thing layout reads of what the page showed before.
+    internal PositionChoices PositionChoices { get; } = new();
+
+    // And the sizes boxes had, for contain-intrinsic-size: auto.
+    internal RememberedSizes Remembered { get; } = new();
+
+    internal AnchoredValues Anchored { get; } = new();
+
+    // By node, the axes (1 horizontal, 2 vertical) in which a position area or anchor-center with an anchor is in effect: there auto insets
+    // and auto margins are 0 (CSS Anchor Positioning 1 sections 3.1 and 4).
+    internal Dictionary<int, int> AutoIsZero { get; } = new();
+
+    /// <summary>Whether an element was ever given a position.</summary>
+    internal bool Used { get; private set; }
+
+    // The containers, by styled node, whose position is the one their scroll-initial-target gave them and so may follow it again.
+    private HashSet<int>? _initial;
+    private bool _viewportGiven;
+    private bool _viewportInitial;
+
+    // Whether nothing but an initial scroll target has ever given the viewport a position.
+    internal bool ViewportTakesInitialTarget => !_viewportGiven || _viewportInitial;
+
+    internal void MarkViewportInitial()
+    {
+        _viewportGiven = true;
+        _viewportInitial = true;
+    }
+
+    internal bool TakesInitialTarget(Box box)
+    {
+        int node = box.Tree!.NodeIndexOf(box.Index);
+        return node >= 0 && (node >= _gen.Length || _gen[node] != box.Tree.Styled.GenerationOf(node) + 1 || _initial?.Contains(node) == true);
+    }
+
+    internal void MarkInitial(Box box)
+    {
+        int node = box.Tree!.NodeIndexOf(box.Index);
+        if (node >= 0)
+        {
+            (_initial ??= []).Add(node);
+        }
+    }
 
     /// <summary>The requested horizontal viewport offset in px; 0 initially.</summary>
     public double ViewportX { get; private set; }
@@ -153,6 +256,9 @@ public sealed class ScrollState
     /// <param name="y">Vertical offset in px.</param>
     public void SetViewportOffset(double x, double y)
     {
+        Version++;
+        _viewportGiven = true;
+        _viewportInitial = false;
         ViewportX = double.IsNaN(x) ? 0 : x;
         ViewportY = double.IsNaN(y) ? 0 : y;
     }
@@ -169,6 +275,7 @@ public sealed class ScrollState
             throw new ArgumentException("The box is the null handle.", nameof(box));
         }
 
+        Version++;
         int node = box.Tree!.NodeIndexOf(box.Index);
         if (node < 0)
         {
@@ -183,38 +290,242 @@ public sealed class ScrollState
             Array.Resize(ref _gen, size);
         }
 
+        Used = true;
+        _initial?.Remove(node);
         _x[node] = double.IsNaN(x) ? 0 : x;
         _y[node] = double.IsNaN(y) ? 0 : y;
         _gen[node] = box.Tree.Styled.GenerationOf(node) + 1;
     }
 
-    // After the styled tree was built again (a restyle that changes which nodes exist), node indices are new: the container positions
-    // move to the nodes made from the same source elements. Containers whose source element is gone are forgotten.
-    internal void Remap(StyledTree before, StyledTree after)
+    // An element keeps its scroll position for as long as it stays where it is in the document, also while it has no box (CSSOM View: an
+    // element without a box reports 0, and browsers give it its position back with its next box). The arrays above are by styled node, so
+    // a position whose element has no node waits here, by the element's index in the document.
+    private List<(int Source, double X, double Y)>? _parked;
+
+    // Takes the positions set on an element and its descendants before their styled nodes are removed; <see cref="Unpark"/> gives them to
+    // the nodes made for the same elements. Costs nothing on a page that has scrolled no element.
+    internal void Park(StyledTree tree, int root)
     {
-        double[] x = new double[Math.Max(16, after.Capacity)];
-        double[] y = new double[x.Length];
-        int[] gen = new int[x.Length];
         for (int i = 0; i < _gen.Length; i++)
         {
-            if (_gen[i] == 0 || (_x[i] == 0 && _y[i] == 0) || i >= before.Capacity || before.IsFreeSlot(i) || before.GenerationOf(i) + 1 != _gen[i])
+            if (!IsScrolled(tree, i))
             {
                 continue;
             }
 
-            int source = before.SourceIndexOf(i);
-            StyledNode moved = source < 0 ? default : after.FindBySource(source);
-            if (!moved.IsNull)
+            int up = i;
+            while (up >= 0 && up != root)
             {
-                x[moved.Index] = _x[i];
-                y[moved.Index] = _y[i];
-                gen[moved.Index] = after.GenerationOf(moved.Index) + 1;
+                up = tree.ParentOf(up);
+            }
+
+            int source = tree.SourceIndexOf(i);
+            if (up == root && source >= 0)
+            {
+                (_parked ??= []).Add((source, _x[i], _y[i]));
+                // The node goes: its entry must not be found again while the slot is not yet reused.
+                _gen[i] = 0;
+            }
+        }
+    }
+
+    // After the styled tree was built again (a restyle that changes which nodes exist), node indices are new: the container positions
+    // move to the nodes made from the same source elements. A box made for no element of the document (a list in a picker popup) is named
+    // by the element it was made for and its place under it; it keeps its position only if this tree has it too, so a popup that is closed
+    // and opened again starts fresh.
+    internal void Remap(StyledTree before, StyledTree after)
+    {
+        List<(int Source, List<int> Path, double X, double Y)>? made = null;
+        for (int i = 0; i < _gen.Length; i++)
+        {
+            if (!IsScrolled(before, i) || !IsAttached(before, i))
+            {
+                continue;
+            }
+
+            if (before.SourceIndexOf(i) is var source and >= 0)
+            {
+                (_parked ??= []).Add((source, _x[i], _y[i]));
+                continue;
+            }
+
+            var path = new List<int>();
+            int owner = OwnerOf(before, i, path);
+            if (owner >= 0)
+            {
+                (made ??= []).Add((owner, path, _x[i], _y[i]));
             }
         }
 
-        _x = x;
-        _y = y;
-        _gen = gen;
+        Array.Clear(_x);
+        Array.Clear(_y);
+        Array.Clear(_gen);
+        Unpark(after);
+        if (made is null)
+        {
+            return;
+        }
+
+        foreach ((int source, List<int> path, double x, double y) in made)
+        {
+            int node = after.FindBySource(source) is { IsNull: false } owner ? owner.Index : -1;
+            for (int k = path.Count - 1; k >= 0 && node >= 0; k--)
+            {
+                node = MadeChild(after, node, path[k]);
+            }
+
+            if (node >= 0)
+            {
+                Give(after, node, x, y);
+            }
+        }
+    }
+
+    // The source of the nearest element of the document around a node, and the way down from it: at each step the place among the boxes made
+    // for no element, so that what a script adds beside them does not count.
+    private static int OwnerOf(StyledTree tree, int node, List<int>? path)
+    {
+        while (node >= 0 && tree.SourceIndexOf(node) < 0)
+        {
+            int parent = tree.ParentOf(node);
+            if (path is not null && parent >= 0)
+            {
+                int place = 0;
+                for (int c = tree.FirstChildOf(parent); c >= 0 && c != node; c = tree.NextSiblingOf(c))
+                {
+                    place += IsMade(tree, c) ? 1 : 0;
+                }
+
+                path.Add(place);
+            }
+
+            node = parent;
+        }
+
+        return node >= 0 ? tree.SourceIndexOf(node) : -1;
+    }
+
+    private static bool IsMade(StyledTree tree, int node) => tree.SourceIndexOf(node) < 0 && tree.KindOf(node) != (byte)StyledNodeKind.Text;
+
+    private static int MadeChild(StyledTree tree, int parent, int place)
+    {
+        for (int c = tree.FirstChildOf(parent); c >= 0; c = tree.NextSiblingOf(c))
+        {
+            if (IsMade(tree, c) && place-- == 0)
+            {
+                return c;
+            }
+        }
+
+        return -1;
+    }
+
+    // Drops the positions of the elements in <paramref name="left"/>, by their source numbers in the tree. True when a box showed one.
+    internal bool Forget(StyledTree tree, HashSet<int>? left)
+    {
+        if (left is null)
+        {
+            return false;
+        }
+
+        bool shown = false;
+        for (int i = 0; i < _gen.Length; i++)
+        {
+            if (IsScrolled(tree, i) && left.Contains(OwnerOf(tree, i, null)))
+            {
+                _gen[i] = 0;
+                shown = true;
+            }
+        }
+
+        _parked?.RemoveAll(p => left.Contains(p.Source));
+        if (shown)
+        {
+            Version++;
+        }
+
+        return shown;
+    }
+
+    // The document's nodes were numbered anew: what waits for a node, and what is kept by element beside the positions, follows.
+    internal void Renumber(ReadOnlySpan<int> oldToNew, HashSet<int>? left)
+    {
+        if (_parked is not null)
+        {
+            int kept = 0;
+            for (int i = 0; i < _parked.Count; i++)
+            {
+                (int source, double x, double y) = _parked[i];
+                if (source < oldToNew.Length && oldToNew[source] >= 0 && left?.Contains(source) != true)
+                {
+                    _parked[kept++] = (oldToNew[source], x, y);
+                }
+            }
+
+            _parked.RemoveRange(kept, _parked.Count - kept);
+        }
+
+        Columns.Renumber(oldToNew);
+    }
+
+    private bool IsScrolled(StyledTree tree, int i) =>
+        _gen[i] != 0 && (_x[i] != 0 || _y[i] != 0) && i < tree.Capacity && !tree.IsFreeSlot(i) && tree.GenerationOf(i) + 1 == _gen[i];
+
+    // Whether a node is still in the tree: one that was removed keeps its slot, and its source, until it is reclaimed.
+    private static bool IsAttached(StyledTree tree, int i)
+    {
+        while (i > 0)
+        {
+            i = tree.ParentOf(i);
+        }
+
+        return i == 0;
+    }
+
+    // Sets a position that was taken from another node; a node that has a position of its own keeps it.
+    private void Give(StyledTree tree, int node, double x, double y)
+    {
+        if (node >= _x.Length)
+        {
+            int size = Math.Max(node + 1, _x.Length * 2);
+            Array.Resize(ref _x, size);
+            Array.Resize(ref _y, size);
+            Array.Resize(ref _gen, size);
+        }
+
+        if (_gen[node] != tree.GenerationOf(node) + 1)
+        {
+            Version++;
+            _x[node] = x;
+            _y[node] = y;
+            _gen[node] = tree.GenerationOf(node) + 1;
+        }
+    }
+
+    // Gives waiting positions to the elements that have a styled node again. A node that has a position of its own keeps it.
+    internal void Unpark(StyledTree tree)
+    {
+        if (_parked is null)
+        {
+            return;
+        }
+
+        int kept = 0;
+        for (int i = 0; i < _parked.Count; i++)
+        {
+            (int source, double x, double y) = _parked[i];
+            StyledNode node = tree.FindBySource(source);
+            // A removed node answers for its element until its slot is reclaimed.
+            if (node.IsNull || !IsAttached(tree, node.Index))
+            {
+                _parked[kept++] = (source, x, y);
+                continue;
+            }
+
+            Give(tree, node.Index, x, y);
+        }
+
+        _parked.RemoveRange(kept, _parked.Count - kept);
     }
 
     // After a layout changed the scrollable areas (a resize): every stored position is written back clamped to the area it can reach, so
@@ -243,7 +554,8 @@ public sealed class ScrollState
             }
 
             Box box = boxes.PrincipalBox(styled.Make(i));
-            if (box.IsNull)
+            // A box that is not laid out keeps its position for when it is.
+            if (box.IsNull || fragments.FragmentOf(box).IsNull)
             {
                 continue;
             }
@@ -291,12 +603,46 @@ public sealed class ScrollState
         return count;
     }
 
+    /// <summary>
+    /// Makes this state hold the positions of another one, for example to ask what a painted list would look like with one of them changed
+    /// (<c>Painter.GetScrollTransforms</c>). The other state is only read. Nothing is allocated once this one has held as many containers.
+    /// </summary>
+    /// <param name="source">The state to copy.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="source"/> is null.</exception>
+    public void CopyFrom(ScrollState source)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        if (ReferenceEquals(source, this))
+        {
+            return;
+        }
+
+        if (_x.Length < source._x.Length)
+        {
+            _x = new double[source._x.Length];
+            _y = new double[source._x.Length];
+            _gen = new int[source._x.Length];
+        }
+
+        Array.Clear(_x);
+        Array.Clear(_y);
+        Array.Clear(_gen);
+        source._x.CopyTo(_x, 0);
+        source._y.CopyTo(_y, 0);
+        source._gen.CopyTo(_gen, 0);
+        _parked = null;
+        ViewportX = source.ViewportX;
+        ViewportY = source.ViewportY;
+        Version++;
+    }
+
     /// <summary>Forgets every position, including the viewport's.</summary>
     public void Clear()
     {
         Array.Clear(_x);
         Array.Clear(_y);
         Array.Clear(_gen);
+        _parked = null;
         ViewportX = ViewportY = 0;
     }
 
@@ -347,12 +693,20 @@ public sealed class ScrollState
 
         // The viewport's scrollbars take room from the area the document is shown in.
         byte bars = fragments.Boxes.ViewportBars;
-        double thickness = bars == 0 ? 0 : ScrollbarBits.Thickness(in fragments.Boxes.Root.Values);
+        (double barWidth, double barHeight) = ScrollbarBits.ViewportSize(fragments.Boxes);
         // The root's overflow is in the root's own space; its margins put that space away from the canvas origin.
         Rect ov = fragments.OverflowOf(0);
         Rect rootBox = fragments.BorderBoxOf(0);
         ov = new Rect(ov.X + rootBox.X, ov.Y + rootBox.Y, ov.Width, ov.Height);
-        return new ScrollRange(0, ov.Right - (viewportWidth - ((bars & ScrollbarBits.Vertical) != 0 ? thickness : 0)), 0, ov.Bottom - (viewportHeight - ((bars & ScrollbarBits.Horizontal) != 0 ? thickness : 0)));
+        double portW = viewportWidth - ((bars & ScrollbarBits.Vertical) != 0 ? barWidth : 0);
+        double maxY = ScrollRange.Reach(ov.Bottom, viewportHeight - ((bars & ScrollbarBits.Horizontal) != 0 ? barHeight : 0));
+        if (ViewportOverflow.StartsAtRight(fragments.Boxes))
+        {
+            // The page starts at the right edge: what lies past it cannot be reached, what lies to the left can (negative positions).
+            return new ScrollRange(0 - ScrollRange.Reach(portW - ov.X, portW), 0, 0, maxY);
+        }
+
+        return new ScrollRange(0, ScrollRange.Reach(ov.Right, portW), 0, maxY);
     }
 
     /// <summary>A scroll container's position after clamping to what it can reach.</summary>
@@ -363,5 +717,45 @@ public sealed class ScrollState
     {
         ScrollRange r = GetRange(fragments, box);
         return (r.ClampX(RequestedX(fragments.Boxes, box.Index)), r.ClampY(RequestedY(fragments.Boxes, box.Index)));
+    }
+}
+
+/// <summary>
+/// What the page remembers about the column scroll markers (CSS Multicol 2) of its multicol containers, by the source index of the container:
+/// how many columns the last layout made, and which column is the current one.
+/// </summary>
+internal sealed class ColumnMarkerState
+{
+    /// <summary>The number of column fragments the last layout found.</summary>
+    internal Dictionary<int, int> Counts { get; } = [];
+
+    /// <summary>The current column of each container; absent means the first.</summary>
+    internal Dictionary<int, int> Current { get; } = [];
+
+    internal int CurrentOf(int owner) => Current.TryGetValue(owner, out int c) ? c : 0;
+
+    // Both tables are by the container's index in the document, which changes when its nodes are numbered anew.
+    internal void Renumber(ReadOnlySpan<int> oldToNew)
+    {
+        Renumber(Counts, oldToNew);
+        Renumber(Current, oldToNew);
+    }
+
+    private static void Renumber(Dictionary<int, int> map, ReadOnlySpan<int> oldToNew)
+    {
+        if (map.Count == 0)
+        {
+            return;
+        }
+
+        var old = new List<KeyValuePair<int, int>>(map);
+        map.Clear();
+        foreach ((int source, int value) in old)
+        {
+            if (source < oldToNew.Length && oldToNew[source] >= 0)
+            {
+                map[oldToNew[source]] = value;
+            }
+        }
     }
 }

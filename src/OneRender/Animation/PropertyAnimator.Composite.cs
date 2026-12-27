@@ -9,7 +9,7 @@ internal static partial class PropertyAnimator
     /// <summary>
     /// Combines one property's effect value with the value underneath it (Web Animations 1 §5.4.4, §5.4.5): <c>replace</c> takes the
     /// effect value; <c>add</c> and <c>accumulate</c> sum numbers, lengths of one unit (a mix becomes a <c>calc()</c>), colors
-    /// (premultiplied) and append transform lists. A property whose type has no addition takes the effect value, as replace does.
+    /// (premultiplied), append transform, shadow and filter lists (accumulate sums their items), and sum component by component. A property whose type has no addition takes the effect value, as replace does.
     /// </summary>
     /// <param name="table">The style table.</param>
     /// <param name="id">The property.</param>
@@ -57,11 +57,109 @@ internal static partial class PropertyAnimator
                 return;
             }
 
+            case Kind.Components:
+                if (!ComponentsInterpolable(id, in underlying, in effect))
+                {
+                    break;
+                }
+
+                CombineComponents(id, in underlying, in effect, 0, true, ref result);
+                return;
+
+            case Kind.Radius:
+            {
+                CornerRadius a = GetRadius(in underlying, id), b = GetRadius(in effect, id);
+                if (!LengthLike(a.Horizontal, false) || !LengthLike(a.Vertical, false) || !LengthLike(b.Horizontal, false) || !LengthLike(b.Vertical, false))
+                {
+                    break;
+                }
+
+                SetRadius(ref result, id, new CornerRadius(AddLengths(a.Horizontal, b.Horizontal, true), AddLengths(a.Vertical, b.Vertical, true)));
+                return;
+            }
+
+            case Kind.Position:
+            {
+                if (!CanInterpolate(id, in underlying, in effect))
+                {
+                    break;
+                }
+
+                PositionSpec a = GetPosition(in underlying, id), b = GetPosition(in effect, id);
+                SetPosition(ref result, id, new PositionSpec(
+                    new PositionAxis(AddLengths(a.X.Offset, b.X.Offset, false), a.X.FromEnd),
+                    new PositionAxis(AddLengths(a.Y.Offset, b.Y.Offset, false), a.Y.FromEnd)));
+                if (id == PropertyId.TransformOrigin)
+                {
+                    result.TransformOriginZ = underlying.TransformOriginZ + effect.TransformOriginZ;
+                }
+
+                return;
+            }
+
+            case Kind.Layered:
+                if (!LayeredInterpolable(id, in underlying, in effect))
+                {
+                    break;
+                }
+
+                AddLayered(id, in underlying, in effect, ref result);
+                return;
+
+            case Kind.Shadow:
+            {
+                bool box = id == PropertyId.BoxShadow;
+                ShadowList a = box ? underlying.BoxShadow : underlying.TextShadow, b = box ? effect.BoxShadow : effect.TextShadow;
+                ShadowList sum = op == AnimationComposite.Accumulate && ShadowsInterpolable(a, b)
+                    ? AccumulateShadows(a, b, underlying.Color)
+                    : a.Items.Length + b.Items.Length <= MaxListLength ? new ShadowList([.. a.Items, .. b.Items]) : b;
+                if (box)
+                {
+                    result.BoxShadow = sum;
+                }
+                else
+                {
+                    result.TextShadow = sum;
+                }
+
+                return;
+            }
+
+            case Kind.Filter:
+            {
+                bool own = id == PropertyId.Filter;
+                FilterSpec sum = CombineFilters(own ? underlying.Filter : underlying.BackdropFilter, own ? effect.Filter : effect.BackdropFilter, op == AnimationComposite.Accumulate);
+                if (own)
+                {
+                    result.Filter = sum;
+                }
+                else
+                {
+                    result.BackdropFilter = sum;
+                }
+
+                return;
+            }
+
+            case Kind.VerticalAlign:
+            {
+                if (!CanInterpolate(id, in underlying, in effect))
+                {
+                    break;
+                }
+
+                VerticalOffset(in underlying, out Length a);
+                VerticalOffset(in effect, out Length b);
+                result.VerticalAlign = VerticalAlignKind.Length;
+                result.VerticalAlignOffset = AddLengths(a, b, false);
+                return;
+            }
+
             case Kind.Color:
             {
                 ColorValue a = GetColor(in underlying, id), b = GetColor(in effect, id);
-                a = a.IsCurrentColor ? underlying.Color : a;
-                b = b.IsCurrentColor ? underlying.Color : b;
+                a = a.Resolve(underlying.Color);
+                b = b.Resolve(underlying.Color);
                 SetColor(ref result, id, AddColors(a, b));
                 return;
             }
@@ -81,6 +179,19 @@ internal static partial class PropertyAnimator
                     return;
                 }
 
+                if (id != PropertyId.Transform)
+                {
+                    TransformFunction one = CombineOne(a.Functions[0], b.Functions[0], op == AnimationComposite.Accumulate);
+                    SetTransform(ref result, id, new TransformSpec([one], a.Text + " " + b.Text));
+                    return;
+                }
+
+                if (op == AnimationComposite.Accumulate && AccumulateTransforms(a, b) is { } accumulated)
+                {
+                    SetTransform(ref result, id, accumulated);
+                    return;
+                }
+
                 if (a.Functions.Length + b.Functions.Length <= TransformSpec.MaxFunctions)
                 {
                     var all = new TransformFunction[a.Functions.Length + b.Functions.Length];
@@ -95,6 +206,80 @@ internal static partial class PropertyAnimator
         }
 
         table.CopyProperty(id, ref result, in effect);
+    }
+
+    // CSS Transforms 2 section 12: lists whose functions pair up accumulate function by function, the values of each pair added (scales
+    // about their identity 1). Lists that don't pair up are appended, as add does: matrix accumulation is not implemented.
+    private static TransformSpec? AccumulateTransforms(TransformSpec a, TransformSpec b)
+    {
+        int shorter = Math.Min(a.Functions.Length, b.Functions.Length);
+        for (int i = 0; i < shorter; i++)
+        {
+            if (!Compatible(a.Functions[i], b.Functions[i]) || a.Functions[i].Kind == TransformKind.Matrix)
+            {
+                return null;
+            }
+        }
+
+        var sum = new TransformFunction[Math.Max(a.Functions.Length, b.Functions.Length)];
+        for (int i = 0; i < sum.Length; i++)
+        {
+            if (i >= shorter)
+            {
+                sum[i] = i < a.Functions.Length ? a.Functions[i] : b.Functions[i];
+                continue;
+            }
+
+            sum[i] = CombineOne(a.Functions[i], b.Functions[i], true);
+        }
+
+        return new TransformSpec(sum, a.Text + " " + b.Text);
+    }
+
+    // One function of each side as a single one. CSS Transforms 2 section 12: add multiplies scales, accumulate adds them about their
+    // identity 1; translations, angles and skews are summed either way, and rotations about different axes are composed.
+    private static TransformFunction CombineOne(TransformFunction x, TransformFunction y, bool accumulate)
+    {
+        var f = new TransformFunction { Kind = x.Kind };
+        switch (x.Kind)
+        {
+            case TransformKind.Translate:
+                f.X = AddLengths(x.X, y.X, false);
+                f.Y = AddLengths(x.Y, y.Y, false);
+                f.Z = x.Z + y.Z;
+                break;
+            case TransformKind.Scale:
+                f.A = accumulate ? x.A + y.A - 1 : x.A * y.A;
+                f.B = accumulate ? x.B + y.B - 1 : x.B * y.B;
+                f.C = accumulate ? x.C + y.C - 1 : x.C * y.C;
+                break;
+            case TransformKind.Skew:
+                f.A = x.A + y.A;
+                f.B = x.B + y.B;
+                break;
+            case TransformKind.Rotate:
+                if (x.Angle == 0 || y.Angle == 0 || SameAxis(x, y))
+                {
+                    TransformFunction axis = x.Angle != 0 ? x : y;
+                    f.A = axis.A;
+                    f.B = axis.B;
+                    f.C = axis.C;
+                    f.Angle = x.Angle + y.Angle;
+                }
+                else
+                {
+                    ComposeRotations(f, x, y);
+                }
+
+                break;
+            default:
+                // perspective(d) has -1/d in its matrix, so adding two sums the inverses.
+                double inverse = (x.Z > 0 ? 1 / x.Z : 0) + (y.Z > 0 ? 1 / y.Z : 0);
+                f.Z = inverse > 0 ? 1 / inverse : 0;
+                break;
+        }
+
+        return f;
     }
 
     private static Length AddLengths(Length a, Length b, bool nonNegative)

@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <Description>Writes a OneRender display list as a tagged PDF through OnePdf.</Description>
+    <Description>Renders HTML to tagged PDF in process, with no browser and no native dependencies: print CSS, page margin boxes, bookmarks, PDF/UA-1 and PDF/A-2a. Part of OneRender, a pure .NET HTML and CSS rendering engine.</Description>
   </PropertyGroup>
 
   <ItemGroup>

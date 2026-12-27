@@ -1,6 +1,7 @@
 using System.Text;
 using OneRender.Forms;
 using OneRender.Tree;
+using OneRender.Style;
 using RecursiveAI.OneHtml;
 using RecursiveAI.OneHtml.Css;
 using RecursiveAI.OneHtml.Editing;
@@ -227,7 +228,7 @@ public sealed partial class InteractivePage
         RefreshHover();
 
         // HTML "focus fixup": a focused element that was removed no longer renders and loses focus.
-        if (!_focused.IsNull && !FocusRules.IsFocusable(_focused, _page.Styled))
+        if (!_focused.IsNull && !IsFocusableNode(_focused))
         {
             outcome |= SetFocus(default, FocusReason.Script, false);
         }
@@ -282,7 +283,7 @@ public sealed partial class InteractivePage
     {
         foreach (StyleSheetInfo info in _view.Sheets)
         {
-            if (info.Sheet.Text.Contains(":empty", StringComparison.OrdinalIgnoreCase) || info.Sheet.Text.Contains(":has(", StringComparison.OrdinalIgnoreCase))
+            if (info.Sheet.Mentions(":empty") || info.Sheet.Mentions(":has("))
             {
                 return true;
             }
@@ -301,7 +302,7 @@ public sealed partial class InteractivePage
             _emptySelector = false;
             foreach (StyleSheetInfo info in sheets)
             {
-                if (info.Sheet.Text.Contains(":empty", StringComparison.OrdinalIgnoreCase))
+                if (info.Sheet.Mentions(":empty"))
                 {
                     _emptySelector = true;
                     break;
@@ -589,7 +590,7 @@ public sealed partial class InteractivePage
 
     // Attributes whose effect reaches the page only through the cascade, so the changed elements are restyled in place. The rest
     // (anything a control or replaced element reads when its boxes are made) build the page again from the edited document.
-    private static bool PatchesInPlace(string lower) => lower is "class" or "disabled" or "style" or "hidden" or "title" or "tabindex" or "inert" or "href" or "role" or "lang";
+    private static bool PatchesInPlace(string lower) => lower is "class" or "disabled" or "style" or "hidden" or "title" or "tabindex" or "href" or "role" or "lang";
 
     private string CheckAttributeEdit(Node element, string name)
     {
@@ -655,11 +656,12 @@ public sealed partial class InteractivePage
         }
 
         ControlKind kind = HtmlFrontEnd.Classify(element);
-        if (s.Editor.Text.SequenceEqual(s.Initial))
+        if (s.DocumentValue is null && !s.FedCascade && s.Editor.Text.SequenceEqual(s.Initial))
         {
             s.Editor.SetValue(HtmlFrontEnd.InitialValue(element, kind));
             s.Editor.Select(0, 0);
             s.Initial = s.Editor.Text.ToString();
+            s.CascadeEmpty = s.Editor.Length == 0;
         }
 
         s.Placeholder = HtmlFrontEnd.PlaceholderOf(element, kind);
@@ -761,7 +763,7 @@ public sealed partial class InteractivePage
         RefreshHover();
 
         // HTML "focus fixup": a focused element that stopped being focusable (disabled, hidden, inert, no longer rendered) loses focus.
-        if (!_focused.IsNull && !FocusRules.IsFocusable(_focused, _page.Styled))
+        if (!_focused.IsNull && !IsFocusableNode(_focused))
         {
             outcome |= SetFocus(default, FocusReason.Script, false);
         }
@@ -770,11 +772,14 @@ public sealed partial class InteractivePage
     }
 
     /// <summary>
-    /// Tells the page that an image it could not show before is available now, or that the host chose another image or canvas bitmap for
+    /// Tells the page that an image it could not show before is available now, or that the host chose another image, canvas bitmap or video frame for
     /// an element (<see cref="Painting.IImageSource.TryGetElementSource"/>, <see cref="Painting.IImageSource.TryGetCanvas"/>): the host's
     /// image source is asked again for every image and canvas, so a late image gets its natural size, a broken-image box with alt text
-    /// becomes the image (HTML §4.8.4.3, §15.4.3), and the page is laid out again from the document. It is a rebuild, so the result equals a
-    /// fresh page; scroll positions, focus and form state are kept. When only the pixels behind a handle changed, repaint instead and
+    /// becomes the image (HTML §4.8.4.3, §15.4.3). An img whose used size does not depend on the file (width and height given by style or
+    /// attributes) is only painted again: nothing is laid out. Other images whose answer changed are made and laid out again, and the whole
+    /// page only when an image a style uses (<c>list-style-image</c>, <c>content</c>) changed, or it holds image shapes, objects, embeds or
+    /// image buttons. One call takes every image that has arrived, so call it once for many. The result equals a fresh page; scroll
+    /// positions, focus and form state are kept. When only the pixels behind a handle changed, repaint instead and
     /// use <see cref="LivePage.InvalidateImage(Painting.ImageHandle)"/> or the damage of your display list: nothing is laid out.
     /// </summary>
     /// <param name="cancellationToken">Cancels the relayout.</param>
@@ -783,9 +788,24 @@ public sealed partial class InteractivePage
     public InputOutcome ImageAvailable(CancellationToken cancellationToken = default)
     {
         InputOutcome outcome = FlushStates(cancellationToken);
+        _imageArrivals++;
         HtmlPage before = _page;
+        if (!DisableInPlaceRestyle && before.TryImagesAvailable(new StyleSource(CurrentView()), cancellationToken, out bool relaid))
+        {
+            _generation++;
+            _imagesArrived = true;
+            _visualEvents++;
+            if (!relaid)
+            {
+                return outcome | InputOutcome.Relaid;
+            }
+
+            _hits.Invalidate();
+            SettleContainers(cancellationToken);
+            return outcome | InputOutcome.Relaid | ClampScrollPositions();
+        }
+
         outcome |= Rebuild(cancellationToken);
-        _page.Scroll.Remap(before.Styled, _page.Styled);
         return outcome;
     }
 }

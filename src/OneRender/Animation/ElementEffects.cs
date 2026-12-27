@@ -1,5 +1,7 @@
+using OneRender.Interaction;
 using OneRender.Style;
 using RecursiveAI.OneHtml.Css;
+using RecursiveAI.OneHtml.Mutation;
 
 namespace OneRender.Animation;
 
@@ -114,6 +116,10 @@ internal sealed class CustomTrack
     /// <summary>The value text of each keyframe; null is the element's own value of the property, read when sampled.</summary>
     public string?[] Values = [];
     public EasingFunction?[] Easings = [];
+    public Interaction.AnimationComposite[] Composites = [];
+
+    /// <summary>The computed value of each keyframe that reads no other property; null until first sampled.</summary>
+    public string?[] Computed = [];
     public CustomSyntax? Syntax;
 }
 
@@ -122,8 +128,31 @@ internal sealed class AnimationInstance : TimedAnimation
 {
     public string Name = string.Empty;
     public int ListIndex;
+
+    /// <summary>A script animation made since the page was last brought up to date: its element has not been given it.</summary>
+    public bool Waiting;
+
+    /// <summary>
+    /// On a mutable document, the element it is for while the page has not placed it there: while <see cref="Waiting"/>, and after that for as long as the
+    /// element is not in the document. <see cref="WaitingPseudo"/> says which of its boxes.
+    /// </summary>
+    public MutableNode WaitingNode;
+
+    public PseudoElementTarget WaitingPseudo;
+
+    /// <summary>The keyframes use <c>sibling-index()</c> or <c>sibling-count()</c>, and the numbers their values were last computed with.</summary>
+    public bool CountsTree;
+    public int SiblingIndex;
+    public int SiblingCount;
     public PropertyTrack[] Tracks = [];
     public ComputedValues[] KeyframeValues = [];
+
+    /// <summary>The query container size the keyframe values were computed against (-1 for none): container units in them follow it.</summary>
+    public double ContainerW = -1;
+    public double ContainerH = -1;
+
+    /// <summary>What this animation counts towards <see cref="AnimationController.MaxKeyframeBlocksHeld"/>.</summary>
+    public int KeyframeBlocks;
 
     /// <summary>The custom properties the keyframes set (CSS Properties and Values API 1 §5), in name order; empty when none.</summary>
     public CustomTrack[] CustomTracks = [];
@@ -210,9 +239,42 @@ internal interface IReferenceBoxes
 
 internal sealed class ElementEffects
 {
+    // The anchor style of the row while transitions hold some of its properties, and the cascaded one it was made from.
+    public AnchorStyle? HeldFrom;
+    public AnchorStyle? HeldStyle;
+
     public int Key;
     public int Stamp;
+
+    // Whether what the effects do could show when they were last looked at, and the page's visual version then. The answer holds while the
+    // number does: nothing else has changed.
+    public long LookedAt = -1;
+
+    public bool Unseen;
+
+    /// <summary>The last answer to whether the effects can show, and the state of the page it was given for.</summary>
+    public long SightAt;
+
+    public bool Sight;
+
+    /// <summary>The count of paints at the last tick whose change could show.</summary>
+    public int ShownAtPaint;
     public ComputedValues Base;
+
+    /// <summary>The element's style without any animation, its ancestors' included; <see cref="Base"/> is this with what it inherits from them.</summary>
+    public ComputedValues Cascaded;
+
+    /// <summary>What the element takes from an animated ancestor, and which of it an animation there drives.</summary>
+    public readonly List<PropertyId> Fed = [], FedAnimated = [];
+
+    /// <summary>A child takes a property that does not inherit, by saying <c>inherit</c>.</summary>
+    public bool PassesUninherited;
+
+    /// <summary>Which followers are also resolved again from their declarations when an animated custom property changes.</summary>
+    public bool[] FollowerResolved = [];
+
+    /// <summary>Nodes above the element, for following outermost first.</summary>
+    public int Depth;
     public StyleId Row;
     public bool HasRow;
     public int NodeIndex;
@@ -229,6 +291,9 @@ internal sealed class ElementEffects
 
     /// <summary>True when a running effect drives a custom property that descendants may inherit, so descendants that read it through <c>var()</c> follow.</summary>
     public bool CustomDriven;
+
+    /// <summary>The element is one of an inline svg, or the outermost svg of a drawing that can move.</summary>
+    public bool Svg;
     public string[] CustomNames = [];
     public List<AnimationInstance> Animations = [];
     public bool ChangedCompositor;
@@ -237,7 +302,13 @@ internal sealed class ElementEffects
 
     /// <summary>Inherited properties among <see cref="Touched"/>, and the descendants whose private rows receive them.</summary>
     public PropertyId[] Inherited = [];
+
+    /// <summary>The last <c>RefollowChanged</c> that walked this element's descendants.</summary>
+    public int FollowStamp;
     public int[] FollowerNodes = [];
+
+    // Which of Inherited each follower takes: bit i for Inherited[i]. One that declares a property itself still takes the others.
+    public ulong[] FollowerMasks = [];
     public StyleId[] FollowerRows = [];
 
     /// <summary>The shared styles of <see cref="FollowerNodes"/> before they got private rows, so a follower can go back to its cascaded style.</summary>

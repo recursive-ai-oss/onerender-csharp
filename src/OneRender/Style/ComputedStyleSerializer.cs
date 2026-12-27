@@ -227,7 +227,7 @@ public static class ComputedStyleSerializer
             return animated;
         }
 
-        return tree.CustomOf(index) is { } own && own.TryGetValue(name, out string? value) ? value : null;
+        return tree.TryGetCustom(index, name, out string value) ? value : null;
     }
 
     // CSS Generated Content 3 section 2: attr() in content is replaced by the attribute's value (the fallback, or nothing, when the
@@ -325,6 +325,13 @@ public static class ComputedStyleSerializer
                     double used = isWidth ? bb.Width : bb.Height;
                     if (node.Values.BoxSizing != BoxSizingKind.BorderBox)
                     {
+                        // A scrollbar takes its room out of the content box, so the used width and height leave it out.
+                        if (ScrollbarBits.Applies(in fragment.Box.Values))
+                        {
+                            ScrollbarBits.PhysicalGuttersOf(fragment.Box.Tree!, fragment.Box.Index, in fragment.Box.Values, out double left, out double right, out double bottom);
+                            used -= isWidth ? left + right : bottom;
+                        }
+
                         Insets border = fragment.Border;
                         Insets padding = fragment.Padding;
                         used -= isWidth ? border.Horizontal + padding.Horizontal : border.Vertical + padding.Vertical;
@@ -455,21 +462,24 @@ public static class ComputedStyleSerializer
 
         Rect bb = f.BorderBox;
         Insets bd = f.Border, pd = f.Padding;
-        double w = v.TransformBox == TransformBoxKind.ContentBox ? Math.Max(0, bb.Width - bd.Horizontal - pd.Horizontal) : bb.Width;
-        double h = v.TransformBox == TransformBoxKind.ContentBox ? Math.Max(0, bb.Height - bd.Vertical - pd.Vertical) : bb.Height;
+        double w = v.TransformBox is TransformBoxKind.ContentBox or TransformBoxKind.FillBox ? Math.Max(0, bb.Width - bd.Horizontal - pd.Horizontal) : bb.Width;
+        double h = v.TransformBox is TransformBoxKind.ContentBox or TransformBoxKind.FillBox ? Math.Max(0, bb.Height - bd.Vertical - pd.Vertical) : bb.Height;
         Matrix4x4 m = v.Transform.ToMatrix(w, h);
         bool flat = m.M13 == 0 && m.M14 == 0 && m.M23 == 0 && m.M24 == 0 && m.M31 == 0 && m.M32 == 0 && m.M34 == 0 && m.M43 == 0 && m.M33 == 1 && m.M44 == 1;
         if (flat)
         {
-            return "matrix(" + string.Join(", ", Num(m.M11), Num(m.M12), Num(m.M21), Num(m.M22), Num(m.M41 / CssText.Unzoom), Num(m.M42 / CssText.Unzoom)) + ")";
+            return "matrix(" + string.Join(", ", Cell(m.M11), Cell(m.M12), Cell(m.M21), Cell(m.M22), Cell(m.M41 / CssText.Unzoom), Cell(m.M42 / CssText.Unzoom)) + ")";
         }
 
         return "matrix3d(" + string.Join(", ",
-            Num(m.M11), Num(m.M12), Num(m.M13), Num(m.M14),
-            Num(m.M21), Num(m.M22), Num(m.M23), Num(m.M24),
-            Num(m.M31), Num(m.M32), Num(m.M33), Num(m.M34),
-            Num(m.M41 / CssText.Unzoom), Num(m.M42 / CssText.Unzoom), Num(m.M43 / CssText.Unzoom), Num(m.M44)) + ")";
+            Cell(m.M11), Cell(m.M12), Cell(m.M13), Cell(m.M14),
+            Cell(m.M21), Cell(m.M22), Cell(m.M23), Cell(m.M24),
+            Cell(m.M31), Cell(m.M32), Cell(m.M33), Cell(m.M34),
+            Cell(m.M41 / CssText.Unzoom), Cell(m.M42 / CssText.Unzoom), Cell(m.M43 / CssText.Unzoom), Cell(m.M44)) + ")";
     }
+
+    // Rounding noise of a trigonometric function (sin 180 degrees) is not a value anyone wrote, and would read back as -0.
+    private static string Cell(double value) => Num(Math.Abs(value) < 1e-6 ? 0 : value);
 
     // CSS Transforms 1 §... resolved value of transform-origin and perspective-origin: the used offsets from the reference box's top left.
     private static string ResolvedOrigin(StyledNode node, Fragment f, bool perspective)
@@ -477,7 +487,7 @@ public static class ComputedStyleSerializer
         ref readonly ComputedValues v = ref node.Values;
         Rect bb = f.BorderBox;
         Insets bd = f.Border, pd = f.Padding;
-        bool content = !perspective && v.TransformBox == TransformBoxKind.ContentBox;
+        bool content = !perspective && v.TransformBox is TransformBoxKind.ContentBox or TransformBoxKind.FillBox;
         double w = content ? Math.Max(0, bb.Width - bd.Horizontal - pd.Horizontal) : bb.Width;
         double h = content ? Math.Max(0, bb.Height - bd.Vertical - pd.Vertical) : bb.Height;
         PositionSpec o = perspective ? v.PerspectiveOrigin : v.TransformOrigin;
@@ -612,8 +622,6 @@ public static class ComputedStyleSerializer
             case "letter-spacing":
                 // CSS Text 4: a percentage stays a percentage in the computed value (of the font size of the element it is read on); layout uses the px.
                 return source.GetPropertyValue(property) is { Length: > 1 } ls && ls[^1] == '%' && !ls.Contains('(', StringComparison.Ordinal) ? ls : engine;
-            case "text-align":
-                return source.GetPropertyValue(property) is "-webkit-center" or "-webkit-left" or "-webkit-right" ? source.GetPropertyValue(property) : engine;
             case "animation-duration":
                 // Animations 2 §3.2: an auto duration only shows while a scroll or view timeline drives the animation; Chrome reads 0s otherwise.
                 return engine == "0s" && source.GetPropertyValue(property) == "auto" && source.GetPropertyValue("animation-timeline") is { Length: > 0 } tl && tl != "auto" ? "auto" : engine;
@@ -626,7 +634,6 @@ public static class ComputedStyleSerializer
                 // Transforms 2 §7: the computed value keeps 0; the engine clamps to 1px, which is the used value.
                 return engine == "1px" && source.GetPropertyValue(property).StartsWith('0') ? "0px" : engine;
             case "outline-width":
-            case "column-rule-width":
                 return WidthIgnoringStyle(property, engine, source);
             default:
                 return engine;
@@ -902,7 +909,13 @@ public static class ComputedStyleSerializer
             return null;
         }
 
-        double basis = parent.BorderBox.Width - parent.Border.Horizontal - parent.Padding.Horizontal;
+        // A grid item's containing block is its grid area (CSS Grid 2 section 6).
+        double basis = fragment.GridAreaBasis;
+        if (double.IsNaN(basis) || parent.Box.Context != FormattingContext.Grid)
+        {
+            basis = parent.BorderBox.Width - parent.Border.Horizontal - parent.Padding.Horizontal;
+        }
+
         return Px(margin.Value / 100 * basis);
     }
 

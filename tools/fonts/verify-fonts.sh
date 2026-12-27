@@ -9,18 +9,24 @@ work="${1:-$(mktemp -d)}"
 mkdir -p "$work"
 fail=0
 sum() { sha256sum "$1" | cut -d' ' -f1; }
-fetch() { # url -> local cache path (one download per url)
-  local p="$work/$(printf '%s' "$1" | sha256sum | cut -c1-16)"
-  [ -f "$p" ] || curl -sfL --retry 3 -o "$p" "$1"
+# Downloads are tried 6 times, with pauses of 1, 2, 4, 8 and 16 s; each attempt may take 120 s.
+fetch() { # url name -> local cache path (one download per url)
+  local p="$work/$(printf '%s' "$1" | sha256sum | cut -c1-16)" got
+  if [ ! -f "$p" ]; then
+    got=$(curl -sSfL --retry 5 --retry-all-errors --connect-timeout 20 --max-time 120 -w '%{http_code}|%{errormsg}' -o "$p.part" "$1") ||
+      { echo "::error::Download failed (not a checksum mismatch): $2 from $1, HTTP status ${got%%|*}, curl: ${got#*|}" >&2; return 1; }
+    mv "$p.part" "$p"
+  fi
   printf '%s' "$p"
 }
 while IFS=$'\t' read -r kind a b c d; do
   case "$kind" in
     archive)
-      got=$(sum "$(fetch "$a")")
+      dl=$(fetch "$a" "${a##*/}") || exit 1
+      got=$(sum "$dl")
       if [ "$got" = "$b" ]; then echo "ok   archive $a"; else echo "FAIL archive $a: $got"; fail=1; fi ;;
     file)
-      dl=$(fetch "$b")
+      dl=$(fetch "$b" "$a") || exit 1
       if [ "$c" != "-" ]; then
         mkdir -p "$dl.x"
         case "$b" in

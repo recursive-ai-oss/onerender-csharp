@@ -33,10 +33,31 @@ internal abstract class DeclarationSource
     /// (CSS Values 4 §4.5.1), anywhere else to the document.
     /// </summary>
     public virtual string? SheetUrl(PropertyId id) => null;
+
+    /// <summary>
+    /// The tree whose style sheets hold the declaration <see cref="Get"/> returned for <paramref name="id"/>, which anchor names are scoped to
+    /// (CSS Scoping 1 section 3.5): 1 the document, the node number of its host plus 2 a shadow tree, 0 when the source cannot tell.
+    /// </summary>
+    public virtual int TreeOf(PropertyId id) => 0;
+
+    /// <summary>
+    /// How the winning declaration of <paramref name="id"/> wrote its value (a system color, a CSS-wide keyword, anything else), which CSS Color
+    /// Adjust 1 §3.1 needs because a system color the author wrote survives forced colors and the same color arrived at any other way does not.
+    /// A source that cannot tell answers <see cref="SpecifiedKind.None"/>, and the computed value alone decides.
+    /// </summary>
+    public virtual SpecifiedValue GetSpecified(PropertyId id) => default;
+
+    /// <summary>
+    /// Sets, in <paramref name="candidates"/> (one bit per <see cref="PropertyId"/> number, all clear on entry), every property whose answer
+    /// from <see cref="Get"/> can change the computed values of an unzoomed element: anything but <see cref="ValueOrigin.Unset"/>, or
+    /// <see cref="ValueOrigin.Initial"/> for a property that does not inherit (the result starts there). Returns false when the source cannot
+    /// tell, and then every property is asked for.
+    /// </summary>
+    public virtual bool TryMarkCandidates(Span<ulong> candidates) => false;
 }
 
 /// <summary>What styles are computed against: the viewport (for <c>vw</c> and friends), the root element's font size (for <c>rem</c>) and the host's preferred color scheme.</summary>
-internal readonly record struct ComputeEnvironment(double ViewportWidth, double ViewportHeight, double RootFontSize, double RootExRatio = 0, double RootCapRatio = 0, double RootChRatio = 0, double RootIcRatio = 0, bool PrefersDark = false, double DevicePixelRatio = 1, double RootLineHeight = 0);
+internal readonly record struct ComputeEnvironment(double ViewportWidth, double ViewportHeight, double RootFontSize, double RootExRatio = 0, double RootCapRatio = 0, double RootChRatio = 0, double RootIcRatio = 0, bool PrefersDark = false, double DevicePixelRatio = 1, double RootLineHeight = 0, SystemColorPalette? Palette = null, bool ForcedColors = false, double RootGutterWidth = 0, double RootGutterHeight = 0);
 
 /// <summary>
 /// Turns declared values into <see cref="ComputedValues"/>: parses each property against its grammar and applies the
@@ -50,6 +71,7 @@ internal sealed partial class StyleComputer
     /// <summary>Longest value text, in UTF-16 units, the builder accepts for one declaration.</summary>
     public const int MaxValueLength = 1 << 16;
 
+    private const double MaxFontSize = 10_000;
     private readonly ComponentValue[] _parts = new ComponentValue[MaxParts];
     private readonly double[] _rawBorderWidth = new double[4];
     private ComputedValues _r;
@@ -173,8 +195,9 @@ internal sealed partial class StyleComputer
             RootChRatio = env.RootChRatio,
             RootIcRatio = env.RootIcRatio,
             RootLineHeight = env.RootLineHeight,
-            ViewportWidth = env.ViewportWidth,
-            ViewportHeight = env.ViewportHeight,
+            // CSS Values 4 §6.1.2: scrollbars the root shows or keeps room for unconditionally come off the viewport-percentage lengths.
+            ViewportWidth = Math.Max(0, env.ViewportWidth - env.RootGutterWidth),
+            ViewportHeight = Math.Max(0, env.ViewportHeight - env.RootGutterHeight),
         };
         // font-size itself is computed in the parent's font, so its ex and ch come from the parent's face (CSS Values 4 §6.1.1).
         _parentCtx = WithFontRatios(_parentCtx, in _parent);
@@ -184,30 +207,33 @@ internal sealed partial class StyleComputer
             _parentCtx = _parentCtx with
             {
                 HasContainer = true,
-                ContainerWidth = _r.ContainerW >= 0 ? _r.ContainerW : env.ViewportWidth,
-                ContainerHeight = _r.ContainerH >= 0 ? _r.ContainerH : env.ViewportHeight,
-                VerticalWritingMode = hasParent && _parent.WritingMode != WritingModeKind.HorizontalTb,
+                ContainerWidth = _r.ContainerW >= 0 ? _r.ContainerW : _parentCtx.ViewportWidth,
+                ContainerHeight = _r.ContainerH >= 0 ? _r.ContainerH : _parentCtx.ViewportHeight,
             };
         }
 
         _ctx = _parentCtx;
         // color-scheme is resolved first because every color keyword and light-dark() below reads the used scheme (CSS Color Adjust 1 §2.2).
         Step(PropertyId.ColorScheme, hasParent);
+        if (env.ForcedColors)
+        {
+            // CSS Color Adjust 1 §3.1: color-scheme computes to `light dark`, so the host's preferred scheme decides.
+            _r.ColorScheme = ColorSchemes.Light | ColorSchemes.Dark;
+        }
+
         _r.DarkScheme = UsedDark(_r.ColorScheme, env.PrefersDark);
         // CSS Color Adjust 1 §2.2: the initial `color` is CanvasText of the root's scheme; every other element inherits the computed value.
         if (!hasParent)
         {
-            _r.Color = SystemColors.CanvasText(_r.DarkScheme);
+            _r.Color = SystemColors.CanvasText(_r.DarkScheme, _env.Palette);
         }
 
         // The writing mode comes before the font: vi and vb (CSS Values 4 section 6.1.2) follow the element's own writing mode, font-size
         // included, and ch and ic depend on it and on the text orientation (section 5.1.1).
         Step(PropertyId.WritingMode, hasParent);
         Step(PropertyId.TextOrientation, hasParent);
-        if (_r.ContainerW < 0 && _r.ContainerH < 0 && _r.WritingMode != WritingModeKind.HorizontalTb)
-        {
-            _parentCtx = _parentCtx with { VerticalWritingMode = true };
-        }
+        // cqi and cqb follow the element's own writing mode too (CSS Conditional 5, container query length units).
+        _parentCtx = _parentCtx with { VerticalWritingMode = _r.WritingMode != WritingModeKind.HorizontalTb };
 
         _ctx = _parentCtx;
         // font-family is resolved first because the size of a generic `monospace` list depends on it (see MonospaceScale).
@@ -217,7 +243,8 @@ internal sealed partial class StyleComputer
         Step(PropertyId.MathDepth, hasParent);
         Step(PropertyId.FontSize, hasParent);
         // Everything after font-size resolves em against the element's own size (CSS Values 4 §6.1.1).
-        _r.FontSize = Math.Max(0, _r.FontSize);
+        // The largest size that is used, as browsers cap it: beyond it a few words make tens of thousands of pages.
+        _r.FontSize = Math.Clamp(_r.FontSize, 0, MaxFontSize);
         // Absolute units (in, cm, mm, pt, pc) reach a whole size only up to the rounding of the conversion factor (0.625in is 60.00000000000001px);
         // the used line height and glyph positions are laid out on a 1/64 px grid, where that residue would shift whole lines by a step.
         double snapped = Math.Round(_r.FontSize * 64) / 64;
@@ -239,19 +266,48 @@ internal sealed partial class StyleComputer
         Step(PropertyId.LineHeight, hasParent);
         double ownLineHeight = UsedLineHeight(in _r) / _zoom;
         _ctx = _ctx with { LineHeight = ownLineHeight, RootLineHeight = isRoot ? ownLineHeight : _ctx.RootLineHeight };
-        for (int i = 0; i < Properties.Count; i++)
-        {
-            var id = (PropertyId)i;
-            if (id is PropertyId.FontFamily or PropertyId.FontSize or PropertyId.FontWeight or PropertyId.FontStyle or PropertyId.FontStretch or PropertyId.FontSizeAdjust or PropertyId.WritingMode or PropertyId.TextOrientation or PropertyId.LineHeight or PropertyId.ColorScheme or PropertyId.Zoom or PropertyId.MathStyle or PropertyId.MathDepth)
-            {
-                continue;
-            }
-
-            Step(id, hasParent);
-        }
+        ApplyTheRest(hasParent);
 
         Finalize(isRoot);
+        if (env.ForcedColors)
+        {
+            ApplyForcedColors(hasParent);
+        }
+
         return _r;
+    }
+
+    // Every property the steps above have not applied, in the order of their numbers. Of the several hundred an element declares or inherits a
+    // dozen or two, so a source that knows which those are is asked for no others. A zoomed element scales its initial values too, and a test
+    // that has every initial value written asks for every property.
+    private void ApplyTheRest(bool hasParent)
+    {
+        Span<ulong> candidates = stackalloc ulong[(Properties.Count + 63) / 64];
+        if (_zoom != 1 || !ReferenceEquals(Unwritten, s_unwritten) || !_source.TryMarkCandidates(candidates))
+        {
+            for (int i = 0; i < Properties.Count; i++)
+            {
+                StepUnlessAppliedFirst((PropertyId)i, hasParent);
+            }
+
+            return;
+        }
+
+        for (int word = 0; word < candidates.Length; word++)
+        {
+            for (ulong bits = candidates[word]; bits != 0; bits &= bits - 1)
+            {
+                StepUnlessAppliedFirst((PropertyId)((word * 64) + System.Numerics.BitOperations.TrailingZeroCount(bits)), hasParent);
+            }
+        }
+    }
+
+    private void StepUnlessAppliedFirst(PropertyId id, bool hasParent)
+    {
+        if (id is not (PropertyId.FontFamily or PropertyId.FontSize or PropertyId.FontWeight or PropertyId.FontStyle or PropertyId.FontStretch or PropertyId.FontSizeAdjust or PropertyId.WritingMode or PropertyId.TextOrientation or PropertyId.LineHeight or PropertyId.ColorScheme or PropertyId.Zoom or PropertyId.MathStyle or PropertyId.MathDepth))
+        {
+            Step(id, hasParent);
+        }
     }
 
     /// <summary>
@@ -297,13 +353,33 @@ internal sealed partial class StyleComputer
         return true;
     }
 
+    // A property that is not inherited starts at its initial value (InheritedFrom), and the cascade answers "initial" for most of them on
+    // every element, so writing that value again is time spent on nothing. Two pairs write the same computed fields, where writing the second
+    // one's initial value would take back what the first declared: Step never does (baseline-shift and fit-tolerance).
+    // StyleComputerInitialsTests compares with writing everything, so that a new property that shares a field is noticed.
+    private static readonly bool[] s_unwritten = UnwrittenInitials();
+
+    /// <summary>By property number, the properties whose initial value is left unwritten; a test replaces it to compare with writing all of them.</summary>
+    internal bool[] Unwritten { get; set; } = s_unwritten;
+
+    private static bool[] UnwrittenInitials()
+    {
+        var unwritten = new bool[Properties.Count];
+        for (int i = 0; i < unwritten.Length; i++)
+        {
+            unwritten[i] = !Properties.IsInherited((PropertyId)i);
+        }
+
+        return unwritten;
+    }
+
     /// <summary>Applies one property's declared value (or its absence) to the result under construction.</summary>
     private void Step(PropertyId id, bool hasParent)
     {
         ValueOrigin origin = _source.Get(id, out ComponentValueList value);
-        // baseline-shift shares vertical-align's computed fields (CSS Inline 3 section 4.3), so a baseline-shift that is not declared must
-        // not reset what vertical-align just set.
-        if (id == PropertyId.BaselineShift && origin is ValueOrigin.Unset or ValueOrigin.Initial)
+        // baseline-shift shares vertical-align's computed fields (CSS Inline 3 section 4.3), and fit-tolerance those of flow-tolerance, so
+        // one that is not declared must not reset what the other just set.
+        if (id is PropertyId.BaselineShift or PropertyId.FitTolerance && origin is ValueOrigin.Unset or ValueOrigin.Initial)
         {
             return;
         }
@@ -318,6 +394,11 @@ internal sealed partial class StyleComputer
 
                 break;
             case ValueOrigin.Initial:
+                if (_zoom == 1 && Unwritten[(int)id])
+                {
+                    break;
+                }
+
                 SetFromInitial(id);
                 if (id == PropertyId.FontSize)
                 {
@@ -381,6 +462,10 @@ internal sealed partial class StyleComputer
         {
             _r.FontSize = KeywordPx[kw] * (IsMonospaceOnly(_r.FontFamily) ? MonospaceScale : 1) * _zoom;
         }
+        else if (MonospaceRebase() is var rebase && rebase != 1)
+        {
+            _r.FontSize *= rebase;
+        }
     }
 
     /// <summary>
@@ -389,6 +474,19 @@ internal sealed partial class StyleComputer
     /// keyword table to the user agent; the ratio is what Chrome's black-box output shows (<c>docs/layout-conventions.md</c>).
     /// </summary>
     internal const double MonospaceScale = 13.0 / 16.0;
+
+    // A size that is still relative to a keyword (a percentage or em of it) follows the family across the bare-monospace boundary, both
+    // when it is inherited and when em and percentages resolve against it; a length-based size does not.
+    private double MonospaceRebase()
+    {
+        if (!_parent.FontSizeRelative)
+        {
+            return 1;
+        }
+
+        bool mono = IsMonospaceOnly(_r.FontFamily);
+        return mono == IsMonospaceOnly(_parent.FontFamily) ? 1 : mono ? MonospaceScale : 1 / MonospaceScale;
+    }
 
     private static bool IsMonospaceOnly(FontFamilyList f) => f.Count == 1 && f.IsGeneric(0) && string.Equals(f[0], "monospace", StringComparison.Ordinal);
 
@@ -448,6 +546,7 @@ internal sealed partial class StyleComputer
         v.WhiteSpaceCollapse = p.WhiteSpaceCollapse;
         v.TextWrapMode = p.TextWrapMode;
         v.TextAlign = p.TextAlign;
+        v.TextAlignBlocks = p.TextAlignBlocks;
         v.TextIndent = p.TextIndent;
         v.TextIndentHanging = p.TextIndentHanging;
         v.TextIndentEachLine = p.TextIndentEachLine;
@@ -514,7 +613,7 @@ internal sealed partial class StyleComputer
         if (id == PropertyId.Color)
         {
             // `color: initial` is CanvasText under the element's own used scheme (CSS Color Adjust 1 §2.2).
-            _r.Color = SystemColors.CanvasText(_r.DarkScheme);
+            _r.Color = SystemColors.CanvasText(_r.DarkScheme, _env.Palette);
         }
     }
 
@@ -582,9 +681,9 @@ internal sealed partial class StyleComputer
             case PropertyId.BaselineShift: d.VerticalAlign = s.VerticalAlign; d.VerticalAlignOffset = s.VerticalAlignOffset; break;
             case PropertyId.WhiteSpaceCollapse: d.WhiteSpaceCollapse = s.WhiteSpaceCollapse; break;
             case PropertyId.TextWrapMode: d.TextWrapMode = s.TextWrapMode; break;
-            case PropertyId.TextAlign: d.TextAlign = s.TextAlign; break;
+            case PropertyId.TextAlign: d.TextAlign = s.TextAlign; d.TextAlignBlocks = s.TextAlignBlocks; break;
             case PropertyId.TextIndent: d.TextIndent = s.TextIndent; d.TextIndentHanging = s.TextIndentHanging; d.TextIndentEachLine = s.TextIndentEachLine; break;
-            case PropertyId.LetterSpacing: d.LetterSpacing = s.LetterSpacing; break;
+            case PropertyId.LetterSpacing: d.LetterSpacing = s.LetterSpacing; d.Ext.LetterSpacingRelative = s.Ext.LetterSpacingRelative; break;
             case PropertyId.WordSpacing: d.WordSpacing = s.WordSpacing; break;
             case PropertyId.Direction: d.Direction = s.Direction; break;
             case PropertyId.UnicodeBidi: d.UnicodeBidi = s.UnicodeBidi; break;
@@ -650,9 +749,6 @@ internal sealed partial class StyleComputer
 
         // CSS Backgrounds 3 §4.1: a border whose style is none or hidden has a computed width of 0.
         // The scalar column-rule values are the first item of each list; multi-column layout and its single rule read them.
-        _r.ColumnRuleStyle = _r.ColumnRules.Styles.First;
-        _r.ColumnRuleColor = _r.ColumnRules.Colors.First;
-        _r.ColumnRuleWidth = VisibleBorder(_r.ColumnRuleStyle) ? _r.ColumnRules.Widths.First : 0;
         // CSS Backgrounds 4 §4.2 (line width snapping): a border width is a whole number of device pixels, rounded down, and a visible
         // border is at least one device pixel wide. It is part of the computed value, so layout sees the snapped width.
         double dpr = _env.DevicePixelRatio;
@@ -699,6 +795,7 @@ internal sealed partial class StyleComputer
         if (_r.TextAlign == TextAlignKind.MatchParent)
         {
             bool parentRtl = _parent.Direction == DirectionKind.Rtl;
+            _r.TextAlignBlocks = _hasParent && _parent.TextAlignBlocks;
             _r.TextAlign = !_hasParent ? TextAlignKind.Start : _parent.TextAlign switch
             {
                 TextAlignKind.Start => parentRtl ? TextAlignKind.Right : TextAlignKind.Left,
@@ -744,6 +841,13 @@ internal sealed partial class StyleComputer
             if (!legacyClamp)
             {
                 _r.Display = new DisplayType(_r.Display.Outside, InnerDisplay.Flex);
+                // -webkit-box-align is the legacy box's cross-axis alignment, and its children's align-self does not apply (Compatibility
+                // Standard section 3.4.2).
+                _r.Ext.LegacyBox = true;
+                _r.AlignItems = _r.Ext.BoxAlign switch { 1 => AlignKind.FlexStart, 2 => AlignKind.Center, 3 => AlignKind.FlexEnd, 4 => AlignKind.Baseline, _ => AlignKind.Stretch };
+                _r.AlignItemsOverflow = AlignOverflowKind.Default;
+                // The legacy box never wraps its children onto lines, whatever flex-wrap says (Compatibility Standard section 3.4).
+                _r.FlexWrap = FlexWrapKind.NoWrap;
                 // -webkit-box-orient is the legacy box's axis (Compatibility Standard section 3.4.4); only a legacy box reads it.
                 if (_r.Ext.BoxOrientVertical)
                 {

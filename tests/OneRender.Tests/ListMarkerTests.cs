@@ -66,6 +66,46 @@ public class ListMarkerTests
         Assert.True(found);
     }
 
+    private static RectF DiscOf(string body)
+    {
+        InteractivePage p = Ix.Page(body, 300, 200, "body{margin:0}");
+        var list = new DisplayList();
+        p.Page.Paint(list);
+        for (int i = 0; i < list.Count; i++)
+        {
+            if (list[i].Kind == ItemKind.FillRoundedRect)
+            {
+                return list[i].Rect;
+            }
+        }
+
+        Assert.Fail("no disc was painted");
+        return default;
+    }
+
+    [Fact]
+    public void AnOutsideDiscAt120PxSitsWhereTheMeasuredBrowserPutsIt()
+    {
+        // Measured in Liberation Sans at 120 px: the line is 109 + 25 + 4 px with half the gap above, so the baseline is at 111; the disc is 36 px
+        // wide, 43 px before the item, and its top 54 px above the baseline. An outside marker's own box is taller (1.2 em), so the baseline
+        // cannot come from it.
+        RectF r = DiscOf("<ul style='margin:0;padding:0 0 0 120px;list-style:none;font:120px Liberation Sans'><li style='list-style:disc outside'></li></ul>");
+        Assert.Equal(36, r.Width, 0.01);
+        Assert.Equal(36, r.Height, 0.01);
+        Assert.Equal(120 - 43, r.Right, 0.01);
+        Assert.Equal(57, r.Y, 0.01);
+    }
+
+    [Fact]
+    public void AnInsideDiscBesideMonospaceTextAt120PxSitsWhereTheMeasuredBrowserPutsIt()
+    {
+        // Liberation Mono at 120 px: ascent 100, no line gap, baseline at 100; a 33 px disc whose top is 51 px down.
+        RectF r = DiscOf("<ul style='margin:0;padding:0;list-style:none;font:120px Liberation Mono'><li style='list-style:disc inside'>x</li></ul>");
+        Assert.Equal(33, r.Width, 0.01);
+        Assert.Equal(0, r.X, 0.01);
+        Assert.Equal(51, r.Y, 0.01);
+    }
+
     [Fact]
     public void AReversedListCountsDownFromItsItemCount()
     {

@@ -60,10 +60,9 @@ internal sealed partial class Fragmenter
     private double LiftSpanners(FragmentTree tree, int root)
     {
         _t = tree;
-        _boxes = tree.Boxes;
+        UseBoxes(tree.Boxes);
         _liftMoves = 0;
         _liftPending = 0;
-        double total = 0;
         int child = tree.FirstChildOf(root), prev = -1;
         while (child >= 0)
         {
@@ -102,8 +101,129 @@ internal sealed partial class Fragmenter
             child = next;
         }
 
-        total = _liftPending;
-        return total;
+        return _liftPending + MakeRoomForOverflow(tree, root);
+    }
+
+    // Spanners that content of the row before them overflows into, with their top margins: that row reaches down to the margin.
+    private readonly List<(int Frag, double Margin)> _overflownSpanners = [];
+    private readonly List<(int Frag, double Top)> _extentStack = [];
+
+    private bool RowOverflowsInto(int spanner, out double margin)
+    {
+        foreach ((int f, double m) in _overflownSpanners)
+        {
+            if (f == spanner)
+            {
+                margin = m;
+                return true;
+            }
+        }
+
+        margin = 0;
+        return false;
+    }
+
+    /// <summary>
+    /// Multicol 1 section 6.1: the columns before a spanner hold all the content before it, also what overflows a block of a set height
+    /// (CSS Break 3 section 5.1). The strip is rewritten so that the spanner and what follows start below that overflow.
+    /// </summary>
+    private double MakeRoomForOverflow(FragmentTree tree, int root)
+    {
+        _overflownSpanners.Clear();
+        bool any = false;
+        for (int c = tree.FirstChildOf(root); c >= 0 && !any; c = tree.NextSiblingOf(c))
+        {
+            any = (FragmentKind)tree.KindOf(c) == FragmentKind.Box && tree.BoxOf(c) >= 0 && IsSpannerBox(_boxes.Make(tree.BoxOf(c)));
+        }
+
+        if (!any)
+        {
+            return 0;
+        }
+
+        double added = 0, reach = double.NegativeInfinity, boxes = double.NegativeInfinity, moved = double.NaN;
+        for (int c = tree.FirstChildOf(root); c >= 0; c = tree.NextSiblingOf(c))
+        {
+            Rect r = tree.BorderBoxOf(c);
+            // The rest of a block the spanner split starts at the spanner's end and moves with it; what comes after flows on from the
+            // block's own end, and moves by what overflowed it.
+            bool continuation = !double.IsNaN(moved) && ((FragmentTraits)tree.TraitsOf(c) & FragmentTraits.BlockContinuesBefore) != 0;
+            double delta = continuation ? moved : added;
+            moved = double.NaN;
+            if (delta > 0)
+            {
+                r = new Rect(r.X, r.Y + delta, r.Width, r.Height);
+                tree.SetRaw(c, r, tree.BorderOf(c), tree.PaddingOf(c));
+            }
+
+            Box b = (FragmentKind)tree.KindOf(c) == FragmentKind.Box && tree.BoxOf(c) >= 0 ? _boxes.Make(tree.BoxOf(c)) : default;
+            if (!b.IsNull && IsSpannerBox(b))
+            {
+                Length m = b.Values.MarginTop;
+                double margin = MarginPxOf(in m, r.Width);
+                double before = added;
+                if (reach > boxes + Eps)
+                {
+                    // The spanner starts below the overflow; what follows it moves by as much as the overflow reaches past the flow.
+                    double shift = Math.Max(0, reach + margin - r.Y);
+                    moved = before + shift;
+                    if (shift > 0)
+                    {
+                        tree.SetRaw(c, new Rect(r.X, r.Y + shift, r.Width, r.Height), tree.BorderOf(c), tree.PaddingOf(c));
+                    }
+
+                    added += reach - boxes;
+
+                    _overflownSpanners.Add((c, margin));
+                }
+
+                reach = boxes = double.NegativeInfinity;
+            }
+            else if (b.IsNull || (b.Flags & BoxTraits.OutOfFlow) == 0)
+            {
+                boxes = Math.Max(boxes, r.Bottom);
+                reach = Math.Max(reach, ContentReach(tree, c, r.Y));
+            }
+        }
+
+        return added;
+    }
+
+    // The lowest bottom of the box at frag and of the in-flow content that overflows it visibly.
+    private double ContentReach(FragmentTree tree, int frag, double top)
+    {
+        double reach = top + tree.BorderBoxOf(frag).Height;
+        _extentStack.Clear();
+        _extentStack.Add((frag, top));
+        while (_extentStack.Count > 0)
+        {
+            (int f, double y) = _extentStack[^1];
+            _extentStack.RemoveAt(_extentStack.Count - 1);
+            if ((FragmentKind)tree.KindOf(f) != FragmentKind.Box || tree.BoxOf(f) < 0)
+            {
+                continue;
+            }
+
+            ref readonly ComputedValues v = ref _boxes.Make(tree.BoxOf(f)).Values;
+            if (v.IsScrollContainer || v.HasLayoutOrPaintContainment || v.IsMulticol)
+            {
+                continue;
+            }
+
+            for (int g = tree.FirstChildOf(f); g >= 0; g = tree.NextSiblingOf(g))
+            {
+                if ((FragmentKind)tree.KindOf(g) == FragmentKind.Box && tree.BoxOf(g) >= 0 && (_boxes.Make(tree.BoxOf(g)).Flags & BoxTraits.OutOfFlow) != 0)
+                {
+                    continue;
+                }
+
+                Rect r = tree.BorderBoxOf(g);
+                reach = Math.Max(reach, y + r.Bottom);
+                _extentStack.Add((g, y + r.Y));
+            }
+        }
+
+        return reach;
     }
 
     private bool IsEmptyPiece(int piece)

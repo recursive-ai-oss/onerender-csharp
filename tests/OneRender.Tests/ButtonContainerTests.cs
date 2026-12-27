@@ -70,7 +70,7 @@ public class ButtonContainerTests
     {
         InteractivePage p = Ix.Page("<button id=b style='height:60px;width:100px'><span id=s style='display:block;height:10px'></span></button>", 600, 300, "");
         Rect b = Box(p, "b"), s = Box(p, "s");
-        // The centring a block-flow button has always had (22.5 px above the child, as Chrome shows it).
-        Assert.Equal(b.Y + 22.5, s.Y, 0.5);
+        // The content as a whole is centred in the block direction: 25 px above a 10 px child of a 60 px button, as in Chrome.
+        Assert.Equal(b.Y + 25, s.Y, 0.5);
     }
 }

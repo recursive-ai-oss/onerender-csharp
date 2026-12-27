@@ -16,7 +16,7 @@ internal sealed partial class InlineWorker
     private double AutoAfter(in Elem e, in GlyphCluster cl)
     {
         int at = e.Start + cl.TextStart + cl.TextLength - 1;
-        return at >= 0 && at < _asp.Length ? _asp[at] : 0;
+        return at >= 0 && at < _asp.Length ? _asp[at] * _fit : 0;
     }
 
     internal const int AsNone = 0, AsIdeograph = 1, AsLetter = 2, AsNumeral = 3;
@@ -54,18 +54,32 @@ internal sealed partial class InlineWorker
         };
     }
 
+    // A combining mark or variation selector takes the class of the character it follows (CSS Text 4 section 8.4: the classes are of
+    // typographic character units).
     private int AutospaceClassBefore(int p, out int start)
     {
         // The character that ends at index p (exclusive).
-        start = p - 1;
-        if (p >= 2 && char.IsLowSurrogate(_t[p - 1]) && char.IsHighSurrogate(_t[p - 2]))
+        while (true)
         {
-            start = p - 2;
-            return AutospaceClass(char.ConvertToUtf32(_t[p - 2], _t[p - 1]));
-        }
+            start = p - 1;
+            if (p >= 2 && char.IsLowSurrogate(_t[p - 1]) && char.IsHighSurrogate(_t[p - 2]))
+            {
+                start = p - 2;
+            }
 
-        return AutospaceClass(_t[p - 1]);
+            int cp = start == p - 2 ? char.ConvertToUtf32(_t[p - 2], _t[p - 1]) : _t[p - 1];
+            if (start == 0 || !IsMark(cp))
+            {
+                return AutospaceClass(cp);
+            }
+
+            p = start;
+        }
     }
+
+    private static bool IsMark(int cp) =>
+        cp >= 0x300 && (cp is >= 0xE0100 and <= 0xE01EF
+            || (cp is not (>= 0xD800 and <= 0xDFFF) && CharUnicodeInfo.GetUnicodeCategory(cp) is UnicodeCategory.NonSpacingMark or UnicodeCategory.SpacingCombiningMark or UnicodeCategory.EnclosingMark));
 
     private int AutospaceClassAt(int p)
     {
@@ -99,6 +113,11 @@ internal sealed partial class InlineWorker
         for (int p = 1; p < n; p++)
         {
             if (char.IsLowSurrogate(_t[p]) && char.IsHighSurrogate(_t[p - 1]))
+            {
+                continue;
+            }
+
+            if (IsMark(char.IsHighSurrogate(_t[p]) && p + 1 < n && char.IsLowSurrogate(_t[p + 1]) ? char.ConvertToUtf32(_t[p], _t[p + 1]) : _t[p]))
             {
                 continue;
             }
@@ -166,6 +185,47 @@ internal sealed partial class InlineWorker
 
             double ic = _fonts.GetMetrics(in v).IdeographicAdvance;
             _asp[p - 1] = (float)(AutospaceSize * (ic > 0 ? ic : v.FontSize));
+        }
+    }
+
+    // The space is added after a cluster in the order it is drawn. Where right-to-left text meets an ideograph that follows it, the run's
+    // last character is drawn at the run's left end, away from the ideograph, so the space goes after the run's first character, which is
+    // the one drawn beside it (CSS Text 4 section 8.4: between the two).
+    private void PlaceAutospaceInBidi()
+    {
+        if ((_paraLevel & 1) != 0)
+        {
+            return;
+        }
+
+        int start = -1;
+        for (int p = 0; p + 1 < _n; p++)
+        {
+            if ((_lv[p] & 1) == 0)
+            {
+                start = -1;
+                continue;
+            }
+
+            if (start < 0)
+            {
+                start = p;
+            }
+
+            if ((_lv[p + 1] & 1) == 0 && _asp[p] != 0 && start < p)
+            {
+                int to = start;
+                while (to < p && (char.IsLowSurrogate(_t[to + 1]) || IsMark(_t[to + 1])))
+                {
+                    to++;
+                }
+
+                if (to < p)
+                {
+                    _asp[to] += _asp[p];
+                    _asp[p] = 0;
+                }
+            }
         }
     }
 }

@@ -153,7 +153,7 @@ public class BoxTreeTests
         Assert.Equal(
             "block div\n  text \"a\"\n  inline-replaced img\n  br\n  text \"b\"\n",
             Dump("<div>a<img src=x.png><br>b</div>"));
-        Assert.Equal("block div\n  block-replaced img\n", Dump("<div><img style='display:block' src=x></div>"));
+        Assert.Equal("block div\n  block-replaced img\n", Dump("<div><img style='display:block' src=x width=10 height=10></div>"));
         Assert.Equal("block div\n  inline-replaced canvas\n", Dump("<div><canvas>fallback <b>text</b></canvas></div>"));
         // contents on a replaced element generates nothing
         Assert.Equal("block div\n", Dump("<div><img style='display:contents' src=x></div>"));

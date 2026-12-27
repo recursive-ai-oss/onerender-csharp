@@ -47,6 +47,19 @@ internal sealed partial class StyleComputer
                 return true;
             }
 
+            case PropertyId.ScrollInitialTarget: // also appended after the range below
+            {
+                if (!Word(v, ScrollInitialTargetWords, out int sit))
+                {
+                    return false;
+                }
+
+                _r.ScrollInitialTarget = sit == 1;
+                return true;
+            }
+
+            case PropertyId.ObjectViewBox: // appended after the range below, so it must be matched first
+                return ParseViewBox(v);
             case >= PropertyId.FlowTolerance:
                 return ApplyGaps(id, v);
             case PropertyId.PointerEvents:
@@ -232,10 +245,12 @@ internal sealed partial class StyleComputer
                 if (id == PropertyId.ContainIntrinsicWidth)
                 {
                     _r.ContainIntrinsicWidth = size;
+                    _r.ContainIntrinsicAuto = (byte)((_r.ContainIntrinsicAuto & ~1) | at);
                 }
                 else
                 {
                     _r.ContainIntrinsicHeight = size;
+                    _r.ContainIntrinsicAuto = (byte)((_r.ContainIntrinsicAuto & ~2) | (at << 1));
                 }
 
                 return true;
@@ -330,6 +345,7 @@ internal sealed partial class StyleComputer
 
     private static readonly string[] ContentVisibilityWords = ["visible", "auto", "hidden"];
 
+    private static readonly string[] ScrollInitialTargetWords = ["none", "nearest"];
     private static readonly string[] OverflowAnchorWords = ["auto", "none"];
     private static readonly string[] ScrollBehaviorWords = ["auto", "smooth"];
     private static readonly string[] ScrollSnapStopWords = ["normal", "always"];
@@ -552,6 +568,63 @@ internal sealed partial class StyleComputer
     }
 
     // CSS Overflow 4 §3: auto | stable && both-edges?
+    // none | inset() | rect() | xywh(), without `round`.
+    private bool ParseViewBox(ComponentValueList v)
+    {
+        if (!SinglePart(v, out ComponentValue fn))
+        {
+            return false;
+        }
+
+        if (IsIdentPart(fn, out ReadOnlySpan<char> word))
+        {
+            _r.ObjectViewBox = default;
+            return word.Equals("none", StringComparison.OrdinalIgnoreCase);
+        }
+
+        ViewBoxKind kind = fn.IsFunctionNamed("inset") ? ViewBoxKind.Inset : fn.IsFunctionNamed("rect") ? ViewBoxKind.Rect : fn.IsFunctionNamed("xywh") ? ViewBoxKind.Xywh : ViewBoxKind.None;
+        if (kind == ViewBoxKind.None)
+        {
+            return false;
+        }
+
+        var sides = new Length[4];
+        int n = 0;
+        foreach (ComponentValue part in fn.Children)
+        {
+            if (part.IsWhitespace)
+            {
+                continue;
+            }
+
+            LengthAllow allow = LengthAllow.Percent | (kind == ViewBoxKind.Rect ? LengthAllow.Auto : 0) | (kind == ViewBoxKind.Xywh && n >= 2 ? LengthAllow.NonNegative : 0);
+            if (n == 4 || !TryLengthPart(part, allow, out sides[n++]))
+            {
+                return false;
+            }
+        }
+
+        if (kind == ViewBoxKind.Inset)
+        {
+            if (n == 0)
+            {
+                return false;
+            }
+
+            // As margins: the missing sides repeat their opposite ones.
+            sides[1] = n > 1 ? sides[1] : sides[0];
+            sides[2] = n > 2 ? sides[2] : sides[0];
+            sides[3] = n > 3 ? sides[3] : sides[1];
+        }
+        else if (n != 4)
+        {
+            return false;
+        }
+
+        _r.ObjectViewBox = new ViewBoxSpec(kind, sides[0], sides[1], sides[2], sides[3]);
+        return true;
+    }
+
     private bool ParseScrollbarGutter(ComponentValueList v)
     {
         if (IsWord(v, "auto"))
@@ -792,6 +865,8 @@ internal sealed partial class StyleComputer
             case PropertyId.ScrollbarColor: d.ScrollbarColorAuto = s.ScrollbarColorAuto; d.ScrollbarThumbColor = s.ScrollbarThumbColor; d.ScrollbarTrackColor = s.ScrollbarTrackColor; break;
             case PropertyId.ScrollbarGutter: d.ScrollbarGutter = s.ScrollbarGutter; break;
             case PropertyId.ContentVisibility: d.ContentVisibility = s.ContentVisibility; break;
+            case PropertyId.ContainIntrinsicWidth: d.ContainIntrinsicWidth = s.ContainIntrinsicWidth; d.ContainIntrinsicAuto = (byte)((d.ContainIntrinsicAuto & ~1) | (s.ContainIntrinsicAuto & 1)); break;
+            case PropertyId.ContainIntrinsicHeight: d.ContainIntrinsicHeight = s.ContainIntrinsicHeight; d.ContainIntrinsicAuto = (byte)((d.ContainIntrinsicAuto & ~2) | (s.ContainIntrinsicAuto & 2)); break;
             case PropertyId.ScrollBehavior: d.ScrollBehavior = s.ScrollBehavior; break;
             case PropertyId.TouchAction: d.TouchAction = s.TouchAction; break;
             case PropertyId.OverflowAnchor: d.OverflowAnchor = s.OverflowAnchor; break;
@@ -807,6 +882,8 @@ internal sealed partial class StyleComputer
             case PropertyId.ScrollPaddingBottom: d.ScrollPaddingBottom = s.ScrollPaddingBottom; break;
             case PropertyId.ScrollPaddingLeft: d.ScrollPaddingLeft = s.ScrollPaddingLeft; break;
             case PropertyId.Contain: d.Contain = s.Contain; break;
+            case PropertyId.ObjectViewBox: d.ObjectViewBox = s.ObjectViewBox; break;
+            case PropertyId.ScrollInitialTarget: d.ScrollInitialTarget = s.ScrollInitialTarget; break;
             case PropertyId.HostScope: d.HostScope = s.HostScope; d.HasHostScope = s.HasHostScope; break;
             case PropertyId.Appearance: d.Appearance = s.Appearance; break;
             case PropertyId.CaretColor: d.CaretColor = s.CaretColor; d.CaretColorAuto = s.CaretColorAuto; break;

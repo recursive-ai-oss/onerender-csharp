@@ -96,7 +96,7 @@ public sealed partial class InteractivePage
     {
         get
         {
-            MediaFeatures baseFeatures = StyleContext.Media;
+            MediaFeatures baseFeatures = CurrentMedia;
             MediaFeatures? cached = _mediaCache;
             if (cached is null || !ReferenceEquals(_mediaCacheBase, baseFeatures) || cached.Width != _options.ViewportWidth || cached.Height != _options.ViewportHeight || cached.DevicePixelRatio != _options.DevicePixelRatio)
             {
@@ -156,6 +156,13 @@ public sealed partial class InteractivePage
         if (!s.IsNull && pseudo is PseudoElementTarget.None or PseudoElementTarget.Before or PseudoElementTarget.After && _queries.GetResolvedValue(s, property) is { } used)
         {
             return used;
+        }
+
+        // HTML section 15.3.1: the engine's own rule, which the cascade does not hold, also for a noscript that has no styled node.
+        if (HostRunsScripts && pseudo == PseudoElementTarget.None && element.Namespace == ElementNamespace.Html && element.LocalName == "noscript"
+            && property.Equals("display", StringComparison.OrdinalIgnoreCase))
+        {
+            return "none";
         }
 
         // No styled node (display: none, or a pseudo-element that generates nothing), or a property the engine does not compute.

@@ -112,8 +112,39 @@ public sealed partial class BoxTree
         }
     }
 
+    private void NoteReleasedMargin(int b)
+    {
+        if (_level[b] == (byte)BoxLevel.Block && (BoxKind)_kind[b] is BoxKind.Container or BoxKind.Replaced && _node[b] >= 0)
+        {
+            ref readonly ComputedValues v = ref Make(b).Values;
+            if (v.MarginTop.Kind != LengthKind.Px || v.MarginTop.Value != 0 || v.MarginBottom.Kind != LengthKind.Px || v.MarginBottom.Value != 0)
+            {
+                BlockMarginReleased = true;
+            }
+        }
+    }
+
+    // The same for a child that was taken out of its parent and is released only after the layout: the layout has to know now.
+    private void NoteDroppedMargins(int root)
+    {
+        int sp = 0;
+        Ensure(ref _rel, 1);
+        _rel[sp++] = root;
+        while (sp > 0 && !BlockMarginReleased)
+        {
+            int b = _rel[--sp];
+            NoteReleasedMargin(b);
+            for (int c = _first[b]; c >= 0; c = _next[c])
+            {
+                Ensure(ref _rel, sp + 1);
+                _rel[sp++] = c;
+            }
+        }
+    }
+
     private void ReleaseOne(int b)
     {
+        NoteReleasedMargin(b);
         int node = _node[b];
         if (node >= 0 && node < _nodeBox.Length && _nodeBox[node] == b)
         {
@@ -135,6 +166,21 @@ public sealed partial class BoxTree
         _pieceOrigin.Remove(b);
         _splitOrigin.Remove(b);
         _node[b] = -1;
+
+        // The boxes that carry this box's first-line styles are in no child list and go with it: left behind, the next box to take this
+        // number would be laid out with them, in a paragraph they are no part of.
+        if (_twin.Count > 0 && _twin.Remove(b, out int twin))
+        {
+            _twinOrigin.Remove(twin);
+            ReleaseOne(twin);
+        }
+
+        if (_firstLineBackground.Count > 0 && _firstLineBackground.Remove(b, out int background))
+        {
+            _twinOrigin.Remove(background);
+            ReleaseOne(background);
+        }
+
         if (_freeBoxCount == _freeBox.Length)
         {
             Array.Resize(ref _freeBox, _freeBoxCount * 2);
@@ -209,6 +255,11 @@ public sealed partial class BoxTree
                     return a;
                 }
 
+                if ((BoxKind)_kind[b] == BoxKind.Inline && st.KindOf(a) == (byte)StyledNodeKind.Element && InlineContentCanBeMadeAlone(a, b))
+                {
+                    return a;
+                }
+
                 if ((BoxKind)_kind[b] is BoxKind.Container or BoxKind.Inline)
                 {
                     _mark[a] = _markStamp;
@@ -230,6 +281,75 @@ public sealed partial class BoxTree
         }
 
         return -1;
+    }
+
+    // A plain inline box that holds only text, inside a line of text, can have its text boxes made again without its siblings': nothing in it is a
+    // block that would split it, and no text at its edges has white space that the container's pass would trim.
+    private bool InlineContentCanBeMadeAlone(int a, int b)
+    {
+        StyledTree st = Styled;
+        int p = _parent[b];
+        if (_nextPiece[b] >= 0 || (_flags[b] & (ushort)(BoxTraits.Continuation | BoxTraits.Anonymous)) != 0 || p < 0 || (BoxKind)_kind[p] != BoxKind.Container
+            || _childLayout[p] != (byte)ChildLayout.Inline || st.ReplacedOf(a) != ReplacedKind.None)
+        {
+            return false;
+        }
+
+        // The element itself is plain, and it holds text only.
+        ref readonly ComputedValues xv = ref st.Styles[st.StyleOf(a)];
+        if (xv.Display.Outside != OuterDisplay.Inline || xv.Display.Inside != InnerDisplay.Flow || xv.Display.IsListItem || xv.Floating != FloatKind.None || xv.Position != PositionKind.Static
+            || xv.HasTransform || xv.CreatesEffectContext || xv.HasPaintContainment || xv.Contain != ContainParts.None)
+        {
+            return false;
+        }
+
+        for (int c = st.FirstChildOf(a); c >= 0; c = st.NextSiblingOf(c))
+        {
+            if (st.KindOf(c) != (byte)StyledNodeKind.Text)
+            {
+                return false;
+            }
+
+            ReadOnlySpan<char> text = st.TextOf(c);
+            if (text.IsEmpty || char.IsWhiteSpace(text[0]) || char.IsWhiteSpace(text[^1]))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    // CSS Lists 3 section 3.1: an outside marker sits in the first line box of its item, which can be in a block well below it (see
+    // MoveMarkerToFirstLine). Making boxes again under such an item would leave the marker behind in a box that goes, or in one that no
+    // longer holds the first line, so those changes generate the tree again.
+    private bool ReachesMovedMarker(int x, StyledTree st)
+    {
+        for (int a = x; a >= 0; a = st.ParentOf(a))
+        {
+            int item = _nodeBox[a];
+            if (item < 0 || _node[item] != a || (_flags[item] & (ushort)BoxTraits.ListItem) == 0)
+            {
+                continue;
+            }
+
+            for (int c = st.FirstChildOf(a); c >= 0; c = st.NextSiblingOf(c))
+            {
+                if (st.KindOf(c) == (byte)StyledNodeKind.Marker)
+                {
+                    int marker = _nodeBox[c];
+                    if (marker >= 0 && (_flags[marker] & (ushort)BoxTraits.OutsideRichMarker) != 0
+                        && (_parent[marker] != item || (a != x && (_flags[item] & (ushort)BoxTraits.HasBlockChild) != 0)))
+                    {
+                        return true;
+                    }
+
+                    break;
+                }
+            }
+        }
+
+        return false;
     }
 
     private void AddTarget(int node, StyledTree st)
@@ -319,6 +439,14 @@ public sealed partial class BoxTree
             }
         }
 
+        for (int t = 0; t < _tgtCount; t++)
+        {
+            if (ReachesMovedMarker(_tgt[t], st))
+            {
+                return false;
+            }
+        }
+
         if (_tgtCount > 1)
         {
             // Outer containers first: a container made again by an outer one needs nothing more.
@@ -336,8 +464,19 @@ public sealed partial class BoxTree
             {
                 int x = _tgt[t];
                 int c = _nodeBox[x];
-                if (c < 0 || _fresh[c] != 0 || _node[c] != x || (BoxKind)_kind[c] != BoxKind.Container)
+                if (c < 0 || _fresh[c] != 0 || _node[c] != x || (BoxKind)_kind[c] is not (BoxKind.Container or BoxKind.Inline))
                 {
+                    continue;
+                }
+
+                if (_tgtCount != 1)
+                {
+                    WindowDecline = 100000 + _tgtCount;
+                }
+
+                if (_tgtCount == 1 && TryRegenerateWindow(x, c, cancellationToken))
+                {
+                    ok = !_regenFailed;
                     continue;
                 }
 
@@ -374,6 +513,7 @@ public sealed partial class BoxTree
         }
 
         int createdStart = _createdCount;
+        NoteRegenerated(c);
 
         // Take the container's children out: anonymous boxes are dissolved (they are made again), the rest wait in _old.
         _oldCount = 0;
@@ -446,9 +586,11 @@ public sealed partial class BoxTree
                 }
 
                 _dirtyList[_dirtyCount++] = b;
+                MarkOwnOnly(b);
             }
         }
 
+        MarkOwnOnly(c, childrenOnly: true);
         MarkDirty(c);
 
         // Hazards, children before parents, over the new boxes only; the kept ones carry theirs.
@@ -471,29 +613,22 @@ public sealed partial class BoxTree
         for (int i = n - 1; i >= 0; i--)
         {
             int b = _order[i];
-            byte h = OwnHazard(b);
-            for (int ch = _first[b]; ch >= 0; ch = _next[ch])
-            {
-                h |= _hazard[ch];
-            }
+            byte h = SubtreeHazard(b);
 
             _hazard[b] = h;
         }
 
         for (int b = _parent[c]; b >= 0; b = _parent[b])
         {
-            byte h = OwnHazard(b);
-            for (int ch = _first[b]; ch >= 0; ch = _next[ch])
-            {
-                h |= _hazard[ch];
-            }
+            bool uses = _usesBlockSize[b];
+            byte h = SubtreeHazard(b);
 
-            if (_hazard[b] == h)
+            if (_hazard[b] == h && _usesBlockSize[b] == uses)
             {
                 break;
             }
 
-            _hazard[b] = h;
+            NoteHazard(b, h);
         }
     }
 }

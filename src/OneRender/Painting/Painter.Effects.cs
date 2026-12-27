@@ -1,6 +1,7 @@
 using System.Numerics;
 using OneRender.Layout;
 using OneRender.Style;
+using OneRender.Text;
 using OneRender.Tree;
 
 namespace OneRender.Painting;
@@ -309,6 +310,16 @@ public sealed partial class Painter
         if (v.ClipPath.Kind != ClipPathKind.None && _scopes < MaxScopes - 1)
         {
             BoxGeometry g = GeometryOf(f, in v);
+
+            // Masking 1 §5.1: an inline box split over lines is clipped by one path, placed against its first fragment. A change to
+            // that fragment then moves the clip of the others, which no patch of the list would see.
+            if (v.Display.Outside == OuterDisplay.Inline && v.Display.Inside == InnerDisplay.Flow
+                && _tree.BoxOf(f) is >= 0 and int inline && _tree.FirstFragmentOfBox(inline) is >= 0 and int head && head != f)
+            {
+                g = GeometryOf(head, in v);
+                _noPatch = true;
+            }
+
             _clipViaMask = false;
             if (PushClipPathScope(f, in v, in g))
             {
@@ -434,7 +445,11 @@ public sealed partial class Painter
         }
         else if (!TryDataFilter(url, out def))
         {
-            return false;
+            int hash = url.IndexOf('#', StringComparison.Ordinal);
+            if (hash < 0 || tree.ReferencedSvg?.Invoke(url) is not { } file || !file.FilterDefs.TryGetValue(url[(hash + 1)..], out def))
+            {
+                return false;
+            }
         }
 
         BoxGeometry g = GeometryOf(f, in v);
@@ -456,6 +471,11 @@ public sealed partial class Painter
         }
 
         string markup = string.Concat("<filter x=\"", F(x), "\" y=\"", F(y), "\" width=\"", F(rw), "\" height=\"", F(rh), "\" filterUnits=\"userSpaceOnUse\"", def.Markup.Substring(7));
+        if (!SvgFits(markup))
+        {
+            return false;
+        }
+
         var region = new RectF(C(box.X + x), C(box.Y + y), C(rw), C(rh));
         reference = new FilterReference(markup, region, box.X, box.Y, C(box.Width), C(box.Height));
         return true;
@@ -715,6 +735,10 @@ public sealed partial class Painter
             case GeometryBox.FillBox:
                 radii = g.ContentRadii;
                 return g.Content;
+            case GeometryBox.ViewBox when _boxes.TryForeignFrame(_tree.BoxOf(f), out BoxTree.ForeignFrame ff):
+                // SVG 2 §13.5: a foreignObject's view-box is its svg's viewport, which is not its own box.
+                radii = CornerRadii.Zero;
+                return new RectF(C(g.Border.X + ff.OriginX), C(g.Border.Y + ff.OriginY), C(ff.ViewportWidth), C(ff.ViewportHeight));
             case GeometryBox.MarginBox:
                 {
                     int p = _tree.ParentOf(f);
@@ -727,9 +751,19 @@ public sealed partial class Painter
 
                     double mt = MarginOf(v.MarginTop, cbW), mr = MarginOf(v.MarginRight, cbW), mb = MarginOf(v.MarginBottom, cbW), ml = MarginOf(v.MarginLeft, cbW);
                     RectF b = g.Border;
-                    // Backgrounds 3 §5.2: a rounded corner grows by the margin on its sides; a square corner stays square.
+                    // Shapes 1 §3.3: a corner grows by the margin on its sides, by less where the radius is smaller than the margin, so that a
+                    // square corner stays square.
                     CornerRadii br = g.BorderRadii;
-                    static float Grow(float r, double m) => r > 0f ? C(r + Math.Max(0, m)) : 0f;
+                    static float Grow(float r, double m)
+                    {
+                        if (!(r > 0f) || !(m > 0))
+                        {
+                            return r > 0f ? r : 0f;
+                        }
+
+                        double short0 = r / m - 1;
+                        return C(r + (r < m ? m * (1 + (short0 * short0 * short0)) : m));
+                    }
                     radii = br.IsZero ? CornerRadii.Zero : new CornerRadii(
                         Grow(br.TopLeftX, ml), Grow(br.TopLeftY, mt), Grow(br.TopRightX, mr), Grow(br.TopRightY, mt),
                         Grow(br.BottomRightX, mr), Grow(br.BottomRightY, mb), Grow(br.BottomLeftX, ml), Grow(br.BottomLeftY, mb));
@@ -752,6 +786,16 @@ public sealed partial class Painter
         }
 
         RectF r = ReferenceBox(cp.Box, f, in v, in g, out CornerRadii radii);
+        if (cp.Box is not (GeometryBox.MarginBox or GeometryBox.ViewBox))
+        {
+            r = WholeBoxOf(f, in v, cp.Box switch
+            {
+                GeometryBox.PaddingBox => BackgroundBoxKind.PaddingBox,
+                GeometryBox.ContentBox or GeometryBox.FillBox => BackgroundBoxKind.ContentBox,
+                _ => BackgroundBoxKind.BorderBox,
+            }, r);
+        }
+
         if (cp.Kind == ClipPathKind.Box)
         {
             if (radii.IsZero)
@@ -906,13 +950,15 @@ public sealed partial class Painter
     {
         string? url = cp.Url;
         Tree.StyledTree? tree = _boxes.Make(_tree.BoxOf(f)).Node.Tree;
-        string key = url is { Length: > 1 } && url[0] == '#' ? url.Substring(1) : string.Empty;
-        if (FindSvgDef(f, url, 1) is { } svgDef && (svgDef.Complex || tree is null || !tree.ClipPaths.ContainsKey(key)))
+        int hash = url?.IndexOf('#', StringComparison.Ordinal) ?? -1;
+        string key = hash >= 0 ? url!.Substring(hash + 1) : string.Empty;
+        Dictionary<string, Tree.ClipPathDef>? clips = hash == 0 ? tree?.ClipPaths : hash > 0 ? tree?.ReferencedSvg?.Invoke(url!)?.ClipPaths : null;
+        if (FindSvgDef(f, url, 1) is { } svgDef && (svgDef.Complex || clips is null || !clips.ContainsKey(key)))
         {
-            return PushClipViaSvg(f, svgDef, in g, in _boxes.Make(_tree.BoxOf(f)).Values, id);
+            return PushClipViaSvg(f, svgDef, url!, in g, in _boxes.Make(_tree.BoxOf(f)).Values, id);
         }
 
-        if (tree is null || key.Length == 0 || !tree.ClipPaths.TryGetValue(key, out Tree.ClipPathDef? def))
+        if (clips is null || key.Length == 0 || !clips.TryGetValue(key, out Tree.ClipPathDef? def))
         {
             Diagnostics.Add(DiagnosticKind.Unsupported, "clip-path: url() must name a <clipPath> in an inline svg of this document; it is ignored");
             return false;
@@ -952,7 +998,15 @@ public sealed partial class Painter
             // userSpaceOnUse on an HTML box: the origin is the box's top-left corner (Masking 1 §5.1).
             // CSS Viewport 1 section 4: its user units are zoomed with the element.
             double zoom = _boxes.Make(_tree.BoxOf(f)).Values.Zoom;
-            ok = PathDataParser.Parse(zoom == 1 ? def.PathData : PathDataParser.Scale(def.PathData, zoom), _fxPath, r.X, r.Y, out _);
+            // A foreignObject's user space starts at the svg's origin, not at the object's own corner (SVG 2 §13.5).
+            float originX = r.X, originY = r.Y;
+            if (_boxes.TryForeignFrame(_tree.BoxOf(f), out BoxTree.ForeignFrame ff))
+            {
+                originX += (float)ff.OriginX;
+                originY += (float)ff.OriginY;
+            }
+
+            ok = PathDataParser.Parse(zoom == 1 ? def.PathData : PathDataParser.Scale(def.PathData, zoom), _fxPath, originX, originY, out _);
         }
 
         if (!ok || _fxPath.VerbCount == 0)
@@ -1005,7 +1059,7 @@ public sealed partial class Painter
 
             MaskModeKind mode = mask.Modes[i % mask.Modes.Length];
             MaskCompositeKind comp = mask.Composites[i % mask.Composites.Length];
-            if (image.Kind == ImageSourceKind.Url && image.Url is { Length: > 0 } u && u[0] == '#')
+            if (image.Kind == ImageSourceKind.Url && image.Url is { Length: > 0 } u && u.Contains('#', StringComparison.Ordinal) && !u.StartsWith("data:", StringComparison.Ordinal))
             {
                 // Masking 1 §6.3: a <mask> element is its own mask layer; position, size, repeat, origin-clip are the element's own, and
                 // mask-mode, when not match-source, overrides the element's mask-type.
@@ -1015,14 +1069,18 @@ public sealed partial class Painter
                     ClipBoxOf(originKind is BackgroundBoxKind.NoClip ? BackgroundBoxKind.BorderBox : originKind, f, in v, in g, out RectF originBox, out _);
                     _list.PushMaskLayer(Id2(f, PartMaskLayer, i), MaskLayerMode.Alpha, (MaskCompositeOp)(int)comp);
                     _scopes++;
-                    EmitSvgReference(f, in v, maskDef, originBox, mode == MaskModeKind.Alpha ? "alpha" : mode == MaskModeKind.Luminance ? "luminance" : null, Id2(f, PartSvg, 2 + i));
+                    EmitSvgReference(f, in v, maskDef, u, originBox, mode == MaskModeKind.Alpha ? "alpha" : mode == MaskModeKind.Luminance ? "luminance" : null, Id2(f, PartSvg, 2 + i));
                     _list.PopMaskLayer();
                     _scopes--;
                     continue;
                 }
 
-                // Masking 1 §6.3: a reference that is not a mask element counts as an image layer of transparent black.
-                Diagnostics.Add(DiagnosticKind.Unsupported, "mask-image: url(#id) does not name a <mask> of an inline svg of this document");
+                // Masking 1 §6.3: a reference that is not a mask element counts as an image layer of transparent black; a file whose
+                // fragment names something else is the image it is.
+                if (u[0] == '#')
+                {
+                    Diagnostics.Add(DiagnosticKind.Unsupported, "mask-image: url(#id) does not name a <mask> of an inline svg of this document");
+                }
             }
 
             _list.PushMaskLayer(Id2(f, PartMaskLayer, i), mode == MaskModeKind.Luminance ? MaskLayerMode.Luminance : MaskLayerMode.Alpha, (MaskCompositeOp)(int)comp);
@@ -1040,9 +1098,24 @@ public sealed partial class Painter
     // HTML Standard §15.4.4 / SVG 2: the svg element is a replaced element; its content box is the viewport of the document.
     private readonly Dictionary<(string Markup, float Width, float Height), string> _svgOverflowCache = new();
 
+    // Documents marked for a backend to take the JPEG files they name as stored (image-orientation: none), made once per document.
+    private readonly System.Runtime.CompilerServices.ConditionalWeakTable<string, string> _svgAsStored = new();
+
+    internal const string StoredOrientationMark = "<!--image-orientation:none-->";
+
     private void PaintSvg(int f, Box box, in ComputedValues v, in BoxGeometry g)
     {
-        string? markup = box.Node.ReplacedSource;
+        string? markup = box.Node.PaintSource ?? box.Node.ReplacedSource;
+        if (markup is not null && _fonts is TextFontProvider { Catalog.HasBlocked: true } text)
+        {
+            markup = text.Catalog.HideBlockedSvgText(markup);
+        }
+
+        if (markup is not null && v.ImageOrientationNone && markup.Contains("<image ", StringComparison.Ordinal))
+        {
+            markup = _svgAsStored.GetValue(markup, static m => m + StoredOrientationMark);
+        }
+
         RectF cr = g.Content;
         if (cr.IsEmpty)
         {
@@ -1055,7 +1128,6 @@ public sealed partial class Painter
             return;
         }
 
-        markup = WithDefsOfOtherSvgs(f, markup);
         var cur = new PaintColor(v.Color.R, v.Color.G, v.Color.B, v.Color.A);
         bool clip = (!g.ContentRadii.IsZero || g.Shape != 0) && _scopes < MaxScopes;
         if (clip)
@@ -1064,7 +1136,8 @@ public sealed partial class Painter
             _scopes++;
         }
 
-        if (v.OverflowX == OverflowKind.Visible && v.OverflowY == OverflowKind.Visible && !clip && SvgOverflow.MarginFor(cr.Width, cr.Height) is double margin and > 0)
+        // The svg element that is the whole document draws inside its own viewport, whatever overflow says.
+        if (v.OverflowX == OverflowKind.Visible && v.OverflowY == OverflowKind.Visible && !clip && box.Node.Index != 0 && SvgOverflow.MarginFor(cr.Width, cr.Height) is double margin and > 0)
         {
             // CSS Overflow 3 §3: the document paints outside its viewport, so the item covers a larger area around it.
             var key = (markup, cr.Width, cr.Height);
@@ -1080,11 +1153,18 @@ public sealed partial class Painter
             }
 
             float m = (float)margin;
-            _list.SvgImage(Id2(f, PartSvg, 0), new RectF(cr.X - m, cr.Y - m, cr.Width + (2 * m), cr.Height + (2 * m)), wrapped, cur);
+            if (SvgFits(wrapped))
+            {
+                ItemId drawing = Id2(f, PartSvg, 0);
+                _list.SvgImage(drawing, new RectF(cr.X - m, cr.Y - m, cr.Width + (2 * m), cr.Height + (2 * m)), wrapped, cur, SvgPictures(wrapped));
+                NoteMovingSvg(f, box, drawing, cr, m);
+            }
         }
-        else
+        else if (SvgFits(markup))
         {
-            _list.SvgImage(Id2(f, PartSvg, 0), cr, markup, cur);
+            ItemId drawing = Id2(f, PartSvg, 0);
+            _list.SvgImage(drawing, cr, markup, cur, SvgPictures(markup));
+            NoteMovingSvg(f, box, drawing, cr, 0);
         }
 
         if (clip)
@@ -1092,5 +1172,103 @@ public sealed partial class Painter
             _list.PopClip();
             _scopes--;
         }
+    }
+
+    // Whether the document of a hidden svg element can still draw something: it refers to a filter, or it gives visibility a value
+    // that can show something somewhere (a property, an attribute or an animation of either). Under a hidden root, inherit and unset
+    // only lead back to another value in the document. It errs towards true: any other wording counts. A missing document is passed on so that it is reported.
+    private static bool MayShowWhenHidden(string? markup)
+    {
+        if (markup is null || markup.Contains("filter:", StringComparison.Ordinal) || markup.Contains("filter=", StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+        const string Name = "visibility";
+        for (int at = markup.IndexOf(Name, StringComparison.Ordinal); at >= 0; at = markup.IndexOf(Name, at + Name.Length, StringComparison.Ordinal))
+        {
+            ReadOnlySpan<char> value = markup.AsSpan(at + Name.Length).TrimStart(" \t\r\n:=\"'");
+            if (!value.StartsWith("hidden", StringComparison.OrdinalIgnoreCase) && !value.StartsWith("collapse", StringComparison.OrdinalIgnoreCase)
+                && !value.StartsWith("inherit", StringComparison.OrdinalIgnoreCase) && !value.StartsWith("unset", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    // A display list holds at most DisplayList.MaxSvgChars of one document; a larger one is left out rather than failing the render.
+    // A drawing whose elements can move is written down, so that a frame of it changes that item alone.
+    private void NoteMovingSvg(int f, Box box, ItemId id, in RectF content, float margin)
+    {
+        StyledNode node = box.Node;
+        if (node.IsNull || node.Tree is not { HasSvgMotion: true } tree || (tree.SvgNodesOf(node.Index) is not { Count: > 0 } && tree.SvgStateOf(node.Index) is null))
+        {
+            return;
+        }
+
+        int k = AddEntry(PatchAnimSvgKind, _tree.BoxOf(f), id.Value);
+        _patch[k].Fragment = f;
+        _patch[k].LastX = margin;
+        _patch[k].MarginLeft = content.Width;
+        _patch[k].MarginTop = content.Height;
+    }
+
+    private bool PatchSvg(RetainedDisplayList retained, in PatchEntry e, DamageRegion? damage)
+    {
+        Box box = _boxes.Make(e.Box);
+        string? markup = box.Node.PaintSource ?? box.Node.ReplacedSource;
+        if (markup is not null && _fonts is TextFontProvider { Catalog.HasBlocked: true } text)
+        {
+            markup = text.Catalog.HideBlockedSvgText(markup);
+        }
+
+        if (string.IsNullOrEmpty(markup))
+        {
+            return false;
+        }
+
+        if (e.LastX > 0)
+        {
+            markup = SvgOverflow.Wrap(markup, (float)e.MarginLeft, (float)e.MarginTop, e.LastX);
+        }
+
+        if (!SvgFits(markup))
+        {
+            return false;
+        }
+
+        return retained.Current.PatchSvg(new ItemId(e.Id), markup, SvgPictures(markup), damage);
+    }
+
+    private bool SvgFits(string markup)
+    {
+        if (markup.Length <= DisplayList.MaxSvgChars)
+        {
+            return true;
+        }
+
+        Diagnostics.Add(DiagnosticKind.LimitExceeded, "an SVG document over " + DisplayList.MaxSvgChars + " characters is not drawn");
+        return false;
+    }
+
+    // SVG 2 §13.5: the part of an svg's drawing that comes after a foreignObject is drawn over it, in the svg's content box.
+    private void PaintForeignTail(int f, string markup)
+    {
+        int host = _tree.ParentOf(f);
+        if (host < 0 || (FragmentKind)_tree.KindOf(host) != FragmentKind.Box)
+        {
+            return;
+        }
+
+        ref readonly ComputedValues hv = ref _boxes.Make(_tree.BoxOf(host)).Values;
+        BoxGeometry hg = GeometryOf(host, in hv);
+        if (hg.Content.IsEmpty || (hv.Visibility != VisibilityKind.Visible && hv.Filter.IsNone && !MayShowWhenHidden(markup)) || !SvgFits(markup))
+        {
+            return;
+        }
+
+        _list.SvgImage(Id2(f, PartSvg, 8), hg.Content, markup, new PaintColor(hv.Color.R, hv.Color.G, hv.Color.B, hv.Color.A), SvgPictures(markup));
     }
 }

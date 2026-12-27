@@ -511,6 +511,15 @@ public class InlineLayoutTests
     }
 
     [Fact]
+    public void ABottomAlignedBoxGrowsAVerticalLineTowardItsOverSide()
+    {
+        // In vertical-lr the over side of a line is its right side, so the baseline of a line that only a bottom-aligned box sizes is on
+        // the left, the box's under side.
+        var r = Run("<div id=a style='writing-mode:vertical-lr;font-size:0;line-height:0;width:100px;height:100px'><i id=i style='display:inline-block'></i><b style='display:inline-block;width:25px;height:25px;vertical-align:bottom'></b></div>");
+        Assert.Equal(r["a"].X, r["i"].X, 3);
+    }
+
+    [Fact]
     public void MiddleCentresTheBoxOnTheBaselinePlusHalfTheXHeight()
     {
         Lay l = Run("<div id=a>x<span id=b style='display:inline-block;width:10px;height:10px;vertical-align:middle'></span></div>");
@@ -681,8 +690,8 @@ public class InlineLayoutTests
     public void LetterSpacingAndWordSpacingAddToTheWidth()
     {
         double plain = W("a b c");
-        // CSS Text 4: spacing goes between characters of one element, so five characters carry four gaps.
-        Assert.Equal(plain + 4 * 2, W("a b c", "letter-spacing:2px"), 2);
+        // As the reference browser spaces text, every character carries its spacing, the last one too.
+        Assert.Equal(plain + 5 * 2, W("a b c", "letter-spacing:2px"), 2);
         Assert.Equal(plain + 2 * 7, W("a b c", "word-spacing:7px"), 2);
     }
 

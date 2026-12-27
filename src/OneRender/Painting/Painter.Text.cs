@@ -1,3 +1,5 @@
+using OneFont;
+using OneRender.Forms;
 using OneRender.Layout;
 using OneRender.Style;
 using OneRender.Text;
@@ -52,6 +54,8 @@ public sealed partial class Painter
         _list.PushTransform(Id2(f, 40, 0), m);
         _scopes++;
         _vertWidth = bb.Height;
+        // Where the box's block-start side is in the turned frame, for what is painted over the box rather than from the baseline.
+        _turnedTop = frame == FlowFrame.SidewaysLr ? savedX - m.M31 : m.M31 - savedX - bb.Width;
         _shadowTurn = frame == FlowFrame.SidewaysLr ? 2 : 1;
         PaintTextHorizontal(f);
         _shadowTurn = 0;
@@ -90,6 +94,7 @@ public sealed partial class Painter
 
     private bool _decoInkRange;
     private double _vertWidth = -1;
+    private double _turnedTop;
     private int _shadowTurn; // 1 when the text is painted in a frame turned like vertical-rl, 2 like sideways-lr
 
     // The factor that fits a run into the combined-text cell around it (1 when it is not in one, or already fits).
@@ -180,6 +185,31 @@ public sealed partial class Painter
             }
         }
 
+        if (_recolor && _hlFrom >= 0)
+        {
+            // A highlighted range (::spelling-error) draws only its own glyphs, so colour and shadows apply to the range and nothing else.
+            ReadOnlySpan<int> cl = _tree.GlyphClusters(in run);
+            int tstart = Math.Clamp(_tree.TextStartOf(f), 0, box.Text.Length);
+            int lo = -1, hi = -1;
+            for (int g = 0; g < count; g++)
+            {
+                int c = cl[g] - tstart;
+                if (c >= _hlFrom && c < _hlTo)
+                {
+                    lo = lo < 0 ? g : lo;
+                    hi = g;
+                }
+            }
+
+            if (lo < 0)
+            {
+                return;
+            }
+
+            first = lo;
+            kept = hi - lo + 1;
+        }
+
         if (_gx.Length < count)
         {
             int size = Math.Max(count, _gx.Length * 2);
@@ -239,36 +269,27 @@ public sealed partial class Painter
             decoX1 = _absX[f] + (first + kept < count ? xs[first + kept] : _tree.BorderBoxOf(f).Width);
         }
 
-        PaintColor color = new(v.Color.R, v.Color.G, v.Color.B, v.Color.A);
+        // The mask of `background-clip: text` is the shape of the text and of everything painted as part of it (decorations, emphasis
+        // marks, the ellipsis): all of it opaque, whatever its color, and without shadows (Backgrounds 4, background-clip).
+        PaintColor color = _maskText ? PaintColor.Black : new(v.Color.R, v.Color.G, v.Color.B, v.Color.A);
         float ox = C(gridOrigin), oy = C(_baseY[f]);
-        if (_maskText)
-        {
-            DrawRun(Id2(f, PartTextMask, _maskLayer), in run, ox, oy, new PaintColor(0, 0, 0, 1), kept, text, 0f, first);
-            return;
-        }
-
         if (_recolor)
         {
             // Editing: the selected glyphs again in the ::selection color, clipped to the highlight by the caller.
-            DrawRun(_recolorId, in run, ox, oy, _recolorColor, count, text, 0f);
-            return;
-        }
-
-        // Text Decoration 4 §4: shadows first (the first one on top), then underline and overline, the text, then line-through.
-        ShadowList shadows = v.TextShadow;
-        for (int s = shadows.Count - 1; s >= 0; s--)
-        {
-            ShadowSpec sh = shadows.Items[s];
-            PaintColor sc = ToColor(sh.Color, color);
-            if (sc.IsTransparent)
+            if (_recolorShadows is { } rs)
             {
-                continue;
+                for (int k = rs.Length - 1; k >= 0; k--)
+                {
+                    DrawRun(Id2(f, 9, k), in run, ox + C(rs[k].OffsetX), oy + C(rs[k].OffsetY), rs[k].Color, kept, text, C(rs[k].Blur), first);
+                }
             }
 
-            // A shadow's offset is in the page's axes (CSS Text Decoration 4 §4), so inside the turned frame of vertical text it is turned back.
-            double sx = _shadowTurn == 1 ? sh.OffsetY : _shadowTurn == 2 ? -sh.OffsetY : sh.OffsetX;
-            double sy = _shadowTurn == 1 ? -sh.OffsetX : _shadowTurn == 2 ? sh.OffsetX : sh.OffsetY;
-            DrawRun(Id2(f, 7, s), in run, ox + C(sx), oy + C(sy), sc, kept, text, C(Math.Max(0, sh.Blur)), first);
+            if (_recolorColor.A > 0f)
+            {
+                DrawRun(_recolorId, in run, ox, oy, _recolorColor, kept, text, 0f, first);
+            }
+
+            return;
         }
 
         // Text Decoration 4 section 2.10.3 (text-decoration-skip-spaces, initial start end): spaces at the end of a line are not decorated. Only the
@@ -299,19 +320,87 @@ public sealed partial class Painter
         _decoInkRange = skipTail && !trimmed; // only the trailing spaces are left out, so the ink skipping still sees the whole run
         _decoX = trimmed || skipTail ? decoX0 : 0;
         _decoW = trimmed || skipTail ? decoX1 - decoX0 : _vertWidth;
-        if (decorators > 0)
+        // Text Decoration 4 §4: shadows first (the first one on top), then underline and overline, the text, then line-through. A shadow is
+        // cast by the text and its decorations together.
+        ShadowList shadows = v.TextShadow;
+        for (int s = _maskText ? -1 : shadows.Count - 1; s >= 0; s--)
+        {
+            ShadowSpec sh = shadows.Items[s];
+            PaintColor sc = ToColor(sh.Color, color);
+            if (sc.IsTransparent)
+            {
+                continue;
+            }
+
+            // A shadow's offset is in the page's axes (CSS Text Decoration 4 §4), so inside the turned frame of vertical text it is turned back.
+            double sx = _shadowTurn == 1 ? sh.OffsetY : _shadowTurn == 2 ? -sh.OffsetY : sh.OffsetX;
+            double sy = _shadowTurn == 1 ? -sh.OffsetX : _shadowTurn == 2 ? sh.OffsetX : sh.OffsetY;
+            if (decorators > 0)
+            {
+                PaintDecorationShadow(f, s, in run, decorators, under: true, sx, sy, sc, Math.Max(0, sh.Blur));
+            }
+
+            DrawRun(Id2(f, 7, s), in run, ox + C(sx), oy + C(sy), sc, kept, text, C(Math.Max(0, sh.Blur)), first, shadow: true);
+            if (decorators > 0)
+            {
+                PaintDecorationShadow(f, s, in run, decorators, under: false, sx, sy, sc, Math.Max(0, sh.Blur));
+            }
+        }
+
+        bool highlighted = !_recolor && !_maskText && CollectHighlights(f);
+        if (highlighted)
+        {
+            ColorHighlightPieces(f, ToColor(v.Ext.FillColor, color));
+            PaintHighlightBackgrounds(f, in run, ox, oy, gridOrigin, first, kept, start, length);
+            PaintHighlightDecorations(f, in run, decorators, color, true);
+        }
+        else if (decorators > 0)
         {
             PaintDecorations(f, in run, decorators, color, true);
         }
 
-        DrawRun(Id(f, 2), in run, ox, oy, ToColor(v.Ext.FillColor, color), kept, text, 0f, first);
-        PaintControlCharacters(f, v.FontSize, in run, text, kept, first, xs, ox, oy, color);
-        if (v.Ext.EmphasisShape != 0)
+        if (highlighted)
         {
-            PaintEmphasis(f, in v, in run, kept, first, xs, ox, v.OwnFrame == FlowFrame.HorizontalTb ? SnapBaseline(oy) : oy, text, color);
+            PaintHighlightedGlyphs(f, in run, ox, oy, gridOrigin, first, kept, start, length);
+        }
+        else if (_selFgFrom >= 0 && !_maskText && !trimmed && SelectedGlyphWindow(in run, first, kept, start, out int selLo, out int selHi))
+        {
+            // Selected text (::selection { color }): the glyphs inside the highlight are drawn in its color instead of the text's, and the rest as usual,
+            // so no glyph is drawn twice and no edge of the text's own color shows around the selected one.
+            PaintColor fill = ToColor(v.Ext.FillColor, color);
+            DrawGlyphWindow(Id(f, 2), in run, f, ox, oy, gridOrigin, first, selLo, start, length, fill);
+            DrawGlyphWindow(Id2(f, 44, 0), in run, f, ox, oy, gridOrigin, selLo, selHi + 1, start, length, _selFg);
+            DrawGlyphWindow(Id2(f, 44, 1), in run, f, ox, oy, gridOrigin, selHi + 1, first + kept, start, length, fill);
+            for (int k = 0; k < kept; k++)
+            {
+                _gx[k] = C(Q4096(_absX[f] + xs[first + k]) - gridOrigin);
+                _gy[k] = C(ys[first + k]);
+                _gc[k] = Math.Clamp(clusters[first + k] - start, 0, length);
+            }
+        }
+        else
+        {
+            DrawRun(_maskText ? Id2(f, PartTextMask, _maskLayer) : Id(f, 2), in run, ox, oy, _maskText ? color : ToColor(v.Ext.FillColor, color), kept, text, 0f, first);
         }
 
-        if (decorators > 0)
+        PaintControlCharacters(f, v.FontSize, in run, text, kept, first, xs, ox, oy, color);
+        if (v.Ext.EmphasisShape != 0 && run.Wait is not { Blocked: true })
+        {
+            // text-fit draws the run at a used size: the marks are sized from it, as the text is.
+            ComputedValues used = v;
+            if (v.Ext.TextFit != 0)
+            {
+                used.FontSize = run.FontSize;
+            }
+
+            PaintEmphasis(f, in used, in run, kept, first, xs, ox, oy, text, color);
+        }
+
+        if (highlighted)
+        {
+            PaintHighlightDecorations(f, in run, decorators, color, false);
+        }
+        else if (decorators > 0)
         {
             PaintDecorations(f, in run, decorators, color, false);
         }
@@ -324,10 +413,95 @@ public sealed partial class Painter
         }
     }
 
+    // The glyphs of the run's window [first, first + kept) whose text the selection colors, as indexes into the run: false when they are not one stretch.
+    private bool SelectedGlyphWindow(in GlyphRun run, int first, int kept, int start, out int lo, out int hi)
+    {
+        ReadOnlySpan<int> clusters = _tree.GlyphClusters(in run);
+        lo = hi = -1;
+        int matches = 0;
+        for (int g = first; g < first + kept; g++)
+        {
+            int c = clusters[g] - start;
+            if (c >= _selFgFrom && c < _selFgTo)
+            {
+                lo = lo < 0 ? g : lo;
+                hi = g;
+                matches++;
+            }
+        }
+
+        return matches > 0 && hi - lo + 1 == matches;
+    }
+
+    // Draws the glyphs g0 to g1 (exclusive) of a run as one item that carries only their part of the text.
+    private void DrawGlyphWindow(ItemId id, in GlyphRun run, int f, float ox, float oy, double gridOrigin, int g0, int g1, int start, int length, PaintColor color, float blur = 0f, bool shadow = false)
+    {
+        int n = g1 - g0;
+        if (n <= 0)
+        {
+            return;
+        }
+
+        ReadOnlySpan<double> xs = _tree.GlyphX(in run);
+        ReadOnlySpan<double> ys = _tree.GlyphY(in run);
+        ReadOnlySpan<int> clusters = _tree.GlyphClusters(in run);
+        int tmin = int.MaxValue, tmax = 0;
+        for (int k = 0; k < n; k++)
+        {
+            _gx[k] = C(Q4096(_absX[f] + xs[g0 + k]) - gridOrigin);
+            _gy[k] = C(ys[g0 + k]);
+            int c = Math.Clamp(clusters[g0 + k] - start, 0, length);
+            _gc[k] = c;
+            tmin = Math.Min(tmin, c);
+            tmax = Math.Max(tmax, c);
+        }
+
+        int tend = length;
+        for (int k = 0; k < clusters.Length; k++)
+        {
+            int c = Math.Clamp(clusters[k] - start, 0, length);
+            if (c > tmax && c < tend)
+            {
+                tend = c;
+            }
+        }
+
+        for (int k = 0; k < n; k++)
+        {
+            _gc[k] -= tmin;
+        }
+
+        ReadOnlySpan<char> all = _boxes.Make(_tree.BoxOf(f)).Text;
+        int s0 = Math.Clamp(start, 0, all.Length);
+        ReadOnlySpan<char> text = all.Slice(s0, Math.Clamp(length, 0, all.Length - s0)).Slice(tmin, Math.Max(0, tend - tmin));
+        DrawRun(id, in run, ox, oy, color, n, text, blur, g0, shadow);
+    }
+
     // CSS Text 3 §4.1.1: a control character other than a tab or a segment break is not removed or hidden; it is shown. A face has no
     // glyph worth showing for it, so a hollow box the width of its advance stands for it.
     private void PaintControlCharacters(int f, double fontSize, in GlyphRun run, ReadOnlySpan<char> text, int kept, int first, ReadOnlySpan<double> xs, float ox, float oy, PaintColor color)
     {
+        if (run.Wait is { Blocked: true })
+        {
+            return;
+        }
+
+        // Most text has nothing to show: a quick look at the run's text for anything below a space or above DEL saves testing every glyph.
+        bool any = false;
+        foreach (char ch in text)
+        {
+            if (ch < ' ' || ch >= '\u007F')
+            {
+                any = true;
+                break;
+            }
+        }
+
+        if (!any)
+        {
+            return;
+        }
+
         int index = 0;
         for (int k = 0; k < kept; k++)
         {
@@ -359,7 +533,7 @@ public sealed partial class Painter
     // ratio of 2 the baseline may stand on a half CSS pixel (a bitmap glyph strike is drawn on exactly those rows).
     private float SnapBaseline(float oy) => (float)(Math.Round(oy * _dpr, MidpointRounding.AwayFromZero) / _dpr);
 
-    private void DrawRun(ItemId id, in GlyphRun run, float ox, float oy, PaintColor color, int count, ReadOnlySpan<char> text, float blur, int firstGlyph = 0)
+    private void DrawRun(ItemId id, in GlyphRun run, float ox, float oy, PaintColor color, int count, ReadOnlySpan<char> text, float blur, int firstGlyph = 0, bool shadow = false)
     {
         // A run drawn at size 0 (font-size-adjust: 0, CSS Fonts 5 §2.5) has no ink and the list refuses it.
         if (!(run.FontSize > 0))
@@ -367,7 +541,19 @@ public sealed partial class Painter
             return;
         }
 
+        // Text waiting for a font in its block period has no ink, shadows included (CSS Fonts 4 section 4.9).
+        if (run.Wait is { Blocked: true })
+        {
+            return;
+        }
+
         // A face with colour layers (COLR version 0) draws each glyph as its layers, in the palette font-palette selects.
+        if (shadow && (ColorGlyphLayers.For(run.Face) is not null || ColorBitmapGlyphs.HasBitmaps(run.Face)))
+        {
+            DrawColorShadow(id, in run, ox, oy, color, blur, count, text, firstGlyph);
+            return;
+        }
+
         if (blur <= 0f && ColorGlyphLayers.For(run.Face) is { } layers)
         {
             DrawColorRun(id, in run, layers, ox, oy, color, count, text, firstGlyph);
@@ -451,6 +637,23 @@ public sealed partial class Painter
             int from = _gc[j];
             int to = j + 1 < count ? _gc[j + 1] : text.Length;
             ReadOnlySpan<char> own = from >= 0 && to >= from && to <= text.Length ? text.Slice(from, to - from) : default;
+            if (layers.HasPaints && TryDrawPaintGraph(id, in run, layers, ids[j], _gx[j], _gy[j], ox, oy, color, palette, rule, j))
+            {
+                // The graph draws no glyph, so a clear run keeps the text for extraction (PDF /ToUnicode, /ActualText, search).
+                if (own.Length > 0)
+                {
+                    _layerGlyph[0] = ids[j];
+                    var carrier = new ItemId(unchecked((id.Value ^ 0x5F00000000000000UL) + ((ulong)(uint)j * 0x9E3779B97F4A7C15UL)));
+                    // Drawn at opacity 0: nothing shows, and the PDF keeps it as selectable text.
+                    // Not the carrier's neighbour (xor 1): the carrier of the next fragment of the box is exactly that value.
+                    _list.PushGroup(new ItemId(carrier.Value ^ 0x0500000000000000UL), 0f);
+                    _list.DrawGlyphRun(carrier, run.Face, (float)run.FontSize, ox, oy, color, _layerGlyph, _gx.AsSpan(j, 1), _gy.AsSpan(j, 1), _zeroClusters.AsSpan(0, 1), own, run.RightToLeft, 0f, run.SyntheticBold);
+                    _list.PopGroup();
+                }
+
+                continue;
+            }
+
             bool baseLayers = layers.TryGetLayers(ids[j], out int first, out int n);
             for (int k = 0; k < (baseLayers ? n : 1); k++)
             {
@@ -475,6 +678,54 @@ public sealed partial class Painter
                 var layerId = new ItemId(unchecked((id.Value ^ 0x5C00000000000000UL) + ((ulong)(uint)j * 0x9E3779B97F4A7C15UL) + ((ulong)(uint)k * 0xBF58476D1CE4E5B9UL)));
                 _list.DrawGlyphRun(layerId, run.Face, (float)run.FontSize, ox, oy, c, _layerGlyph, _gx.AsSpan(j, 1), _gy.AsSpan(j, 1), _zeroClusters.AsSpan(0, 1), k == 0 ? own : default, run.RightToLeft, 0f, run.SyntheticBold);
             }
+        }
+    }
+
+    // What tells the items around one colour shadow apart from the run that names it. Only the top byte differs: the low bits are the shadow's
+    // place in text-shadow, so changing those would give one shadow the ids of another.
+    private const ulong ShadowBlurId = 0x5D00000000000000UL, ShadowMaskId = 0x5900000000000000UL,
+        ShadowLayerId = 0x5700000000000000UL, ShadowFillId = 0x5400000000000000UL;
+
+    // CSS Text Decoration 4 section 4: a text shadow is the glyphs' shape in the shadow color, whatever colors the glyphs themselves have. A colour
+    // glyph is drawn as the coverage of a mask, and the shadow color fills the mask, so overlapping layers do not add up and a bitmap glyph (whose
+    // pixels the backend draws) gets the same silhouette as one built of paints. The blur (a standard deviation of half the radius) is a filter over it.
+    private void DrawColorShadow(ItemId id, in GlyphRun run, float ox, float oy, PaintColor color, float blur, int count, ReadOnlySpan<char> text, int firstGlyph)
+    {
+        if (_scopes + 6 >= MaxScopes || count <= 0)
+        {
+            return;
+        }
+
+        int before = _scopes;
+        if (blur > 0f)
+        {
+            _list.PushFilter(new ItemId(unchecked(id.Value ^ ShadowBlurId)), [new FilterOp(FilterOpKind.Blur, Math.Min(blur, 1e6f) / 2f)]);
+            _scopes++;
+        }
+
+        _list.PushMask(new ItemId(unchecked(id.Value ^ ShadowMaskId)));
+        _scopes++;
+        _list.PushMaskLayer(new ItemId(unchecked(id.Value ^ ShadowLayerId)), MaskLayerMode.Alpha, MaskCompositeOp.Add);
+        _scopes++;
+        DrawRun(id, in run, ox, oy, new PaintColor(0, 0, 0, 1), count, text, 0f, firstGlyph);
+        _list.PopMaskLayer();
+        _scopes--;
+
+        // The box the glyphs can reach: from a little before the first to a little after the last, and from above the ascent to below the descent.
+        float em = (float)run.FontSize, x0 = float.MaxValue, x1 = float.MinValue;
+        for (int i = 0; i < count; i++)
+        {
+            x0 = Math.Min(x0, _gx[i]);
+            x1 = Math.Max(x1, _gx[i]);
+        }
+
+        _list.FillRect(new ItemId(unchecked(id.Value ^ ShadowFillId)), new RectF(ox + x0 - em, oy - (1.6f * em), (x1 - x0) + (3f * em), 2.4f * em), OneRender.Painting.Paint.FromColor(color));
+        _list.PopMask();
+        _scopes--;
+        if (_scopes > before)
+        {
+            _list.PopFilter();
+            _scopes--;
         }
     }
 
@@ -525,7 +776,7 @@ public sealed partial class Painter
             float k = (float)Math.Tan(run.SyntheticSlant * Math.PI / 180);
             // The shear holds still the glyphs' central baseline, midway between the face's ascent and descent, which lies that far above
             // the alphabetic baseline the run's origin is on.
-            FontFaceMetrics(run, out double upem, out double asc, out _, out _, out _, out _);
+            FontFaceMetrics(run.Face, out double upem, out double asc, out _, out _, out _, out _);
             double desc = Math.Abs(run.Face.Metrics.Descender);
             float centre = (float)((asc - desc) / 2 * run.FontSize / upem);
             _list.PushTransform(new ItemId(id.Value ^ 0x5600000000000000UL), new System.Numerics.Matrix3x2(1, 0, -k, 1, k * (oy - centre), 0));
@@ -581,6 +832,18 @@ public sealed partial class Painter
             }
 
             Box b = _boxes.Make(_tree.BoxOf(p));
+            // CSS Ruby 1 section 3 and Text Decoration 4 section 2.1: a ruby column is part of the text around it, so decorations reach
+            // its base text; its annotations take none from outside.
+            if ((b.Flags & BoxTraits.RubyColumn) != 0)
+            {
+                continue;
+            }
+
+            if (b.Context == FormattingContext.TableRow && (b.Flags & (BoxTraits.RubyPart | BoxTraits.RubyBaseRow)) == BoxTraits.RubyPart)
+            {
+                break;
+            }
+
             if (b.Values.TextDecorationLine != TextDecorationLines.None)
             {
                 _decoratorBoxes[n] = b.Index;
@@ -589,7 +852,7 @@ public sealed partial class Painter
 
             // A block inside an inline box splits the inline around it; the inline's fragments are not ancestors of the block's, but its
             // decoration still reaches the block's text (Text Decoration 3 section 2: every in-flow child of the decorating box).
-            if (b.Kind == BoxKind.Container && !b.IsAtomicInline && b.Values.Floating == FloatKind.None && b.Values.Position is not (PositionKind.Absolute or PositionKind.Fixed))
+            if (b.Kind == BoxKind.Container && !b.IsAtomicInline && (b.Flags & BoxTraits.RubyPart) == 0 && b.Values.Floating == FloatKind.None && b.Values.Position is not (PositionKind.Absolute or PositionKind.Fixed))
             {
                 // Walk the styled parents: the inline elements the block sits in, whose pieces are in sibling anonymous blocks.
                 StyledNode boxParent = b.Parent.IsNull ? default : b.Parent.Node;
@@ -621,9 +884,31 @@ public sealed partial class Painter
         return n;
     }
 
+    // The decorations of one run as one of its text shadows: moved, in the shadow's color, and blurred as it is.
+    private double _decoShadowX, _decoShadowY;
+    private PaintColor _decoShadowColor;
+    private int _decoShadow; // the shadow's place in the list, plus one; 0 outside a shadow
+
+    private void PaintDecorationShadow(int f, int shadow, in GlyphRun run, int decorators, bool under, double x, double y, PaintColor color, double blur)
+    {
+        (_decoShadow, _decoShadowX, _decoShadowY, _decoShadowColor) = (shadow + 1, x, y, color);
+        if (blur > 0)
+        {
+            _list.PushFilter(Id2(f, 46, (shadow * 2) + (under ? 0 : 1)), [new FilterOp(FilterOpKind.Blur, (float)Math.Min(blur, 1e6) / 2f)]);
+        }
+
+        PaintDecorations(f, in run, decorators, color, under);
+        if (blur > 0)
+        {
+            _list.PopFilter();
+        }
+
+        _decoShadow = 0;
+    }
+
     private void PaintDecorations(int f, in GlyphRun run, int decorators, PaintColor textColor, bool under)
     {
-        FontFaceMetrics(run, out double upem, out double asc, out double ulPos, out double ulThick, out _, out _);
+        FontFaceMetrics(run.Face, out double runUpem, out double runAsc, out double runUlPos, out double runUlThick, out _, out _);
         double fsRun = run.FontSize;
         double ownFs = _boxes.Make(_tree.BoxOf(f)).Values.FontSize;
         double runAdjust = ownFs > 0 && fsRun > 0 ? fsRun / ownFs : 1;
@@ -634,20 +919,49 @@ public sealed partial class Painter
             return;
         }
 
-        for (int d = 0; d < decorators; d++)
+        // CSS Text Decoration 3 section 2: a block's decoration reaches the lines of a block inside it through that block's root inline box,
+        // whose font then gives the line its size and position.
+        int lineBlock = _tree.ParentOf(f);
+        for (int steps = 0; lineBlock >= 0 && steps < 4096 && ((FragmentKind)_tree.KindOf(lineBlock) != FragmentKind.Box || _boxes.Make(_tree.BoxOf(lineBlock)).Kind != BoxKind.Container); steps++)
+        {
+            lineBlock = _tree.ParentOf(lineBlock);
+        }
+
+        // The outermost box's lines are painted first, so an inner box's lie on top of them (CSS Text Decoration 4 section 2).
+        for (int d = decorators - 1; d >= 0; d--)
         {
             Box b = _boxes.Make(_decoratorBoxes[d]);
-            ref readonly ComputedValues dv = ref b.Values;
+            ref readonly ComputedValues dv = ref (_decoStyle is null ? ref b.Values : ref _decoStyle.Values);
+            ref readonly ComputedValues metrics = ref _decoStyle is null && b.Kind == BoxKind.Container && lineBlock >= 0 && _decorators[d] != lineBlock ? ref _boxes.Make(_tree.BoxOf(lineBlock)).Values : ref dv;
 
             // Text Decoration 3 §2.2: the decorations of one decorating box share one thickness and position on a line, those of its own
             // font and baseline, however small or raised the text they run under.
-            double fs = dv.FontSize > 0 ? dv.FontSize : fsRun;
+            double fs = metrics.FontSize > 0 ? metrics.FontSize : fsRun;
+
+            // Text Decoration 3 §2.2: the thickness and position come from the decorating box's primary font, so a run drawn in a fallback face
+            // (an emoji among Latin text) continues the same line instead of having one of its own.
+            double upem = runUpem, asc = runAsc, ulPos = runUlPos, ulThick = runUlThick;
+            double adjust = runAdjust;
+            if (FormMetrics.PrimaryFace(_fonts, in metrics) is { } primary && !ReferenceEquals(primary, run.Face))
+            {
+                FontFaceMetrics(primary, out upem, out asc, out ulPos, out ulThick, out _, out _);
+                adjust = 1;
+            }
+
+            // A line of a given thickness under text-fit with a factor per line stays where the decorating block's computed size puts it; otherwise
+            // position and thickness follow the size the text is used at.
+            if (dv.Ext.TextFit >> 2 != 0 && dv.FontSize > 0 && dv.TextDecorationThickness.Kind == LengthKind.Px)
+            {
+                adjust = 1;
+            }
+
             // The font's own measures (thickness, position, glyph outlines) are those of the size the glyphs are drawn at, which differs from the
             // decorating box's font size by the face's size-adjust and by font-size-adjust (CSS Fonts 5 §2.5, CSS Fonts 4 size-adjust); em and
             // percentage lengths still follow the font size itself.
-            double scale = fs * runAdjust / upem;
+            double scale = fs * adjust / upem;
             double baseline = DecoratorBaseline(f, in run, _decorators[d]);
-            PaintColor color = ToColor(dv.TextDecorationColor, new PaintColor(dv.Color.R, dv.Color.G, dv.Color.B, dv.Color.A));
+            _waveOrigin = _decoStyle is null ? _absX[_decorators[d]] : _decoX;
+            PaintColor color = _maskText ? PaintColor.Black : _decoForce ?? ToColor(dv.TextDecorationColor, new PaintColor(dv.Color.R, dv.Color.G, dv.Color.B, dv.Color.A));
             if (color.IsTransparent)
             {
                 continue;
@@ -665,8 +979,18 @@ public sealed partial class Painter
             };
             if (!(thick > 0))
             {
-                // auto and from-font: the font's own thickness, at least a device pixel (Text Decoration 4 §2.3).
-                thick = Math.Max(ulThick * scale, 1.0 / _dpr);
+                // from-font: the font's own thickness, at least a device pixel (Text Decoration 4 §2.3). auto: Chrome 156 draws a tenth of
+                // the font size, in whole CSS px (probed at 15, 28, 30 and 32 px: 1, 2, 3 and 3 px, where the font's thickness would give 1, 2, 2
+                // and 2), and not less than the font's own.
+                double fromFont = Math.Max(ulThick * scale, 1.0 / _dpr);
+                thick = dv.TextDecorationThickness.Kind == LengthKind.Normal
+                    ? Math.Max(1, Math.Round(ulThick * scale * _dpr, MidpointRounding.AwayFromZero)) / _dpr
+                    : Math.Max(fromFont, Math.Floor(fs * adjust / 10));
+            }
+            else
+            {
+                // CSS Values 4 section 6.4: a line's thickness is whole device pixels, and a thickness that is not zero is at least one.
+                thick = Math.Max(1, Math.Round(thick * _dpr, MidpointRounding.AwayFromZero)) / _dpr;
             }
 
             if (inset)
@@ -708,7 +1032,7 @@ public sealed partial class Painter
                 // Left and right place the underline only in upright or mixed vertical text (CSS Text Decoration 4 section 2.8).
                 ref readonly ComputedValues v0 = ref _boxes.Make(_tree.BoxOf(f)).Values;
                 Length off = dv.TextUnderlineOffset;
-                double offPx = off.Kind == LengthKind.Px ? off.Value : off.Kind == LengthKind.Calc ? off.Resolve(fs) : off.Kind == LengthKind.Percent ? off.Value / 100 * fs : 0;
+                double offPx = off.Kind == LengthKind.Px ? off.Value : off.Kind == LengthKind.Calc ? off.Resolve(fs) : off.Kind == LengthKind.Percent ? off.Value / 100 * fs * (v0.Ext.TextFit != 0 && v0.FontSize > 0 ? fsRun / v0.FontSize : 1) : 0; // a percentage is of the size the text is used at
                 if (flipSides)
                 {
                     // Aligned as `under` but to the over edge of the text: just outside the ascent line, the offset moving it further out.
@@ -729,6 +1053,17 @@ public sealed partial class Painter
                     // have centred it at; in horizontal text the centred form is what Chrome 156 draws.
                     double centred = verticalMode ? Math.Max(ulThick * scale, 1.0 / _dpr) : thick;
                     top = baseline - (ulPos * scale) - (centred / 2);
+                    if (!verticalMode && (dv.TextUnderlinePosition & TextUnderlinePositionKind.FromFont) != 0)
+                    {
+                        // CSS Text Decoration 4 section 2.8: the position the font's own metrics give, the top of its underline.
+                        top = baseline - (FromFontUnderlinePosition(run.Face, in metrics) * scale);
+                    }
+                    else if (!verticalMode && dv.TextDecorationThickness.Kind is LengthKind.Px or LengthKind.Percent or LengthKind.Calc)
+                    {
+                        // A line of a given thickness starts half of it below the baseline and grows away from the text (Chrome 156, probed
+                        // with the packaged fonts at sizes 10 to 96 px).
+                        top = baseline + (Math.Max(1, Math.Ceiling(thick * _dpr / 2)) / _dpr);
+                    }
                     if (verticalMode && autoSide && !run.Upright)
                     {
                         // With the side left to auto, sideways glyphs in vertical text have the under side of their own frame: the line goes at the edge of the em box
@@ -737,25 +1072,14 @@ public sealed partial class Painter
                     }
                 }
 
-                // Text Decoration 4 section 2.10.4 names the decorating box's value; a list marker's text takes its own (css-pseudo
-                // marker-text-decoration-skip-ink sets it on ::marker and expects it to apply to the decoration under the marker).
-                Box textBox = _boxes.Make(_tree.BoxOf(f));
-                byte skipInk = IsMarkerText(textBox) ? textBox.Values.Ext.SkipInk : dv.Ext.SkipInk;
-                if (skipInk != 1 && (_vertWidth >= 0 || !_decoOverride || _decoInkRange) && dv.TextDecorationStyle == TextDecorationStyleKind.Solid)
-                {
-                    DrawSkippingInk(f, d * 3, in run, lx, top, lw, thick, baseline, scale, color, skipInk == 2);
-                }
-                else
-                {
-                    DrawDecorationLine(f, d * 3, lx, top, lw, thick, dv.TextDecorationStyle, color);
-                }
+                DrawInkLine(f, d * 3, in run, in dv, lx, top, lw, thick, baseline, scale, color);
             }
 
             if (under && (lines & TextDecorationLines.Overline) != 0)
             {
                 // Chrome 156 (probes at 15 and 28 px): the line sits above the ascent, its bottom edge on the ascent line.
                 // When the underline is on the right the overline takes the left, where an underline would sit (Text Decoration 4 section 3.3).
-                DrawDecorationLine(f, (d * 3) + 1, lx, flipSides ? baseline - (ulPos * scale) - (thick / 2) : baseline - (asc * scale) - thick, lw, thick, dv.TextDecorationStyle, color);
+                DrawInkLine(f, (d * 3) + 1, in run, in dv, lx, flipSides ? baseline - (ulPos * scale) - (thick / 2) : baseline - (asc * scale) - thick, lw, thick, baseline, scale, color);
             }
 
             if (!under && (lines & TextDecorationLines.LineThrough) != 0)
@@ -767,7 +1091,14 @@ public sealed partial class Painter
             }
         }
 
+        _waveOrigin = double.NaN;
         _ = textColor;
+    }
+
+    private double FromFontUnderlinePosition(FontFace run, in ComputedValues decorating)
+    {
+        FontFace face = FormMetrics.PrimaryFace(_fonts, in decorating) ?? run;
+        return face.Metrics.UnderlinePosition * (double)run.Metrics.UnitsPerEm / Math.Max(1, (int)face.Metrics.UnitsPerEm);
     }
 
     private static double Q4096(double v) => Math.Round(v * 4096) / 4096;
@@ -813,10 +1144,27 @@ public sealed partial class Painter
             }
         }
 
-        // Glyph positions carry the raise or lowering of the box they belong to, so the first glyph's offset is where the text's own
-        // baseline sits; a box between the text and the decorator that moved it is not the decorator's concern.
+        // Glyph positions carry the raise or lowering of the box they belong to; a box between the text and the decorator that moved it is not
+        // the decorator's concern. Single glyphs also have offsets of their own (marks and cursive joining move them off the baseline), so the
+        // offset most of the glyphs share is the text's.
         ReadOnlySpan<double> ys = _tree.GlyphY(in run);
-        return best == f && ys.Length > 0 ? _baseY[f] + ys[0] : _baseY[f];
+        if (best != f || ys.Length == 0)
+        {
+            return _baseY[f];
+        }
+
+        double shared = ys[0];
+        for (int i = 0, votes = 0; i < ys.Length; i++)
+        {
+            if (votes == 0)
+            {
+                shared = ys[i];
+            }
+
+            votes += ys[i] == shared ? 1 : -1;
+        }
+
+        return _baseY[f] + shared;
     }
 
     private static bool IsZeroLength(Length l) => l.Kind == LengthKind.Px && l.Value == 0;
@@ -906,9 +1254,27 @@ public sealed partial class Painter
         _ => l.Resolve(basis),
     };
 
-    private static void FontFaceMetrics(in GlyphRun run, out double upem, out double ascent, out double ulPos, out double ulThick, out double stPos, out double stThick)
+    // An underline or overline, interrupted around the glyphs' ink (Text Decoration 4 section 2.10.4 applies skip-ink to both). The
+    // section names the decorating box's value; a list marker's text takes its own (css-pseudo marker-text-decoration-skip-ink sets it on
+    // ::marker and expects it to apply to the decoration under the marker).
+    private void DrawInkLine(int f, int index, in GlyphRun run, in ComputedValues dv, double x, double top, double w, double thick, double baseline, double scale, PaintColor color)
     {
-        OneFont.FontMetrics m = run.Face.Metrics;
+        Box textBox = _boxes.Make(_tree.BoxOf(f));
+        byte skipInk = IsMarkerText(textBox) ? textBox.Values.Ext.SkipInk : dv.Ext.SkipInk;
+        // Glyphs that are not painted leave no ink to skip.
+        if (skipInk != 1 && run.Wait is not { Blocked: true } && (_vertWidth >= 0 || !_decoOverride || _decoInkRange) && dv.TextDecorationStyle == TextDecorationStyleKind.Solid)
+        {
+            DrawSkippingInk(f, index, in run, x, top, w, thick, baseline, scale, color, skipInk == 2);
+        }
+        else
+        {
+            DrawDecorationLine(f, index, x, top, w, thick, dv.TextDecorationStyle, color);
+        }
+    }
+
+    private static void FontFaceMetrics(FontFace face, out double upem, out double ascent, out double ulPos, out double ulThick, out double stPos, out double stThick)
+    {
+        OneFont.FontMetrics m = face.Metrics;
         upem = Math.Max(1, m.UnitsPerEm);
         ascent = m.Ascender;
         // Measured against Chrome 156 with the packaged fonts (tools/snap/probe.py, sizes 10 to 48 px): the underline's center sits half
@@ -1058,6 +1424,12 @@ public sealed partial class Painter
 
     private void DrawDecorationLine(int f, int index, double x, double top, double w, double thick, TextDecorationStyleKind style, PaintColor color)
     {
+        if (_decoShadow != 0)
+        {
+            (x, top, color) = (x + _decoShadowX, top + _decoShadowY, _decoShadowColor);
+            index += _decoShadow * 1024;
+        }
+
         switch (style)
         {
             case TextDecorationStyleKind.DoubleLine:
@@ -1100,6 +1472,8 @@ public sealed partial class Painter
         }
     }
 
+    private double _waveOrigin = double.NaN;
+
     // A smooth wave band. Text Decoration 4 §2.4 does not fix its shape; Chrome 156 draws a stroke of the line's thickness whose
     // centerline rises and falls by about 3.2 thicknesses with a period of about 8 thicknesses (measured at 15 and 28 px), the top of
     // the wave on the row an underline would occupy.
@@ -1121,11 +1495,13 @@ public sealed partial class Painter
             _wavCoords = new float[(points + 1) * 2];
         }
 
+        // The wave is the decorating box's: its phase runs from that box's edge, so pieces drawn for one inline element after another join.
+        double origin = double.IsNaN(_waveOrigin) ? x : _waveOrigin;
         int c = 0;
         for (int i = 0; i <= n; i++)
         {
             double px = Math.Min(x + w, x + (i * step));
-            WaveEdge(px - x, period, amp, thick, top, true, out double py);
+            WaveEdge(px - origin, period, amp, thick, top, true, out double py);
             _wavVerbs[c / 2] = (byte)(i == 0 ? PathVerb.Move : PathVerb.Line);
             _wavCoords[c++] = C(px);
             _wavCoords[c++] = C(py);
@@ -1135,7 +1511,7 @@ public sealed partial class Painter
         for (int i = n; i >= 0; i--)
         {
             double px = Math.Min(x + w, x + (i * step));
-            WaveEdge(px - x, period, amp, thick, top, false, out double py);
+            WaveEdge(px - origin, period, amp, thick, top, false, out double py);
             _wavVerbs[v++] = (byte)PathVerb.Line;
             _wavCoords[c++] = C(px);
             _wavCoords[c++] = C(py);
@@ -1187,7 +1563,7 @@ public sealed partial class Painter
         ImageSpec li = v.ListStyleImage;
         if (li.Kind == ImageSourceKind.Url && TryImage(li.Url!, out ImageInfo info, v.ImageOrientationNone, v.Zoom) && info.Width > 0 && info.Height > 0)
         {
-            double iw = info.Width, ih = info.Height;
+            double iw = info.Width / li.Resolution, ih = info.Height / li.Resolution;
             // Chrome 156 leaves 7 px between an outside image marker and the item (measured with a 20 px font and a 4 px image).
             double ix = v.ListStylePosition == ListStylePositionKind.Outside ? r.Right - iw - 7 : r.X;
             _list.DrawImage(Id2(f, 9, 0), info.Handle, default, new RectF(C(ix), C(baseline - ih), C(iw), C(ih)), SamplingOf(in v));
@@ -1211,9 +1587,35 @@ public sealed partial class Painter
         // circle as a 1 px ring centred on the same box and one pixel larger. CSS Lists 3 §5 leaves the shapes to the user agent.
         double third = asc / 3;
         double d = Math.Max(1.0, Math.Round(third, MidpointRounding.AwayFromZero));
-        double cy = baseline - (fs * 0.3);
+        bool outside = v.ListStylePosition == ListStylePositionKind.Outside;
         double gap = Math.Floor(third + 7);
-        double cx = v.ListStylePosition == ListStylePositionKind.Outside ? r.Right - gap - (d / 2) : r.X + (d / 2);
+        // A right-to-left item has its marker on the right: the symbol's edge toward the item lies `gap` beyond the item's start edge, which is
+        // the marker box's left edge for an outside marker, and an inside marker sits against the box's right edge.
+        bool rtl = v.Direction == DirectionKind.Rtl;
+        double cx = outside ? (rtl ? r.X + gap + (d / 2) : r.Right - gap - (d / 2)) : (rtl ? r.Right - (d / 2) : r.X + (d / 2));
+        double sp = _boxes.Styled.Styles.DevicePixelRatio;
+        double symAsc = Math.Round(asc * sp, MidpointRounding.AwayFromZero) / sp;
+        double lineBaseline = Math.Round(baseline * sp, MidpointRounding.AwayFromZero) / sp;
+        if (outside && _fonts is not null && !(v.LineHeight.Kind is LengthKind.Number or LengthKind.Px or LengthKind.Percent or LengthKind.Calc))
+        {
+            // An outside marker's box is as tall as the placeholder line (1.2 em), not the line the item really has. With line-height: normal
+            // that line is the font's rounded ascent, descent and line gap, with half the gap above the text, rounded down.
+            double rg = Math.Round(_fonts.GetMetrics(in v).LineGap * sp, MidpointRounding.AwayFromZero) / sp;
+            lineBaseline = r.Y + (Math.Floor((rg / 2) * sp) / sp) + symAsc;
+        }
+
+        if (v.LineHeight.Kind is LengthKind.Number or LengthKind.Px or LengthKind.Percent or LengthKind.Calc)
+        {
+            // With a line height of its own the baseline lies the rounded ascent below half of what the line leaves over the rounded ascent and
+            // descent, rounded down (measured from Chrome's captures of 16 px items in 20 px lines, inside and outside, left to right and not).
+            double rdesc = Math.Round(desc * sp, MidpointRounding.AwayFromZero) / sp;
+            lineBaseline = r.Y + (Math.Floor((r.Height - (symAsc + rdesc)) / 2 * sp) / sp) + symAsc;
+        }
+
+        // Chrome 156 sets the symbol's top a quarter of the rounded ascent and three quarters of its size above the baseline, rounded up to a
+        // whole pixel (measured at 16, 48 and 120 px in Liberation Sans and at 120 px in Liberation Mono, inside and outside).
+        double top = Math.Ceiling((lineBaseline - (symAsc / 4) - (d * 3 / 4)) * sp) / sp;
+        double cy = top + (d / 2);
         if (type.Equals("disc", StringComparison.OrdinalIgnoreCase))
         {
             _list.FillRoundedRect(Id2(f, 9, 0), new RectF(C(cx - (d / 2)), C(cy - (d / 2)), C(d), C(d)), CornerRadii.Uniform(C(d / 2)), color);
@@ -1222,15 +1624,41 @@ public sealed partial class Painter
 
         if (type.Equals("circle", StringComparison.OrdinalIgnoreCase))
         {
-            var side = new BorderSide(1f, BorderStyle.Solid, color);
+            // A ring of two circles filled with the even-odd rule: a border box snaps to whole pixels, which put the ring a pixel below
+            // the disc's centre when that centre lies on a half pixel.
             double od = d + 1;
-            _list.DrawBorder(Id2(f, 9, 0), new RectF(C(cx - (od / 2)), C(cy - (od / 2)), C(od), C(od)), CornerRadii.Uniform(C(od / 2)), side, side, side, side);
+            const int Steps = 32;
+            Span<byte> ringVerbs = stackalloc byte[(2 * (Steps + 1)) + 0];
+            Span<float> ringCoords = stackalloc float[4 * Steps];
+            int vi = 0;
+            for (int ring = 0; ring < 2; ring++)
+            {
+                double radius = (od / 2) - ring;
+                for (int i = 0; i < Steps; i++)
+                {
+                    double a = 2 * Math.PI * i / Steps;
+                    ringCoords[(ring * 2 * Steps) + (i * 2)] = C(cx + (radius * Math.Cos(a)));
+                    ringCoords[(ring * 2 * Steps) + (i * 2) + 1] = C(cy + (radius * Math.Sin(a)));
+                    ringVerbs[vi++] = (byte)(i == 0 ? PathVerb.Move : PathVerb.Line);
+                }
+
+                ringVerbs[vi++] = (byte)PathVerb.Close;
+            }
+
+            _list.FillPath(Id2(f, 9, 0), ringVerbs.Slice(0, vi), ringCoords, color, FillRule.EvenOdd);
             return;
         }
 
         if (type.Equals("square", StringComparison.OrdinalIgnoreCase))
         {
             _list.FillRect(Id2(f, 9, 0), new RectF(C(cx - (d / 2)), C(cy - (d / 2)), C(d), C(d)), color);
+            return;
+        }
+
+        CounterStyles.UserSet? authorStyles = _boxes.Styled.AuthorCounterStyles;
+        if (CounterStyles.IsDisclosure(type) && authorStyles?.Map.ContainsKey(type) != true)
+        {
+            PaintDisclosureTriangle(f, in v, r, lineBaseline, outside, type.Equals("disclosure-open", StringComparison.OrdinalIgnoreCase), color);
             return;
         }
 
@@ -1262,9 +1690,87 @@ public sealed partial class Painter
         _ = box;
     }
 
+    // The disclosure triangle is a shape, not a glyph (measured in Chrome 156 from 16 to 128 px in Liberation Sans): an isosceles triangle whose
+    // base is 0.655 em and whose height is 0.573 em, pointing toward where text goes when closed (right, or left in a right-to-left item, and down
+    // in a vertical mode) and down when open (toward the block end in a vertical mode: left in vertical-rl, right in vertical-lr). Inside, the
+    // triangle starts at the start edge of its box and the text follows 1.05 em in; outside, a closed one starts 8 px plus its base before the
+    // item and an open one ends 9 px before it. CSS Lists 3 section 3.1 leaves the shape to the user agent.
+    private const double DisclosureBase = 0.655, DisclosureHeight = 0.573;
+
+    internal static double DisclosureInsideAdvance(double fontSize) => fontSize * 1.0525;
+
+    private void PaintDisclosureTriangle(int f, in ComputedValues v, RectF r, double baseline, bool outside, bool open, PaintColor color)
+    {
+        double fs = v.FontSize;
+        double bs = fs * DisclosureBase, ht = fs * DisclosureHeight;
+        bool vertical = v.WritingMode != WritingModeKind.HorizontalTb;
+        bool rtl = v.Direction == DirectionKind.Rtl && !vertical;
+        // The arrow's physical direction: 0 right, 1 left, 2 down.
+        int dir = !open ? (vertical ? 2 : rtl ? 1 : 0) : (!vertical ? 2 : v.WritingMode == WritingModeKind.VerticalRl ? 1 : 0);
+        // Along the inline axis the ink spans its height when the arrow points along that axis and its base otherwise.
+        double extent = (vertical ? dir == 2 : dir != 2) ? ht : bs;
+        // The item's start edge, and the ink's span measured from it toward the item's text (negative: before the item).
+        double t0 = outside ? (open ? -9 - extent : -8 - bs) : 0;
+        double edge = vertical ? (outside ? r.Y + r.Height : r.Y) : rtl ? (outside ? r.X : r.Right) : (outside ? r.Right : r.X);
+        double p0 = rtl ? edge - t0 - extent : edge + t0;
+        if (!outside && vertical && dir == 2)
+        {
+            // A closed triangle in a vertical line sits centred in a box as long as the open one's base.
+            p0 += (bs - ht) / 2;
+        }
+
+        double p1 = p0 + extent;
+        // Across the line: the triangle is centred a third of an em above the baseline of a horizontal line, and on the middle of a vertical one.
+        if (outside && !vertical && _fonts is not null)
+        {
+            // An outside marker's box is a stand-in line, so the baseline is the item's first line's: the rounded ascent below half of what the
+            // line height leaves over the rounded ascent and descent, rounded down.
+            FontMetricsInfo mi = _fonts.GetMetrics(in v);
+            double asc = Math.Round(mi.Ascent), desc = Math.Round(mi.Descent);
+            baseline = r.Y + Math.Floor((FormMetrics.UsedLineHeight(_fonts, in v) - (asc + desc)) / 2) + asc;
+        }
+
+        double c = vertical ? r.X + (r.Width / 2) : baseline - ((outside ? 0.3295 : 0.328) * fs);
+        double x0, y0, x1, y1, x2, y2;
+        if (!vertical)
+        {
+            switch (dir)
+            {
+                case 0:
+                    (x0, y0, x1, y1, x2, y2) = (p0, c - (bs / 2), p0, c + (bs / 2), p1, c);
+                    break;
+                case 1:
+                    (x0, y0, x1, y1, x2, y2) = (p1, c - (bs / 2), p1, c + (bs / 2), p0, c);
+                    break;
+                default:
+                    (x0, y0, x1, y1, x2, y2) = (p0, c - (ht / 2), p1, c - (ht / 2), (p0 + p1) / 2, c + (ht / 2));
+                    break;
+            }
+        }
+        else
+        {
+            switch (dir)
+            {
+                case 0:
+                    (x0, y0, x1, y1, x2, y2) = (c - (ht / 2), p0, c - (ht / 2), p1, c + (ht / 2), (p0 + p1) / 2);
+                    break;
+                case 1:
+                    (x0, y0, x1, y1, x2, y2) = (c + (ht / 2), p0, c + (ht / 2), p1, c - (ht / 2), (p0 + p1) / 2);
+                    break;
+                default:
+                    (x0, y0, x1, y1, x2, y2) = (c - (bs / 2), p0, c + (bs / 2), p0, c, p1);
+                    break;
+            }
+        }
+
+        Span<byte> verbs = [(byte)PathVerb.Move, (byte)PathVerb.Line, (byte)PathVerb.Line, (byte)PathVerb.Close];
+        Span<float> coords = [C(x0), C(y0), C(x1), C(y1), C(x2), C(y2)];
+        _list.FillPath(Id2(f, 9, 0), verbs, coords, color, FillRule.NonZero);
+    }
+
     private readonly System.Text.StringBuilder _markerText = new();
 
-    private void DrawMarkerText(int f, in ComputedValues v, string literal, RectF r, double baseline, PaintColor color, ReadOnlySpan<char> text = default)
+    private void DrawMarkerText(int f, in ComputedValues v, string literal, RectF r, double baseline, PaintColor color, ReadOnlySpan<char> text = default, float blur = 0f)
     {
         if (_fonts is null)
         {
@@ -1319,7 +1825,8 @@ public sealed partial class Painter
                 _gy.AsSpan(0, count),
                 _gc.AsSpan(0, count),
                 st.Text.Slice(seg.TextStart, seg.TextLength),
-                st.RightToLeft);
+                st.RightToLeft,
+                blur);
         }
     }
 
@@ -1423,6 +1930,18 @@ public sealed partial class Painter
     // Images 3 §5.5 and §5.6: object-fit sizes the image within the content box and object-position places it.
     private void PaintReplaced(int f, Box box, in ComputedValues v, in BoxGeometry g)
     {
+        if (box.Node.Replaced == ReplacedKind.Video)
+        {
+            PaintMediaBox(f, box, in v, in g);
+            return;
+        }
+
+        PaintReplacedCore(f, box, in v, in g, null, 0, 0);
+    }
+
+    // A video's picture is its poster until the host supplies a frame (HTML §4.8.9); the frame is drawn like any image, with object-fit.
+    private void PaintReplacedCore(int f, Box box, in ComputedValues v, in BoxGeometry g, ImageHandle? frame, int frameWidth, int frameHeight)
+    {
         SyncTags(f, true);
         if (box.Node.Replaced == ReplacedKind.Svg)
         {
@@ -1447,6 +1966,13 @@ public sealed partial class Painter
             return;
         }
 
+        // A frame the host runs shows only what the frame host or a document supplies: its address is never looked up as a picture.
+        if (box.Node.Replaced == ReplacedKind.Embedded && v.ContentImage.Kind == ImageSourceKind.None && box.Node.Tree is { HostRunsFrames: true }
+            && box.Node.TagName.Equals("iframe", StringComparison.Ordinal))
+        {
+            return;
+        }
+
         string? src = box.Node.ReplacedSource;
         RectF cr = g.Content;
         if (v.ContentImage.Kind == ImageSourceKind.Gradient && !cr.IsEmpty)
@@ -1457,6 +1983,11 @@ public sealed partial class Painter
             return;
         }
 
+        if (v.ContentImage.Kind == ImageSourceKind.Paint && !cr.IsEmpty && TryPaintImage(f, v.ContentImage, cr.Width, cr.Height, in v, out ImageInfo drawn))
+        {
+            _list.DrawImage(Id2(f, 12, 0), drawn.Handle, default, cr, SamplingOf(in v));
+        }
+
         if (v.ContentImage.Kind == ImageSourceKind.CrossFade && !cr.IsEmpty)
         {
             // CSS Images 4 section 2.6.2: each argument is rescaled to the size of the box the image fills.
@@ -1465,6 +1996,7 @@ public sealed partial class Painter
         }
 
         ImageInfo info;
+        bool hostFrame = false;
         if (box.Node.Replaced == ReplacedKind.Canvas)
         {
             // HTML §4.12.5: the bitmap is as large as the width and height attributes say, which is the canvas's natural size.
@@ -1473,9 +2005,21 @@ public sealed partial class Painter
                 return;
             }
 
-            info = new ImageInfo(bitmap, box.Node.ScaledNaturalWidth, box.Node.ScaledNaturalHeight);
+            info = new ImageInfo(bitmap, box.Node.WholeNaturalWidth, box.Node.WholeNaturalHeight);
         }
-        else if (string.IsNullOrEmpty(src) || cr.IsEmpty || !TryImage(src, out info, v.ImageOrientationNone && box.Node.Replaced == ReplacedKind.Image, v.Zoom))
+        else if (frame is { } frameHandle && frameWidth > 0 && frameHeight > 0 && !cr.IsEmpty)
+        {
+            info = new ImageInfo(frameHandle, frameWidth, frameHeight);
+        }
+        else if (box.Node.Replaced == ReplacedKind.Video && !cr.IsEmpty && box.Node.Tree is { } tree && tree.TryGetCanvasHandle(box.Node.Index, out ImageHandle picture))
+        {
+            // The image source's frame takes the poster's place (HTML §4.8.9); it is as large as the video's natural size.
+            info = new ImageInfo(picture, box.Node.WholeNaturalWidth, box.Node.WholeNaturalHeight);
+            hostFrame = true;
+        }
+        else if (string.IsNullOrEmpty(src) || cr.IsEmpty || !(v.BrokenImage is 1 or 2
+            ? TryBrokenImage(src, out info, v.ImageOrientationNone, v.Zoom)
+            : TryImage(src, out info, v.ImageOrientationNone && box.Node.Replaced == ReplacedKind.Image, v.Zoom)))
         {
             if (v.BrokenImage is 1 or 2 && !cr.IsEmpty)
             {
@@ -1485,7 +2029,7 @@ public sealed partial class Painter
             return;
         }
 
-        if (box.Node.Replaced != ReplacedKind.Canvas && src is not null && _images is not null && _images.TryGetImageRatio(src, out double onlyRatio) && onlyRatio > 0)
+        if (box.Node.Replaced != ReplacedKind.Canvas && !hostFrame && frame is null && src is not null && _images is not null && _images.TryGetImageRatio(src, out double onlyRatio) && onlyRatio > 0)
         {
             // CSS Images 3 §5.3: an image with a ratio and no size of its own has the concrete size of the largest box of that ratio the
             // element's content box holds; the size the host reported for it only stands for the ratio.
@@ -1494,6 +2038,16 @@ public sealed partial class Painter
         }
 
         double nw = info.Width > 0 ? info.Width : cr.Width, nh = info.Height > 0 ? info.Height : cr.Height;
+        // With a view box the box's part of the picture is fitted and placed, and the rest of the picture lies around it.
+        Rect view = default;
+        // Content without a natural size of its own has nothing a view box could be a part of.
+        bool viewed = box.Node.WholeNaturalWidth is > 0 and < double.PositiveInfinity && v.ObjectViewBox.TryResolve(nw, nh, out view);
+        (double wholeW, double wholeH) = (nw, nh);
+        if (viewed)
+        {
+            (nw, nh) = (view.Width, view.Height);
+        }
+
         double dw, dh;
         double sx = cr.Width / nw, sy = cr.Height / nh;
         bool imageDocument = box.Node.Replaced == ReplacedKind.Embedded && box.Node.TagName.Equals("iframe", StringComparison.Ordinal);
@@ -1527,7 +2081,15 @@ public sealed partial class Painter
         double dx = cr.X + (imageDocument ? (cr.Width - dw) / 2 : v.ObjectPosition.X.Resolve(cr.Width - dw));
         double dy = cr.Y + (imageDocument ? (cr.Height - dh) / 2 : v.ObjectPosition.Y.Resolve(cr.Height - dh));
         var dest = new RectF(C(dx), C(dy), C(dw), C(dh));
+        if (viewed)
+        {
+            // CSS Images 4, object-view-box: what lies outside the view box is still drawn where the content box has room for it.
+            double kx = dw / nw, ky = dh / nh;
+            dest = new RectF(C(dx - (view.X * kx)), C(dy - (view.Y * ky)), C(wholeW * kx), C(wholeH * ky));
+        }
+
         bool inside = dest.X >= cr.X - 0.001f && dest.Y >= cr.Y - 0.001f && dest.Right <= cr.Right + 0.001f && dest.Bottom <= cr.Bottom + 0.001f;
+
         // CSS Overflow 4 section 3: overflow applies to replaced elements, which clip their content unless overflow: visible is declared.
         bool clip = (!inside || !g.ContentRadii.IsZero || g.Shape != 0) && !v.OverflowVisibleDeclared && _scopes < MaxScopes;
         if (clip)

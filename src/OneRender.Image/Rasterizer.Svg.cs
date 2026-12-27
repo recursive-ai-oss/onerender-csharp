@@ -1,7 +1,10 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Numerics;
+using System.Runtime.CompilerServices;
 using System.Text;
 using OneImage.Svg;
+using OneImage.Text;
 using RecursiveAI.OneHtml.Css;
 using OneRender.Painting;
 using OneRender.Text;
@@ -41,6 +44,44 @@ internal sealed partial class Rasterizer
     private static OneImage.LoadOptions? s_svgLoad;
     private static int s_svgLoadVersion = -1;
 
+    private static readonly OneImage.LoadOptions s_svgTextless = new()
+    {
+        Configuration = new OneImage.ImageConfiguration().Add(new SvgFormat(SvgBounds, null, new SvgFontOptions { UseSystemFonts = false })),
+        Limits = new OneImage.ImageLimits { MaxPixelsPerFrame = 1L << 24, MaxDimension = DisplayListRasterizer.MaxDimension },
+    };
+
+    // Handing the fonts to the SVG engine reads and parses every packaged file (tens of megabytes with the opt-in packages), and most
+    // documents, icons above all, have no text: only one that may have text gets them.
+    internal static OneImage.LoadOptions LoadOptionsFor(ReadOnlySpan<byte> document) => MayHaveText(document) ? SvgLoadOptions : s_svgTextless;
+
+    // The same for an SVG picture of a page whose host has installed fonts: text the packaged fonts cannot show is drawn with those.
+    internal static OneImage.LoadOptions LoadOptionsFor(ReadOnlySpan<byte> document, string markup, ISystemFontProvider? systemFonts)
+    {
+        SvgSystemFonts.Face[] faces = SvgSystemFonts.Find(systemFonts, markup);
+        if (SvgDocumentFonts.Read(markup) is { Count: > 0 } own)
+        {
+            return TextLoadOptions(BuildSvgTextFormat(null, null, null, faces, faces.Length > 0, own));
+        }
+
+        return faces.Length == 0 ? LoadOptionsFor(document) : SvgSystemFonts.Options(false, faces, static f =>
+        {
+            SvgFontOptions fonts = MakeSvgFonts(f);
+            return TextLoadOptions(new SvgFormat(SvgBounds, null, fonts));
+        });
+    }
+
+    private static OneImage.LoadOptions TextLoadOptions(SvgFormat format) => new()
+    {
+        Configuration = new OneImage.ImageConfiguration().Add(format),
+        Limits = new OneImage.ImageLimits { MaxPixelsPerFrame = 1L << 24, MaxDimension = DisplayListRasterizer.MaxDimension },
+    };
+
+    // XML element names are written out, so a text element shows as "<text" or "<prefix:text". A compressed or UTF-16 document, or one
+    // that declares entities, can hide it and is taken to have text.
+    internal static bool MayHaveText(ReadOnlySpan<byte> document) =>
+        document.IndexOf("<text"u8) >= 0 || document.IndexOf(":text"u8) >= 0 || document.IndexOf((byte)0) >= 0
+        || document.StartsWith((ReadOnlySpan<byte>)[0x1F, 0x8B]) || document.IndexOf("<!ENTITY"u8) >= 0;
+
     /// <summary>
     /// How inline SVG documents are loaded. Text in them is drawn with the packaged fonts and those of every opt-in fonts package
     /// registered when the options were made (the generic families map to Liberation Sans, Serif and Mono); the machine's own fonts are never used,
@@ -55,11 +96,7 @@ internal sealed partial class Rasterizer
                 int version = OneRender.Fonts.OptionalFonts.Version;
                 if (s_svgLoad is null || s_svgLoadVersion != version)
                 {
-                    s_svgLoad = new OneImage.LoadOptions
-                    {
-                        Configuration = new OneImage.ImageConfiguration().Add(new SvgFormat(SvgBounds, null, MakeSvgFonts())),
-                        Limits = new OneImage.ImageLimits { MaxPixelsPerFrame = 1L << 24, MaxDimension = 8192 },
-                    };
+                    s_svgLoad = TextLoadOptions(new SvgFormat(SvgBounds, null, MakeSvgFonts([])));
                     s_svgLoadVersion = version;
                 }
 
@@ -68,12 +105,13 @@ internal sealed partial class Rasterizer
         }
     }
 
-    private static SvgFontOptions MakeSvgFonts()
+    private static SvgFontOptions MakeSvgFonts(SvgSystemFonts.Face[] system)
     {
         var fonts = new SvgFontOptions { UseSystemFonts = false };
+        var families = new List<string>();
         foreach (OneRender.Fonts.FontFaceInfo info in OneRender.Fonts.DefaultFonts.Faces)
         {
-            TryAddSvgFont(fonts, info.ReadAllBytes());
+            AddSharedFont(fonts, info, families);
         }
 
         fonts.SetGenericFamily("sans-serif", "Liberation Sans");
@@ -82,6 +120,18 @@ internal sealed partial class Rasterizer
         fonts.SetGenericFamily("cursive", "Liberation Serif");
         fonts.SetGenericFamily("fantasy", "Liberation Serif");
 
+        // The names the packaged fonts stand in for (Arial, Times New Roman and so on) stand for them here too, as in the page's text.
+        fonts.FamilyAlias = static name => OneRender.Fonts.DefaultFonts.TryResolveFamily(name, out string? family) ? family : null;
+
+        AddFurtherFonts(fonts, families);
+        SvgSystemFonts.Add(fonts, system);
+        FallBackTo(fonts, "Liberation Serif", families);
+        return fonts;
+    }
+
+    // What the packaged fonts have beyond the default faces.
+    private static void AddFurtherFonts(SvgFontOptions fonts, List<string> families)
+    {
         // Opt-in packages supply characters the default fonts lack, so they come after the default faces; a collection file is read once.
         foreach (OneRender.Fonts.OptionalFontPackage package in OneRender.Fonts.OptionalFonts.Packages)
         {
@@ -94,50 +144,107 @@ internal sealed partial class Rasterizer
                 }
 
                 lastFile = info.FileName;
-                TryAddSvgFont(fonts, info.ReadAllBytes());
+                AddSharedFont(fonts, info, families);
             }
         }
 
         foreach (OneRender.Fonts.FontFaceInfo info in OneRender.Fonts.DefaultFonts.FallbackFaces)
         {
-            TryAddSvgFont(fonts, info.ReadAllBytes());
+            AddSharedFont(fonts, info, families);
         }
-
-        return fonts;
     }
 
-    // A face the SVG text engine cannot read is skipped: the other faces still draw.
-    private static void TryAddSvgFont(SvgFontOptions fonts, byte[] bytes)
+    // Adds a packaged file as faces over the bytes the page's text reads, so the font is held once. The families are collected because a
+    // face added this way draws the characters other fonts lack only when it is named as a fallback. A face given another name is not one.
+    private static void AddSharedFont(SvgFontOptions fonts, OneRender.Fonts.FontFaceInfo info, List<string> families, string? name = null)
     {
         try
         {
-            fonts.AddFont(bytes);
+            var faces = SharedFonts.Faces(SharedFonts.Bytes(info));
+            foreach (FontFamily family in faces)
+            {
+                foreach (FontStyle style in family.GetAvailableStyles())
+                {
+                    fonts.AddFace(name ?? family.Name, family.CreateFont(12, style), style is FontStyle.Bold or FontStyle.BoldItalic ? 700 : 400, style is FontStyle.Italic or FontStyle.BoldItalic);
+                }
+
+                if (name is null && !families.Contains(family.Name))
+                {
+                    families.Add(family.Name);
+                }
+            }
         }
         catch (Exception ex) when (ex is OneImage.ImageException or ArgumentException or InvalidOperationException or FormatException or NotSupportedException)
         {
+            // A file the SVG text engine cannot read is skipped: the other faces still draw.
         }
     }
 
-    private static readonly Lazy<OneImage.LoadOptions> s_svgTextOptions = new(() => BuildSvgTextOptions(null, null, null), LazyThreadSafetyMode.ExecutionAndPublication);
+    // A page's @font-face file that is a plain TrueType or OpenType font is read where it is; a packed one (WOFF) has to be unpacked into a
+    // copy anyway.
+    private static void AddWebFont(SvgFontOptions fonts, WebFontFile web)
+    {
+        if (web.Bytes is { Length: >= 4 } bytes
+            && (bytes.AsSpan().StartsWith((ReadOnlySpan<byte>)[0, 1, 0, 0]) || bytes.AsSpan().StartsWith("OTTO"u8) || bytes.AsSpan().StartsWith("true"u8)))
+        {
+            foreach (FontFamily family in SharedFonts.Faces(bytes))
+            {
+                foreach (FontStyle style in family.GetAvailableStyles())
+                {
+                    fonts.AddFace(web.Family, family.CreateFont(12, style), web.Weight, web.Italic);
+                    return;
+                }
+            }
+        }
+
+        fonts.AddFace(web.Family, web.Data, web.Weight, web.Italic);
+    }
+
+    // The fallback order for characters a font-family list cannot show: the generic serif family, then every added font in turn.
+    private static void FallBackTo(SvgFontOptions fonts, string serif, List<string> families)
+    {
+        fonts.FallbackFamilies.Add(serif);
+        foreach (string family in families)
+        {
+            fonts.FallbackFamilies.Add(family);
+        }
+    }
+
+    private static Lazy<OneImage.LoadOptions> s_svgTextOptions = NewSvgTextOptions();
+
+    private static Lazy<OneImage.LoadOptions> NewSvgTextOptions() => new(() => BuildSvgTextOptions(null, null, null, [], false), LazyThreadSafetyMode.ExecutionAndPublication);
+
+    // Lets go of the load options that hold parsed fonts.
+    internal static void ReleaseSvgFonts()
+    {
+        lock (s_svgLock)
+        {
+            s_svgLoad = null;
+        }
+
+        Volatile.Write(ref s_svgTextOptions, NewSvgTextOptions());
+    }
 
     private const int MaxSvgTextOptions = 32;
     private Dictionary<string, OneImage.LoadOptions>? _svgTextOptions;
 
-    // Inline SVG text is drawn with the fonts package's default faces, the host's files and the page's own @font-face files; the document
-    // itself loads no fonts. The options (which parse every file) are built only for a document that has text, and the default set once for
+    // Inline SVG text is drawn with the fonts package's default faces, the host's files and the page's own @font-face files, and for
+    // characters beyond ASCII also with the opt-in packages and the host's installed fonts; the document itself loads no fonts. The options (which parse every file) are built only for a document that has text, and the default set once for
     // the process.
-    private OneImage.LoadOptions SvgOptionsFor(string markup)
+    private OneImage.LoadOptions SvgOptionsFor(string markup, ReadOnlySpan<byte> document)
     {
         if (!markup.Contains("<text", StringComparison.Ordinal))
         {
-            return SvgLoadOptions;
+            return LoadOptionsFor(document);
         }
 
         IReadOnlyList<ReadOnlyMemory<byte>>? files = _options.SvgFontFiles is { Count: > 0 } f ? f : null;
-        FontCatalog? catalog = _options.SvgFontCatalog;
+        FontCatalog? catalog = _options.SvgFontCatalog ?? _list.PageFonts;
+        SvgSystemFonts.Face[] system = SvgSystemFonts.Find(_list.SystemFonts ?? catalog?.SystemFonts, markup);
+        bool further = system.Length > 0 || (OneRender.Fonts.OptionalFonts.Packages.Count > 0 && SvgSystemFonts.BeyondAscii(markup));
         if (files is null && !UsesWebFont(catalog, markup))
         {
-            return s_svgTextOptions.Value;
+            return further ? SvgSystemFonts.Options(true, system, static f => BuildSvgTextOptions(null, null, null, f, true)) : Volatile.Read(ref s_svgTextOptions).Value;
         }
 
         _svgTextOptions ??= new Dictionary<string, OneImage.LoadOptions>(StringComparer.Ordinal);
@@ -148,7 +255,7 @@ internal sealed partial class Rasterizer
                 _svgTextOptions.Clear();
             }
 
-            options = BuildSvgTextOptions(files, catalog, markup);
+            options = BuildSvgTextOptions(files, catalog, markup, system, further);
             _svgTextOptions[markup] = options;
         }
 
@@ -158,20 +265,7 @@ internal sealed partial class Rasterizer
     // Whether the page loaded an @font-face file whose family the document names: only then does it need fonts of its own.
     private static bool UsesWebFont(FontCatalog? catalog, string markup)
     {
-        if (catalog is null)
-        {
-            return false;
-        }
-
-        foreach (WebFontFile web in catalog.GetLoadedWebFonts())
-        {
-            if (markup.Contains(web.Family, StringComparison.OrdinalIgnoreCase))
-            {
-                return true;
-            }
-        }
-
-        return false;
+        return catalog is not null && catalog.NamesLoadedWebFont(markup);
     }
 
     // The family a generic keyword stands for in the page's text, so SVG text in sans-serif is the face HTML text in sans-serif is.
@@ -195,22 +289,20 @@ internal sealed partial class Rasterizer
         return false;
     }
 
-    private static OneImage.LoadOptions BuildSvgTextOptions(IReadOnlyList<ReadOnlyMemory<byte>>? extra, FontCatalog? catalog, string? markup) => new()
-    {
-        Configuration = new OneImage.ImageConfiguration().Add(BuildSvgTextFormat(extra, catalog, markup)),
-        Limits = new OneImage.ImageLimits { MaxPixelsPerFrame = 1L << 24, MaxDimension = 8192 },
-    };
+    private static OneImage.LoadOptions BuildSvgTextOptions(IReadOnlyList<ReadOnlyMemory<byte>>? extra, FontCatalog? catalog, string? markup, SvgSystemFonts.Face[] system, bool further) =>
+        TextLoadOptions(BuildSvgTextFormat(extra, catalog, markup, system, further));
 
-    internal static SvgFormat BuildSvgTextFormat(IReadOnlyList<ReadOnlyMemory<byte>>? extra, FontCatalog? catalog, string? markup)
+    internal static SvgFormat BuildSvgTextFormat(IReadOnlyList<ReadOnlyMemory<byte>>? extra, FontCatalog? catalog, string? markup, SvgSystemFonts.Face[]? system = null, bool further = false, List<SvgDocumentFonts.Face>? own = null)
     {
         var fonts = new SvgFontOptions { UseSystemFonts = false };
+        var families = new List<string>();
         if (extra is not null)
         {
             foreach (ReadOnlyMemory<byte> file in extra)
             {
                 try
                 {
-                    fonts.AddFont(file);
+                    families.AddRange(fonts.AddFont(file));
                 }
                 catch (Exception ex) when (ex is OneImage.ImageException or ArgumentException or InvalidOperationException or FormatException)
                 {
@@ -219,42 +311,66 @@ internal sealed partial class Rasterizer
             }
         }
 
-        foreach (OneRender.Fonts.FontFaceInfo face in OneRender.Fonts.DefaultFonts.Faces)
+        // A page's @font-face may take the name of a packaged family. It answers to text that names it, not to text the packaged face
+        // stands in for (Arial, sans-serif), so that face then goes by a name no page writes.
+        var taken = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        WebFontFile[] named = catalog is null || markup is null ? [] : [.. System.Linq.Enumerable.Where(catalog.GetLoadedWebFonts(), web => markup.Contains(web.Family, StringComparison.OrdinalIgnoreCase))];
+        foreach (WebFontFile web in named)
         {
-            TryAddSvgFont(fonts, face.ReadAllBytes());
+            if (!OneRender.Fonts.DefaultFonts.GetFaces(web.Family).IsEmpty)
+            {
+                taken.Add(web.Family);
+            }
         }
 
+        string StandIn(string family) => taken.Contains(family) ? "onerender built-in " + family : family;
+
+        foreach (OneRender.Fonts.FontFaceInfo face in OneRender.Fonts.DefaultFonts.Faces)
+        {
+            AddSharedFont(fonts, face, families, taken.Contains(face.Family) ? StandIn(face.Family) : null);
+        }
+
+        if (further)
+        {
+            AddFurtherFonts(fonts, families);
+        }
+
+        SvgSystemFonts.Add(fonts, system ?? []);
+
         // The generic families are the same faces the page's text uses (CSS Fonts 4 section 2.1.1).
-        fonts.SetGenericFamily("sans-serif", GenericFamily(catalog, "sans-serif", "Liberation Sans"));
-        fonts.SetGenericFamily("serif", GenericFamily(catalog, "serif", "Liberation Serif"));
-        fonts.SetGenericFamily("monospace", GenericFamily(catalog, "monospace", "Liberation Mono"));
-        fonts.SetGenericFamily("cursive", GenericFamily(catalog, "cursive", "Liberation Serif"));
-        fonts.SetGenericFamily("fantasy", GenericFamily(catalog, "fantasy", "Liberation Serif"));
+        fonts.SetGenericFamily("sans-serif", StandIn(GenericFamily(catalog, "sans-serif", "Liberation Sans")));
+        fonts.SetGenericFamily("serif", StandIn(GenericFamily(catalog, "serif", "Liberation Serif")));
+        fonts.SetGenericFamily("monospace", StandIn(GenericFamily(catalog, "monospace", "Liberation Mono")));
+        fonts.SetGenericFamily("cursive", StandIn(GenericFamily(catalog, "cursive", "Liberation Serif")));
+        fonts.SetGenericFamily("fantasy", StandIn(GenericFamily(catalog, "fantasy", "Liberation Serif")));
+
+        FallBackTo(fonts, StandIn(GenericFamily(catalog, "serif", "Liberation Serif")), families);
 
         // A name the page maps to a packaged family (Arial to Liberation Sans) maps the same way inside the SVG.
-        fonts.FamilyAlias = name => Resolve(catalog, name.AsSpan(), out string? family) ? family : null;
-        if (catalog is not null)
+        fonts.FamilyAlias = name => !taken.Contains(name) && Resolve(catalog, name.AsSpan(), out string? family) ? StandIn(family) : null;
+        // @font-face files the page loaded, for the families the SVG names. A family is matched by name anywhere in the document, which
+        // can only add a face the text never asks for.
+        foreach (WebFontFile web in named)
         {
-            // @font-face files the page loaded, for the families the SVG names. A family is matched by name anywhere in the document, which
-            // can only add a face the text never asks for.
-            if (markup is not null)
+            try
             {
-                foreach (WebFontFile web in catalog.GetLoadedWebFonts())
-                {
-                    if (!markup.Contains(web.Family, StringComparison.OrdinalIgnoreCase))
-                    {
-                        continue;
-                    }
+                AddWebFont(fonts, web);
+            }
+            catch (Exception ex) when (ex is OneImage.ImageException or ArgumentException or InvalidOperationException or FormatException or NotSupportedException)
+            {
+                // A file the SVG text engine cannot read is skipped.
+            }
+        }
 
-                    try
-                    {
-                        fonts.AddFace(web.Family, web.Data, web.Weight, web.Italic);
-                    }
-                    catch (Exception ex) when (ex is OneImage.ImageException or ArgumentException or InvalidOperationException or FormatException)
-                    {
-                        // A file the SVG text engine cannot read is skipped.
-                    }
-                }
+        foreach (SvgDocumentFonts.Face face in own ?? [])
+        {
+            try
+            {
+                fonts.AddFace(face.Family, face.Data, face.Weight, face.Italic);
+            }
+            catch (Exception ex) when (ex is OneImage.ImageException or ArgumentException or InvalidOperationException or FormatException or NotSupportedException)
+            {
+                // As above.
             }
         }
 
@@ -270,6 +386,15 @@ internal sealed partial class Rasterizer
             return;
         }
 
+        if (_options.Images is ImageStore store)
+        {
+            markup = store.EmbedSvgImages(markup);
+        }
+        else if (_options.Images is { } pictures)
+        {
+            markup = SvgResolvedImages.Embed(markup, in it, pictures);
+        }
+
         float s = ScaleOf(_ctm);
         long pw = (long)Math.Ceiling(dst.Width * s), ph = (long)Math.Ceiling(dst.Height * s);
         if (pw < 1 || ph < 1 || pw > 8192 || ph > 8192 || pw * ph > (1L << 24))
@@ -278,30 +403,104 @@ internal sealed partial class Rasterizer
             return;
         }
 
+        // A filtered SVG costs its pixels once for each filter primitive; one the effect budget cannot pay for is not drawn.
+        if (markup.Contains("<filter", StringComparison.Ordinal) && !_budget.TryCharge(pw * ph, EffectBudget.SvgPrimitive * (long)EffectBudget.Primitives(markup), _diagnostics))
+        {
+            return;
+        }
+
         try
         {
-            string sized = SvgMarkup.WithSize(markup, dst.Width, dst.Height, it.SvgColor);
-            byte[] bytes = Encoding.UTF8.GetBytes(sized);
-            OneImage.Image image = OneImage.Image.Load(bytes, SvgOptionsFor(markup)).Resize((int)pw, (int)ph, OneImage.Fit.Stretch);
-            Rgba32[] px = image.ToArray<Rgba32>();
-            byte[] raw = new byte[px.Length * 4];
-            for (int i = 0; i < px.Length; i++)
+            if (_svgWork.Fit(markup, dst.Width, dst.Height, _diagnostics) is not { } fitted)
             {
-                raw[i * 4] = px[i].R;
-                raw[(i * 4) + 1] = px[i].G;
-                raw[(i * 4) + 2] = px[i].B;
-                raw[(i * 4) + 3] = px[i].A;
+                return;
             }
 
-            var img = new RgbaImage((int)pw, (int)ph, raw);
+            // An icon is drawn again for every strip of a scroll and every repaint: its pixels are kept. They follow from the markup, the size
+            // and the colour alone, except for text (the fonts are the call's) and for what was cut down to fit the work allowed.
+            bool keep = pw * ph <= SvgTiles.MaxPixels && ReferenceEquals(fitted, markup) && !markup.Contains("<text", StringComparison.Ordinal);
+            var key = new SvgTiles.Key(dst.Width, dst.Height, (int)pw, (int)ph, it.SvgColor);
+            if (!keep || !SvgTiles.TryGet(markup, key, out RgbaImage? img))
+            {
+                string sized = SvgNonScalingStroke.Rewrite(SvgMarkup.WithSize(fitted, dst.Width, dst.Height, it.SvgColor));
+                byte[] bytes = Encoding.UTF8.GetBytes(sized);
+                OneImage.Image image = OneImage.Image.Load(bytes, SvgOptionsFor(markup, bytes), _ct).Resize((int)pw, (int)ph, OneImage.Fit.Stretch);
+                byte[] raw = new byte[checked((int)(pw * ph) * 4)];
+                image.CopyPixelsTo(raw, new OneImage.ImageRect(0, 0, (int)pw, (int)ph), 0, _ct);
+                img = new RgbaImage((int)pw, (int)ph, raw);
+                if (keep)
+                {
+                    SvgTiles.Add(markup, key, img);
+                }
+            }
+
             float kx = dst.Width / pw, ky = dst.Height / ph;
             var toLocal = new Matrix3x2(kx, 0, 0, ky, dst.X, dst.Y);
-            OneImage.Drawing.Brush brush = new ImageSamplerBrush(img, default, toLocal * _ctm, true);
+            OneImage.Drawing.Brush brush = new ImageSamplerBrush(img, default, ToSurface(toLocal * _ctm), true, _off);
             DrawPath(brush, Shapes.Rect(dst), IntersectionRule.NonZero);
+        }
+        catch (OneImage.ImageLimitException)
+        {
+            _diagnostics?.Add(DiagnosticKind.LimitExceeded, "inline svg: drawing it takes more than a limit of the SVG renderer allows, so it is not drawn");
         }
         catch (Exception ex) when (ex is OneImage.ImageException or ArgumentException or InvalidOperationException or FormatException)
         {
             _diagnostics?.Add(DiagnosticKind.InvalidValue, "inline svg: the document could not be rendered (" + ex.GetType().Name + ")");
+        }
+    }
+}
+
+// The pixels of small inline SVG images, shared by all drawings and threads. An entry goes with the markup string it was drawn from (the list
+// or document holding it); past the budget everything is dropped and drawn again when next needed.
+internal static class SvgTiles
+{
+    public const int MaxPixels = 128 * 128;
+    private const long Budget = 8 << 20;
+    private const int PerMarkup = 8;
+
+    public readonly record struct Key(float Width, float Height, int PixelWidth, int PixelHeight, PaintColor Color);
+
+    private static readonly ConditionalWeakTable<string, List<(Key Key, RgbaImage Image)>> s_tiles = [];
+    private static readonly Lock s_gate = new();
+    private static long s_bytes;
+
+    public static bool TryGet(string markup, in Key key, [NotNullWhen(true)] out RgbaImage? image)
+    {
+        lock (s_gate)
+        {
+            if (s_tiles.TryGetValue(markup, out var list))
+            {
+                foreach ((Key k, RgbaImage kept) in list)
+                {
+                    if (k == key)
+                    {
+                        image = kept;
+                        return true;
+                    }
+                }
+            }
+        }
+
+        image = null;
+        return false;
+    }
+
+    public static void Add(string markup, in Key key, RgbaImage image)
+    {
+        lock (s_gate)
+        {
+            if (s_bytes + image.Pixels.Length > Budget)
+            {
+                s_tiles.Clear();
+                s_bytes = 0;
+            }
+
+            var list = s_tiles.GetValue(markup, static _ => []);
+            if (list.Count < PerMarkup)
+            {
+                list.Add((key, image));
+                s_bytes += image.Pixels.Length;
+            }
         }
     }
 }
@@ -314,28 +513,35 @@ internal static class SvgRaster
     /// pixels per CSS px (CSS Images 3 §5.3: the concrete object size is the viewport; <c>preserveAspectRatio</c> places the drawing in it).
     /// Returns null when the size is empty or over the renderer's limit, or the document cannot be rendered.
     /// </summary>
-    public static RgbaImage? Render(string markup, float width, float height, PaintColor color, float scale)
+    public static RgbaImage? Render(string markup, float width, float height, PaintColor color, float scale) =>
+        Render(markup, width, height, color, scale, default(CancellationToken));
+
+    // The renderer works when its pixels are asked for, and notices the token then.
+    internal static RgbaImage? Render(string markup, float width, float height, PaintColor color, float scale, CancellationToken cancellationToken, ImageStore? store = null) =>
+        Render(markup, width, height, color, scale, new SvgWork(SvgWork.Default), null, cancellationToken, store);
+
+    internal static RgbaImage? Render(string markup, float width, float height, PaintColor color, float scale, SvgWork work, DiagnosticBag? diagnostics, CancellationToken ct, ImageStore? store = null, ISystemFontProvider? systemFonts = null)
     {
         long pw = (long)Math.Ceiling((width * scale) - 1e-3), ph = (long)Math.Ceiling((height * scale) - 1e-3);
-        if (pw < 1 || ph < 1 || pw > 8192 || ph > 8192 || pw * ph > (1L << 24))
+        if (pw < 1 || ph < 1 || pw > DisplayListRasterizer.MaxDimension || ph > DisplayListRasterizer.MaxDimension || pw * ph > (1L << 24))
+        {
+            return null;
+        }
+
+        if (work.Fit(markup, width, height, diagnostics) is not { } fitted)
         {
             return null;
         }
 
         try
         {
-            string sized = SvgMarkup.WithSize(markup, (float)(pw / (double)scale), (float)(ph / (double)scale), color, width, height, 1f / scale);
+            string sized = SvgNonScalingStroke.Rewrite(SvgMarkup.WithSize(fitted, (float)(pw / (double)scale), (float)(ph / (double)scale), color, width, height, 1f / scale));
             byte[] bytes = Encoding.UTF8.GetBytes(sized);
-            OneImage.Image image = OneImage.Image.Load(bytes, Rasterizer.SvgLoadOptions).Resize((int)pw, (int)ph, OneImage.Fit.Stretch);
-            Rgba32[] px = image.ToArray<Rgba32>();
-            byte[] raw = new byte[px.Length * 4];
-            for (int i = 0; i < px.Length; i++)
-            {
-                raw[i * 4] = px[i].R;
-                raw[(i * 4) + 1] = px[i].G;
-                raw[(i * 4) + 2] = px[i].B;
-                raw[(i * 4) + 3] = px[i].A;
-            }
+            OneImage.Image image = OneImage.Image.Load(bytes, Rasterizer.LoadOptionsFor(bytes, markup, systemFonts ?? store?.SystemFonts), ct).Resize((int)pw, (int)ph, OneImage.Fit.Stretch);
+            int count = (int)(pw * ph);
+            byte[] raw = store?.Rent(count * 4) ?? new byte[count * 4];
+            image.CopyPixelsTo(raw, new OneImage.ImageRect(0, 0, (int)pw, (int)ph), 0, ct);
+            image.ReleaseDecodedPixels();
 
             if (SvgMarkup.RootBackground(markup, out float br, out float bg, out float bb, out float ba))
             {
@@ -376,7 +582,7 @@ internal static class SvgMarkup
     public static bool RootBackground(string markup, out float r, out float g, out float b, out float a)
     {
         r = g = b = a = 0;
-        int open = markup.IndexOf("<svg", StringComparison.Ordinal);
+        int open = SvgTag(markup);
         int close = open < 0 ? -1 : markup.IndexOf('>', open);
         if (close < 0)
         {
@@ -439,19 +645,123 @@ internal static class SvgMarkup
         return found;
     }
 
-    /// <summary>True when the bytes start (after a BOM, white space, an XML declaration, comments or a doctype) with an <c>svg</c> element.</summary>
-    public static bool LooksLikeSvg(ReadOnlySpan<byte> bytes)
+    /// <summary>
+    /// True when the bytes are an SVG document: after a UTF-8 byte order mark, white space, an XML declaration, comments and a doctype
+    /// comes an <c>svg</c> root element. The text <c>&lt;svg</c> anywhere else (the metadata of a photograph, an HTML page) does not count.
+    /// </summary>
+    public static bool LooksLikeSvg(ReadOnlySpan<byte> bytes) => RootStart(bytes.StartsWith("\uFEFF"u8) ? bytes.Slice(3) : bytes) >= 0;
+
+    // Where the root element's tag starts, when the root is svg; otherwise -1. One pass over the XML prolog (XML 1.0 section 2.8).
+    private static int RootStart<T>(ReadOnlySpan<T> s)
+        where T : unmanaged, IBinaryInteger<T>
     {
-        ReadOnlySpan<byte> head = bytes.Length > 2048 ? bytes.Slice(0, 2048) : bytes;
-        ReadOnlySpan<byte> needle = "<svg"u8;
-        int at = head.IndexOf(needle);
-        if (at < 0 || at + 4 >= head.Length)
+        int i = 0;
+        while (i < s.Length)
+        {
+            int c = int.CreateTruncating(s[i]);
+            if (c is ' ' or '\t' or '\r' or '\n' or 0xFEFF)
+            {
+                i++;
+            }
+            else if (Matches(s, i, "<?"))
+            {
+                i = After(s, i + 2, "?>");
+            }
+            else if (Matches(s, i, "<!--"))
+            {
+                i = After(s, i + 4, "-->");
+            }
+            else if (Matches(s, i, "<!DOCTYPE"))
+            {
+                i = AfterDoctype(s, i + 9);
+            }
+            else
+            {
+                if (!Matches(s, i, "<svg") || i + 4 >= s.Length)
+                {
+                    return -1;
+                }
+
+                return int.CreateTruncating(s[i + 4]) is ' ' or '\t' or '\r' or '\n' or '>' or '/' ? i : -1;
+            }
+        }
+
+        return -1;
+    }
+
+    private static bool Matches<T>(ReadOnlySpan<T> s, int at, string text)
+        where T : unmanaged, IBinaryInteger<T>
+    {
+        if (s.Length - at < text.Length)
         {
             return false;
         }
 
-        byte next = head[at + 4];
-        return next is (byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n' or (byte)'>' or (byte)'/';
+        for (int i = 0; i < text.Length; i++)
+        {
+            if (int.CreateTruncating(s[at + i]) != text[i])
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    // The position after the next occurrence of end, or the length when there is none.
+    private static int After<T>(ReadOnlySpan<T> s, int from, string end)
+        where T : unmanaged, IBinaryInteger<T>
+    {
+        for (int i = from; i < s.Length; i++)
+        {
+            if (Matches(s, i, end))
+            {
+                return i + end.Length;
+            }
+        }
+
+        return s.Length;
+    }
+
+    // The end of a doctype: the first > outside quotes, comments and the internal subset in brackets.
+    private static int AfterDoctype<T>(ReadOnlySpan<T> s, int from)
+        where T : unmanaged, IBinaryInteger<T>
+    {
+        bool subset = false;
+        int quote = 0;
+        for (int i = from; i < s.Length; i++)
+        {
+            int c = int.CreateTruncating(s[i]);
+            if (quote != 0)
+            {
+                quote = c == quote ? 0 : quote;
+            }
+            else if (c is '"' or '\'')
+            {
+                quote = c;
+            }
+            else if (subset && Matches(s, i, "<!--"))
+            {
+                i = After(s, i + 4, "-->") - 1;
+            }
+            else if (c is '[' or ']')
+            {
+                subset = c == '[';
+            }
+            else if (c == '>' && !subset)
+            {
+                return i + 1;
+            }
+        }
+
+        return s.Length;
+    }
+
+    // The root tag of a document, past any mention of svg in the comments before it.
+    private static int SvgTag(string markup)
+    {
+        int root = RootStart(markup.AsSpan());
+        return root >= 0 ? root : markup.IndexOf("<svg", StringComparison.Ordinal);
     }
 
     /// <summary>
@@ -466,7 +776,7 @@ internal static class SvgMarkup
     {
         width = height = 0;
         ratioOnly = false;
-        int open = markup.IndexOf("<svg", StringComparison.Ordinal);
+        int open = SvgTag(markup);
         if (open < 0)
         {
             return false;
@@ -623,7 +933,7 @@ internal static class SvgMarkup
     /// </summary>
     public static string WithSize(string markup, float width, float height, PaintColor color, float exactWidth = 0, float exactHeight = 0, float pixel = 0)
     {
-        int open = markup.IndexOf("<svg", StringComparison.Ordinal);
+        int open = SvgTag(markup);
         if (open < 0)
         {
             return markup;
@@ -756,9 +1066,9 @@ internal static class SvgMarkup
         }
 
         if (pixel > 0 && hasViewBox && !hasAspect && viewBox is not null && TryViewBoxRatio(viewBox, out double vbr)
-            && Math.Abs(exactWidth - (exactHeight * vbr)) <= pixel)
+            && (Math.Abs(exactWidth - (exactHeight * vbr)) <= pixel || Math.Abs(exactHeight - (exactWidth / vbr)) <= pixel))
         {
-            // The bitmap is the drawn size rounded up to whole pixels, less than a pixel larger than the viewport. Fitting a drawing whose
+            // The bitmap is the drawn size snapped or rounded up to whole pixels, less than a pixel off the viewport in its shorter direction. Fitting a drawing whose
             // ratio is the viewport's into it with letterboxing would leave a partly covered edge row and column, so it fills the bitmap.
             sb.Append(" preserveAspectRatio=\"none\"");
         }

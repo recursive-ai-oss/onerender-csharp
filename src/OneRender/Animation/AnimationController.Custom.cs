@@ -1,3 +1,4 @@
+using OneRender.Interaction;
 using OneRender.Style;
 using OneRender.Tree;
 using RecursiveAI.OneHtml.Css;
@@ -65,11 +66,30 @@ internal sealed partial class AnimationController
             }
         }
 
+        // CSS Transitions 1 section 2.1: all takes in every property, those of SVG elements too.
+        return SvgValues.IsName(name) && AllListed(v.TransitionProperty);
+    }
+
+    private static bool AllListed(TransitionTarget[] targets)
+    {
+        foreach (TransitionTarget t in targets)
+        {
+            if (t.Kind == TransitionTargetKind.All)
+            {
+                return true;
+            }
+        }
+
         return false;
     }
 
     private static string CustomText(TransitionInstance t, double eased)
     {
+        if (t.CustomName![0] != '-')
+        {
+            return SvgValues.Interpolate(t.CustomName, t.CustomFrom, t.CustomTo, eased);
+        }
+
         if (t.CustomInterpolable)
         {
             return CustomPropertyValues.Interpolate(t.CustomFromValue!, t.CustomToValue!, eased);
@@ -121,7 +141,7 @@ internal sealed partial class AnimationController
             if (!inheritsKnown)
             {
                 inheritsKnown = true;
-                inherits = Registry().TryGetValue(name, out CustomRegistration reg) && reg.Inherits;
+                inherits = !Registry().TryGetValue(name, out CustomRegistration reg) || reg.Inherits; // an unregistered one inherits
             }
 
             int parent = tree.ParentOf(n);
@@ -151,17 +171,19 @@ internal sealed partial class AnimationController
     {
         IReadOnlyDictionary<string, string>? afterCustom = tree.CustomOf(node);
         TransitionTarget[] targets = after.TransitionProperty;
+        bool drawing = e.Svg;
         bool any = false;
         foreach (TransitionTarget t in targets)
         {
-            if (t.Kind == TransitionTargetKind.All || (t.Kind == TransitionTargetKind.Unknown && t.Name.StartsWith("--", StringComparison.Ordinal)))
+            if (t.Kind == TransitionTargetKind.All || (t.Kind == TransitionTargetKind.Unknown && (t.Name.StartsWith("--", StringComparison.Ordinal) || (drawing && SvgValues.IsName(t.Name)))))
             {
                 any = true;
                 break;
             }
         }
 
-        if (!any)
+        // Elements that share their custom properties before and after have none that changed.
+        if (!any || ReferenceEquals(beforeCustom, afterCustom))
         {
             return;
         }
@@ -201,7 +223,7 @@ internal sealed partial class AnimationController
             for (int k = targets.Length - 1; k >= 0 && ti < 0; k--)
             {
                 TransitionTarget t = targets[k];
-                if ((t.Kind == TransitionTargetKind.Unknown && string.Equals(t.Name, name, StringComparison.Ordinal)) || (t.Kind == TransitionTargetKind.All && Registry().ContainsKey(name)))
+                if ((t.Kind == TransitionTargetKind.Unknown && string.Equals(t.Name, name, StringComparison.Ordinal)) || (t.Kind == TransitionTargetKind.All && (Registry().ContainsKey(name) || (drawing && SvgValues.IsName(name)))))
                 {
                     ti = k;
                 }
@@ -256,7 +278,7 @@ internal sealed partial class AnimationController
         Registry().TryGetValue(name, out CustomRegistration reg);
         CustomValue? from = reg.Syntax is null ? null : CustomPropertyValues.Parse(reg.Syntax, before);
         CustomValue? to = reg.Syntax is null ? null : CustomPropertyValues.Parse(reg.Syntax, after);
-        bool interpolable = CustomPropertyValues.CanInterpolate(from, to);
+        bool interpolable = name[0] != '-' ? SvgValues.CanInterpolate(name, before, after) : CustomPropertyValues.CanInterpolate(from, to);
         if (string.Equals(before, after, StringComparison.Ordinal) || combined <= 0 || !(interpolable || allowDiscrete))
         {
             if (running is not null)
@@ -320,67 +342,117 @@ internal sealed partial class AnimationController
 // CSS animations of custom properties (CSS Animations 1 §3 with CSS Properties and Values API 1 §5.2).
 internal sealed partial class AnimationController
 {
-    private void ResolveCustomKeyframes(AnimationInstance inst, ResolvedKeyframes resolved)
+    // Finding a rule walks every rule of every sheet, and many elements start the same animation: what was read of a name is kept while
+    // the cascade has the same sheets.
+    private IReadOnlyList<StyleSheetInfo>? _customKeyframeSheets;
+    private Dictionary<string, List<KeyframeCustomProperties.Block>>? _customKeyframeBlocks;
+
+    /// <summary>How many times the sheets were searched for an animation's custom properties.</summary>
+    internal int KeyframeSearches { get; private set; }
+
+    private List<KeyframeCustomProperties.Block> KeyframeBlocks(DocumentStyles styles, string name)
+    {
+        _customKeyframeBlocks ??= new Dictionary<string, List<KeyframeCustomProperties.Block>>(StringComparer.Ordinal);
+        if (!ReferenceEquals(_customKeyframeSheets, styles.Sheets))
+        {
+            _customKeyframeSheets = styles.Sheets;
+            _customKeyframeBlocks.Clear();
+        }
+
+        if (!_customKeyframeBlocks.TryGetValue(name, out List<KeyframeCustomProperties.Block>? blocks))
+        {
+            KeyframeSearches++;
+            _customKeyframeBlocks[name] = blocks = KeyframeCustomProperties.Find(styles, name);
+        }
+
+        return blocks;
+    }
+
+    private void ResolveCustomKeyframes(StyledTree tree, int node, AnimationInstance inst, ResolvedKeyframes resolved)
     {
         if (_styles.IsNull)
         {
             return;
         }
 
-        List<KeyframeCustomProperties.Block> blocks = KeyframeCustomProperties.Find(_styles.ToSnapshot(), inst.Name);
+        List<KeyframeCustomProperties.Block> blocks = KeyframeBlocks(_styles.ToSnapshot(), inst.Name);
         if (blocks.Count == 0)
         {
             return;
         }
 
-        var names = new List<string>();
-        foreach (KeyframeCustomProperties.Block block in blocks)
+        // A registered property's value is computed before it gets here, so the raw blocks are what say that they count.
+        if (!inst.CountsTree && blocks.Exists(static b => b.Values.Exists(static v => CountsTree(v.Value))))
         {
-            foreach (KeyValuePair<string, string> kv in block.Values)
-            {
-                if (!names.Contains(kv.Key))
-                {
-                    names.Add(kv.Key);
-                }
-            }
+            inst.CountsTree = _anyCounts = true;
+            Recount(tree, node, inst);
         }
 
-        names.Sort(StringComparer.Ordinal);
-        var tracks = new CustomTrack[names.Count];
-        var offsets = new List<double>();
-        var values = new List<string?>();
-        var easings = new List<EasingFunction?>();
-        for (int n = 0; n < names.Count; n++)
+        var frames = new List<CustomFrame>(blocks.Count);
+        foreach (KeyframeCustomProperties.Block block in blocks)
         {
-            offsets.Clear();
-            values.Clear();
-            easings.Clear();
-            foreach (KeyframeCustomProperties.Block block in blocks)
+            // CSS Animations 2 section 3.5: a keyframe's own animation-composition wins, else the animation's item of the list applies.
+            AnimationComposite composite = ParseComposite(block.Composition ?? resolved.Composition);
+            frames.Add(new CustomFrame(block.Offset, block.Timing is null ? null : StyleComputer.ParseEasing(block.Timing), composite, inst.CountsTree ? CountedValues(block.Values, inst) : block.Values));
+        }
+
+        inst.CustomTracks = CustomTracksOf(frames);
+    }
+
+    private static List<KeyValuePair<string, string>> CountedValues(IEnumerable<KeyValuePair<string, string>> values, AnimationInstance inst)
+    {
+        var counted = new List<KeyValuePair<string, string>>();
+        foreach (KeyValuePair<string, string> v in values)
+        {
+            counted.Add(new(v.Key, Counted(v.Value, inst)));
+        }
+
+        return counted;
+    }
+
+    // One keyframe's custom properties, from a @keyframes block or from a script keyframe.
+    private readonly record struct CustomFrame(double Offset, EasingFunction? Easing, AnimationComposite Composite, IEnumerable<KeyValuePair<string, string>> Values);
+
+    // One track per property name, in name order, with the implicit 0% and 100% keyframes filled in. The frames are in offset order.
+    private CustomTrack[] CustomTracksOf(List<CustomFrame> frames)
+    {
+        var byName = new SortedDictionary<string, (List<double> Offsets, List<string?> Values, List<EasingFunction?> Easings, List<AnimationComposite> Composites)>(StringComparer.Ordinal);
+        foreach (CustomFrame frame in frames)
+        {
+            foreach (KeyValuePair<string, string> kv in frame.Values)
             {
-                string? text = null;
-                foreach (KeyValuePair<string, string> kv in block.Values)
+                if (!byName.TryGetValue(kv.Key, out var lists))
                 {
-                    if (string.Equals(kv.Key, names[n], StringComparison.Ordinal))
-                    {
-                        text = kv.Value;
-                    }
+                    byName.Add(kv.Key, lists = ([], [], [], []));
                 }
 
-                if (text is null)
+                // The last declaration of a name in a keyframe wins.
+                if (lists.Offsets.Count > 0 && lists.Offsets[^1] == frame.Offset)
                 {
+                    lists.Values[^1] = kv.Value;
+                    lists.Easings[^1] = frame.Easing;
+                    lists.Composites[^1] = frame.Composite;
                     continue;
                 }
 
-                offsets.Add(block.Offset);
-                values.Add(text);
-                easings.Add(block.Timing is null ? null : StyleComputer.ParseEasing(block.Timing));
+                lists.Offsets.Add(frame.Offset);
+                lists.Values.Add(kv.Value);
+                lists.Easings.Add(frame.Easing);
+                lists.Composites.Add(frame.Composite);
             }
+        }
 
+        var tracks = new CustomTrack[byName.Count];
+        int n = 0;
+        foreach ((string name, var lists) in byName)
+        {
+            (List<double> offsets, List<string?> values, List<EasingFunction?> easings, List<AnimationComposite> composites) = lists;
             if (offsets[0] != 0)
             {
                 offsets.Insert(0, 0);
                 values.Insert(0, null);
                 easings.Insert(0, null);
+                composites.Insert(0, AnimationComposite.Replace);
             }
 
             if (offsets[^1] != 1)
@@ -388,13 +460,88 @@ internal sealed partial class AnimationController
                 offsets.Add(1);
                 values.Add(null);
                 easings.Add(null);
+                composites.Add(AnimationComposite.Replace);
             }
 
-            Registry().TryGetValue(names[n], out CustomRegistration reg);
-            tracks[n] = new CustomTrack { Name = names[n], Offsets = offsets.ToArray(), Values = values.ToArray(), Easings = easings.ToArray(), Syntax = reg.Syntax };
+            Registry().TryGetValue(name, out CustomRegistration reg);
+            tracks[n++] = new CustomTrack
+            {
+                Name = name, Offsets = offsets.ToArray(), Values = values.ToArray(), Easings = easings.ToArray(), Composites = composites.ToArray(),
+                Syntax = reg.Syntax, Computed = new string?[values.Count],
+            };
         }
 
-        inst.CustomTracks = tracks;
+        return tracks;
+    }
+
+    // The computed value of a keyframe's text on the element (CSS Properties and Values API 1 section 5.3: var() is substituted, relative
+    // units and colours are made absolute). Kept unless it reads another property, whose value can change while the animation runs.
+    private string ComputedKeyframeValue(ElementEffects e, CustomTrack track, int index, RecursiveAI.OneHtml.Node node, bool attributes)
+    {
+        string raw = track.Values[index]!;
+        if (track.Computed[index] is { } kept)
+        {
+            return kept;
+        }
+
+        bool reads = attributes || raw.Contains("var(", StringComparison.OrdinalIgnoreCase);
+        bool typed = track.Syntax is { IsUniversal: false };
+        if (node.IsNull || !(reads || typed))
+        {
+            return raw;
+        }
+
+        var overrides = new RecursiveAI.OneHtml.Css.CustomPropertyOverrides();
+        if (reads && e.CustomNow is { } running)
+        {
+            foreach (KeyValuePair<string, string> kv in running)
+            {
+                if (kv.Key[0] == '-')
+                {
+                    overrides.Set(node, kv.Key, kv.Value, RecursiveAI.OneHtml.Css.CustomPropertyOverrideOrigin.Animation);
+                }
+            }
+        }
+
+        overrides.Set(node, track.Name, raw, RecursiveAI.OneHtml.Css.CustomPropertyOverrideOrigin.Animation);
+        string result = _styles.GetStyle(node, overrides).TryGetCustomProperty(track.Name, out string computed) ? computed : string.Empty;
+        if (!reads)
+        {
+            track.Computed[index] = result;
+        }
+
+        return result;
+    }
+
+    // The value one keyframe stands for: the underlying value for an implicit keyframe, else the keyframe's own, added to or accumulated
+    // on the underlying value as its composite operation says (Web Animations 1 section 5.4.4).
+    private string KeyframeText(ElementEffects e, CustomTrack track, int index, RecursiveAI.OneHtml.Node node, string underlying, bool script)
+    {
+        if (track.Values[index] is not { } text)
+        {
+            return underlying;
+        }
+
+        if (track.Name[0] != '-')
+        {
+            return text; // an SVG property: the drawing computes and interpolates it
+        }
+
+        bool attributes = text.Contains("attr(", StringComparison.OrdinalIgnoreCase);
+        if (attributes && script)
+        {
+            return underlying; // attr() is substituted by the cascade, which keyframe values set by script do not go through
+        }
+
+        string value = ComputedKeyframeValue(e, track, index, node, attributes);
+        AnimationComposite op = track.Composites[index];
+        if (op == AnimationComposite.Replace || track.Syntax is null)
+        {
+            return value;
+        }
+
+        return CustomPropertyValues.Add(
+            CustomPropertyValues.Parse(track.Syntax, underlying), CustomPropertyValues.Parse(track.Syntax, value), op == AnimationComposite.Accumulate) ?? value;
     }
 
     private void SampleCustomTrack(ElementEffects e, AnimationInstance a, CustomTrack track, in EffectSample s)
@@ -411,12 +558,44 @@ internal sealed partial class AnimationController
         double o0 = offsets[i], o1 = offsets[i + 1];
         double local = o1 > o0 ? (p - o0) / (o1 - o0) : 1;
         double eased = (track.Easings[i] ?? a.Easing).Evaluate(local, s.BeforeFlag);
-        string own = _tree is { } tree && e.NodeIndex >= 0 ? ValueOf(tree.CustomOf(e.NodeIndex), track.Name) : string.Empty;
-        string from = track.Values[i] ?? own, to = track.Values[i + 1] ?? own;
+        RecursiveAI.OneHtml.Node node = default;
+        if (_tree is { } tree && e.NodeIndex >= 0 && !_styles.IsNull && tree.SourceIndexOf(e.NodeIndex) is >= 0 and var source)
+        {
+            node = _styles.Document.GetNode(source);
+            node = node.IsElement ? node : default;
+        }
+
+        // A registration made after the tracks were built (script registers, animates, then reads) counts from the next sample.
+        if (track.Name[0] == '-')
+        {
+            Registry().TryGetValue(track.Name, out CustomRegistration reg);
+            if (!ReferenceEquals(track.Syntax, reg.Syntax))
+            {
+                track.Syntax = reg.Syntax;
+                Array.Clear(track.Computed);
+            }
+        }
+
+        // What the effects below this one left, else the element's own value.
+        string? own = null;
+        if (track.Name[0] != '-' || e.CustomNow is null || !e.CustomNow.TryGetValue(track.Name, out own))
+        {
+            own = _tree is { } t && e.NodeIndex >= 0 ? ValueOf(t.CustomOf(e.NodeIndex), track.Name) : string.Empty;
+            if (own.Length == 0 && track.Name[0] == '-' && !node.IsNull && _styles.GetStyle(node).TryGetCustomProperty(track.Name, out string initial))
+            {
+                own = initial; // a registered property's initial value
+            }
+        }
+
+        string from = KeyframeText(e, track, i, node, own, a.IsScript), to = KeyframeText(e, track, i + 1, node, own, a.IsScript);
         string result;
         CustomValue? fv = track.Syntax is null ? null : CustomPropertyValues.Parse(track.Syntax, from);
         CustomValue? tv = track.Syntax is null ? null : CustomPropertyValues.Parse(track.Syntax, to);
-        if (CustomPropertyValues.CanInterpolate(fv, tv))
+        if (track.Name[0] != '-')
+        {
+            result = SvgValues.Interpolate(track.Name, from, to, eased);
+        }
+        else if (CustomPropertyValues.CanInterpolate(fv, tv))
         {
             result = CustomPropertyValues.Interpolate(fv!, tv!, eased);
         }

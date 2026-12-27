@@ -11,7 +11,7 @@ public sealed partial class BoxTree
     private bool _viewsOn;
     private int _rootRow;
     private readonly Dictionary<long, int> _viewRows = new(16);
-    private int _viewGeneration = -1;
+    private long _viewGeneration = -1;
 
     /// <summary>True while layout holds the frame views.</summary>
     internal bool ViewsOn => _viewsOn;
@@ -30,10 +30,10 @@ public sealed partial class BoxTree
             return false;
         }
 
-        if (_viewGeneration != StyleTable.ResetGeneration)
+        if (_viewGeneration != styles.Generation)
         {
             _viewRows.Clear();
-            _viewGeneration = StyleTable.ResetGeneration;
+            _viewGeneration = styles.Generation;
         }
 
         if (_phys.Length < _count)
@@ -44,57 +44,50 @@ public sealed partial class BoxTree
         Array.Copy(_style, _phys, _count);
         // CSS Writing Modes 4 §8: the root element takes the writing mode and direction of its body child.
         _rootRow = _style[0];
-        for (int c = _first[0]; c >= 0; c = _next[c])
+        Box bodyBox = BodyBox();
+        if (!bodyBox.IsNull)
         {
-            if (_node[c] >= 0 && string.Equals(NodeOf(c).TagName, "body", StringComparison.OrdinalIgnoreCase))
+            ref readonly ComputedValues body = ref styles[new StyleId(_style[bodyBox.Index])];
+            ComputedValues rv = styles[new StyleId(_style[0])];
+            // Containment on the root or on the body keeps the body's mode and direction to itself (CSS Contain 2: size, layout, paint
+            // and style containment each stop the propagation).
+            if (((rv.Contain | body.Contain) & PropagationBlockers) == 0 && (rv.WritingMode != body.WritingMode || rv.Direction != body.Direction))
             {
-                ref readonly ComputedValues body = ref styles[new StyleId(_style[c])];
-                ComputedValues rv = styles[new StyleId(_style[0])];
-                // Containment on the root or on the body keeps the body's mode and direction to itself (CSS Contain 2: size, layout, paint
-                // and style containment each stop the propagation).
-                if (((rv.Contain | body.Contain) & PropagationBlockers) != 0)
+                rv.WritingMode = body.WritingMode;
+                rv.Direction = body.Direction;
+                WritingModeKind inherited = styles[new StyleId(_style[0])].WritingMode;
+                _phys[0] = styles.Derive(new StyleId(_style[0]), in rv).Index;
+                int originalRoot = _style[0];
+                for (int g = _first[0]; g >= 0; g = _next[g])
                 {
-                    break;
-                }
-
-                if (rv.WritingMode != body.WritingMode || rv.Direction != body.Direction)
-                {
-                    rv.WritingMode = body.WritingMode;
-                    rv.Direction = body.Direction;
-                    WritingModeKind inherited = styles[new StyleId(_style[0])].WritingMode;
-                    _phys[0] = styles.Derive(new StyleId(_style[0]), in rv).Index;
-                    int originalRoot = _style[0];
-                    for (int g = _first[0]; g >= 0; g = _next[g])
+                    bool wrapper = _node[g] < 0 && (BoxLevel)_level[g] == BoxLevel.Block;
+                    if (wrapper && (_style[g] == originalRoot || styles[new StyleId(_style[g])].WritingMode == inherited))
                     {
-                        bool wrapper = _node[g] < 0 && (BoxLevel)_level[g] == BoxLevel.Block;
-                        if (wrapper && (_style[g] == originalRoot || styles[new StyleId(_style[g])].WritingMode == inherited))
+                        // A block the root's content was wrapped in (around generated content next to the body, say) holds lines of the
+                        // root's own, so it lays them out in the used mode and direction (CSS Writing Modes 4 §8).
+                        if (_style[g] == originalRoot)
                         {
-                            // A block the root's content was wrapped in (around generated content next to the body, say) holds lines of the
-                            // root's own, so it lays them out in the used mode and direction (CSS Writing Modes 4 §8).
-                            if (_style[g] == originalRoot)
-                            {
-                                _phys[g] = _phys[0];
-                            }
-                            else
-                            {
-                                ComputedValues wv = styles[new StyleId(_style[g])];
-                                wv.WritingMode = body.WritingMode;
-                                wv.Direction = body.Direction;
-                                _phys[g] = styles.Derive(new StyleId(_style[g]), in wv).Index;
-                            }
-                            for (int h = _first[g]; h >= 0; h = _next[h])
-                            {
-                                FollowBodyMode(styles, h, inherited, body.WritingMode);
-                            }
+                            _phys[g] = _phys[0];
                         }
                         else
                         {
-                            FollowBodyMode(styles, g, inherited, body.WritingMode);
+                            ComputedValues wv = styles[new StyleId(_style[g])];
+                            wv.WritingMode = body.WritingMode;
+                            wv.Direction = body.Direction;
+                            _phys[g] = styles.Derive(new StyleId(_style[g]), in wv).Index;
+                        }
+                        for (int h = _first[g]; h >= 0; h = _next[h])
+                        {
+                            FollowBodyMode(styles, h, inherited, body.WritingMode);
+                            SetRootTextMode(styles, h, inherited, body.WritingMode);
                         }
                     }
+                    else
+                    {
+                        FollowBodyMode(styles, g, inherited, body.WritingMode);
+                        SetRootTextMode(styles, g, inherited, body.WritingMode);
+                    }
                 }
-
-                break;
             }
         }
 
@@ -134,6 +127,17 @@ public sealed partial class BoxTree
         return true;
     }
 
+    // Text that is a child of the root itself sets its glyphs in the root's used writing mode (CSS Writing Modes 4 §8).
+    private void SetRootTextMode(StyleTable styles, int t, WritingModeKind inherited, WritingModeKind used)
+    {
+        if ((BoxKind)_kind[t] == BoxKind.Text && styles[new StyleId(_style[t])].WritingMode == inherited)
+        {
+            ComputedValues tv = styles[new StyleId(_style[t])];
+            tv.WritingMode = used;
+            _phys[t] = styles.Derive(new StyleId(_style[t]), in tv).Index;
+        }
+    }
+
     // An inline box takes its writing mode from the block that holds it, so the root's generated inline boxes follow the body's mode.
     private void FollowBodyMode(StyleTable styles, int g, WritingModeKind inherited, WritingModeKind used)
     {
@@ -161,21 +165,9 @@ public sealed partial class BoxTree
     // CSS Writing Modes 4 §8: the root element takes the direction of its body child, which matters even with no vertical box.
     private bool BodyChangesRootDirection(StyleTable styles)
     {
-        if (_first[0] < 0)
-        {
-            return false;
-        }
-
-        for (int c = _first[0]; c >= 0; c = _next[c])
-        {
-            if (_node[c] >= 0 && string.Equals(NodeOf(c).TagName, "body", StringComparison.OrdinalIgnoreCase))
-            {
-                return ((styles[new StyleId(_style[0])].Contain | styles[new StyleId(_style[c])].Contain) & PropagationBlockers) == 0
-                    && styles[new StyleId(_style[c])].Direction != styles[new StyleId(_style[0])].Direction;
-            }
-        }
-
-        return false;
+        Box body = BodyBox();
+        return !body.IsNull && ((styles[new StyleId(_style[0])].Contain | styles[new StyleId(_style[body.Index])].Contain) & PropagationBlockers) == 0
+            && styles[new StyleId(_style[body.Index])].Direction != styles[new StyleId(_style[0])].Direction;
     }
 
     /// <summary>Puts every box's own style row back.</summary>
@@ -223,7 +215,8 @@ public sealed partial class BoxTree
             // A positioned box is laid out against its containing block, whatever lies between (CSS Writing Modes 4 §7.3.2): the
             // initial containing block, which takes the root's writing mode (§8.1), when no ancestor is positioned.
             int cb = p;
-            while (cb > 0 && !FormsAbsoluteContainingBlock(in styles[new StyleId(_phys[cb])]))
+            bool fixedBox = styles[new StyleId(_phys[box])].Position == PositionKind.Fixed;
+            while (cb > 0 && !FormsContainingBlock(in styles[new StyleId(_phys[cb])], fixedBox))
             {
                 cb = _parent[cb];
             }
@@ -331,7 +324,11 @@ public sealed partial class BoxTree
     }
 
     // CSS Position 3 §3: a positioned box, and any box with a transform or a filter, is the containing block of absolutely positioned descendants.
-    private static bool FormsAbsoluteContainingBlock(in ComputedValues v) =>
+    // A fixed box is contained only by what transforms or filters, not by a positioned ancestor (CSS Position 3 section 2.1).
+    internal static bool FormsContainingBlock(in ComputedValues v, bool fixedBox) =>
+        fixedBox ? v.CreatesTransformContext || v.CreatesFilterContainingBlock : FormsAbsoluteContainingBlock(in v);
+
+    internal static bool FormsAbsoluteContainingBlock(in ComputedValues v) =>
         v.Position != PositionKind.Static || v.WillChangePosition || v.CreatesTransformContext || v.CreatesFilterContainingBlock;
 
     private int ViewRow(StyleTable styles, int physRow, FlowFrame frame)

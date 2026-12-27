@@ -18,6 +18,7 @@ from xml.etree import ElementTree
 
 PREFIX = "RecursiveAI."
 REPO = "https://github.com/recursive-ai-oss/onerender-csharp"
+PROJECT = "https://recursiveai.org/onerender/"
 CODE_LICENSE = "MIT OR Apache-2.0"
 FONT_LICENSE = "(MIT OR Apache-2.0) AND OFL-1.1"
 
@@ -81,7 +82,7 @@ def check(path: Path):
             fail(name, f"repository url is '{repo.get('url') if repo is not None else None}'")
         elif not repo.get("commit") and "--no-commit-check" not in sys.argv:
             fail(name, "repository commit missing (source link)")
-        if not text("projectUrl").startswith(REPO):
+        if text("projectUrl") != PROJECT:
             fail(name, "projectUrl")
         if "onerender" not in text("tags"):
             fail(name, "tags")

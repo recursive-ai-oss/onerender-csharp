@@ -1,8 +1,13 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <Description>Rasterizes a OneRender display list to pixels through OneImage.</Description>
+    <Description>Renders HTML or a OneRender display list to images in process, with no browser and no native dependencies. Part of OneRender, a pure .NET HTML and CSS rendering engine.</Description>
   </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="OneRender.Tests" />
+    <InternalsVisibleTo Include="OneRender.Pdf" />
+  </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="../OneRender/OneRender.csproj" />

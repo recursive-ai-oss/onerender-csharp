@@ -35,6 +35,13 @@ public sealed partial class FragmentTree
         MapTableBorders(r, frame);
         MapGapRules(r, rw, rh, frame);
         int sp = 0;
+        double gutterRight = 0, gutterBottom = 0;
+        if (frame is FlowFrame.VerticalRl or FlowFrame.SidewaysLr && _box[r] >= 0 && ScrollbarBits.Applies(in Boxes.Make(_box[r]).Values))
+        {
+            ScrollbarBits.PhysicalGuttersOf(Boxes, _box[r], in Boxes.Make(_box[r]).Values, out _, out double right, out double bottom);
+            (gutterRight, gutterBottom) = frame == FlowFrame.VerticalRl ? (right, 0d) : (0d, bottom);
+        }
+
         PushMap(ref sp, r, rw, rh, frame);
         while (sp > 0)
         {
@@ -52,18 +59,24 @@ public sealed partial class FragmentTree
                     MapGapRules(c, cw, ch, cf);
                 }
 
-                Rect m = MapRect(new Rect(_x[c], _y[c], cw, ch), pw, ph, cf);
+                // Blocks of vertical-rl start at the right and lines of sideways-lr at the bottom, where the page's scrollbars stand: the content
+                // starts beside them.
+                double along = p == r ? pw - gutterBottom : pw, across = p == r ? ph - gutterRight : ph;
+                Rect m = MapRect(new Rect(_x[c], _y[c], cw, ch), along, across, cf);
+                Insets mappedBorder = MapInsets(BorderOf(c), cf);
+                Insets mappedPadding = MapInsets(PaddingOf(c), cf);
+                Rect mappedOverflow = MapRect(OverflowOf(c), cw, ch, cf);
+                Rect cb = ContainingRectOf(c);
                 _x[c] = m.X;
                 _y[c] = m.Y;
-                _w[c] = m.Width;
-                _h[c] = m.Height;
-                _border[c] = MapInsets(_border[c], cf);
-                _padding[c] = MapInsets(_padding[c], cf);
-                _overflow[c] = MapRect(_overflow[c], cw, ch, cf);
-                if (_oofCb[c].Width >= 0)
+                PutSize(c, m.Width, m.Height);
+                PutBorder(c, mappedBorder);
+                PutPadding(c, mappedPadding);
+                PutOverflow(c, mappedOverflow);
+                if (cb.Width >= 0)
                 {
                     // The containing block of an out-of-flow box lives in the parent's frame, like the box itself.
-                    _oofCb[c] = MapRect(_oofCb[c], pw, ph, cf);
+                    PutContainingRect(c, MapRect(cb, along, across, cf));
                 }
 
                 // A subgrid in an orthogonal writing mode is turned with its owner (Grid 2 §9.1): its items sit in the owner's frame.
@@ -98,10 +111,10 @@ public sealed partial class FragmentTree
             _parent[c] = t;
         }
 
-        _border[t] = _border[f];
-        _padding[t] = _padding[f];
-        _overflow[t] = _overflow[f];
-        _oofCb[t] = _oofCb[f];
+        PutBorder(t, BorderOf(f));
+        PutPadding(t, PaddingOf(f));
+        PutOverflow(t, OverflowOf(f));
+        PutContainingRect(t, ContainingRectOf(f));
         _baseline[t] = _baseline[f];
         _lineEdge[t] = _lineEdge[f];
         int b = _box[f];
@@ -189,8 +202,8 @@ public sealed partial class FragmentTree
     internal void ConvertRootEdges(Fragment root, FlowFrame from, FlowFrame to)
     {
         int r = root.Index;
-        _border[r] = ConvertInsets(_border[r], from, to);
-        _padding[r] = ConvertInsets(_padding[r], from, to);
+        PutBorder(r, ConvertInsets(BorderOf(r), from, to));
+        PutPadding(r, ConvertInsets(PaddingOf(r), from, to));
     }
 
     private static Insets ConvertInsets(Insets i, FlowFrame from, FlowFrame to)

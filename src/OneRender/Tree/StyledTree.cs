@@ -1,3 +1,4 @@
+using RecursiveAI.OneHtml.Css;
 using OneRender.Style;
 using RecursiveAI.OneHtml;
 
@@ -50,6 +51,11 @@ public sealed partial class StyledTree : IStyleHolder
     private int _deadCount;
     private int _count;
     private int _textCount;
+
+    // What each node's generated text counts towards Limits.MaxGeneratedTextLength, and the sum.
+    private int[] _generatedLength;
+    private int _generatedCount;
+    private bool _generatedLimitReported;
     private bool _limitReported;
     private bool _textLimitReported;
     private Document? _document;
@@ -77,6 +83,7 @@ public sealed partial class StyledTree : IStyleHolder
         _tag = new int[64];
         _textStart = new int[64];
         _textLength = new int[64];
+        _generatedLength = new int[64];
         _replaced = new byte[64];
         _naturalW = new double[64];
         _naturalH = new double[64];
@@ -119,6 +126,9 @@ public sealed partial class StyledTree : IStyleHolder
     /// <summary>The host's resource resolver, used for the natural size of replaced content. Null means no sizes are known.</summary>
     public IResourceResolver? Resolver { get; set; }
 
+    /// <summary>The address of the document itself, which is its origin; a <c>base</c> element does not change it.</summary>
+    internal string? DocumentAddress { get; set; }
+
     /// <summary>The <c>@position-try</c> rules of the document, or null when it has none.</summary>
     internal PositionTryRules? PositionTryRules { get; set; }
 
@@ -144,25 +154,26 @@ public sealed partial class StyledTree : IStyleHolder
     /// <summary>Every clip path, mask and dependency of the document's inline svgs, in document order; the first definition of an id wins.</summary>
     internal List<SvgDef> SvgDefs { get; } = [];
 
+    /// <summary>Reads the definitions of an SVG file that a url() with a fragment names (see <c>HtmlFrontEnd.ReferencedSvg</c>).</summary>
+    internal Func<string, SvgReferenceFile?>? ReferencedSvg { get; set; }
+
     /// <summary>Shapes of the document's inline svgs by id, as path data, for <c>offset-path: url(#id)</c>.</summary>
     internal Dictionary<string, string> OffsetShapes { get; } = new(StringComparer.Ordinal);
-
-    // br elements whose display the author declared: with the user-agent sheet's `display-outside: newline` replaced they are ordinary
-    // inline boxes (HTML rendering section 15.3.1), not line breaks.
-    private readonly HashSet<int> _plainBr = [];
-
-    internal void SetPlainBr(int i, bool plain) { if (plain) { _plainBr.Add(i); } else if (_plainBr.Count > 0) { _plainBr.Remove(i); } }
-
-    /// <summary>Whether the element is a br that forces a line break: a br whose display the author did not set.</summary>
-    internal bool IsLineBreakElement(int i) => TagNameOf(i).Equals("br", StringComparison.Ordinal) && (_plainBr.Count == 0 || !_plainBr.Contains(i));
 
     /// <summary>Removes every node and diagnostic; keeps all storage and cached styles.</summary>
     public void Clear()
     {
-        _plainBr.Clear();
+        _foreign.Clear();
+        _paintSource.Clear();
+        _foreignTail.Clear();
         _firstLine.Clear();
         _firstLineBackground.Clear();
+        _lineOwners.Clear();
         _lang.Clear();
+        _partOwner.Clear();
+        _partHosts.Clear();
+        _columnIndex.Clear();
+        _columnHosts.Clear();
         // Handles from before the call stop being valid.
         for (int i = 0; i < _count; i++)
         {
@@ -192,6 +203,9 @@ public sealed partial class StyledTree : IStyleHolder
         _textCount = 0;
         _limitReported = false;
         _textLimitReported = false;
+        Array.Clear(_generatedLength);
+        _generatedCount = 0;
+        _generatedLimitReported = false;
         _document = null;
         _cleared |= _tracking; // a live page must restyle and lay out the tree that is built next
         _tracking = false;
@@ -205,6 +219,7 @@ public sealed partial class StyledTree : IStyleHolder
         _nameToNode.Clear();
         _nodeToName.Clear();
         Styles.Diagnostics.Clear();
+        ClearSvgMotion();
     }
 
     // ---- builder front end ----
@@ -297,10 +312,17 @@ public sealed partial class StyledTree : IStyleHolder
         }
     }
 
+    private readonly Dictionary<int, byte> _mediaFlags = [];
+
+    internal void SetMediaFlags(int i, byte flags) => _mediaFlags[i] = flags;
+
+    // Bit 0: the element shows its built-in controls. Bit 1: it is an audio element.
+    internal byte MediaFlagsOf(int i) => _mediaFlags.TryGetValue(i, out byte b) ? b : (byte)0;
+
     private readonly Dictionary<int, Painting.ImageHandle> _canvas = [];
 
-    /// <summary>Sets the bitmap a <c>canvas</c> element shows. The host draws into the pixels behind the handle and tells the page when they change (<see cref="LivePage.InvalidateImage(Painting.ImageHandle)"/>).</summary>
-    /// <param name="node">A <c>canvas</c> element of this tree.</param>
+    /// <summary>Sets the bitmap a <c>canvas</c> element shows, or the frame of a <c>video</c> element. The host draws into the pixels behind the handle and tells the page when they change (<see cref="LivePage.InvalidateImage(Painting.ImageHandle)"/>).</summary>
+    /// <param name="node">A <c>canvas</c> or <c>video</c> element of this tree.</param>
     /// <param name="image">The handle the display list draws; null removes the bitmap (zero is a valid handle).</param>
     /// <exception cref="ArgumentException">The node does not belong to this tree.</exception>
     public void SetCanvasImage(StyledNode node, Painting.ImageHandle? image)
@@ -326,6 +348,47 @@ public sealed partial class StyledTree : IStyleHolder
     }
 
     internal bool TryGetCanvasHandle(int i, out Painting.ImageHandle image) => _canvas.TryGetValue(i, out image);
+
+    // foreignObject elements that have a box inside an inline svg (SVG 2 section 13.5).
+    private readonly HashSet<int> _foreign = [];
+
+    internal void MarkForeign(int i) => _foreign.Add(i);
+
+    // The drawing of an svg that holds foreignObject elements comes in pieces so the objects sit in the paint order of the document (SVG 2 §13.5):
+    // the svg's own box draws up to the first object, and each object, once drawn, draws the piece that follows it.
+    private readonly Dictionary<int, string> _paintSource = [];
+    private readonly Dictionary<int, string> _foreignTail = [];
+
+    internal void SetPaintSource(int i, string? markup)
+    {
+        if (markup is null)
+        {
+            _paintSource.Remove(i);
+        }
+        else
+        {
+            _paintSource[i] = markup;
+        }
+    }
+
+    internal string? PaintSourceOf(int i) => _paintSource.Count > 0 && _paintSource.TryGetValue(i, out string? m) ? m : null;
+
+    internal void SetForeignTail(int sourceIndex, string? markup)
+    {
+        if (markup is null)
+        {
+            _foreignTail.Remove(sourceIndex);
+        }
+        else
+        {
+            _foreignTail[sourceIndex] = markup;
+        }
+    }
+
+    internal string? ForeignTailOf(int sourceIndex) => _foreignTail.Count > 0 && _foreignTail.TryGetValue(sourceIndex, out string? m) ? m : null;
+
+    /// <summary>True when some foreignObject has a box, so layout looks for the svg boxes that hold them.</summary>
+    internal bool HasForeign => _foreign.Count > 0;
 
     private void CheckParent(StyledNode parent)
     {
@@ -487,6 +550,45 @@ public sealed partial class StyledTree : IStyleHolder
 
     internal void ReplaceStyle(int i, StyleId style) => _style[i] = style.Index;
 
+    // The same as a change of the node's style that a restyle found, so the boxes are patched from it.
+    internal void ReplaceStyleRecorded(int i, StyleId style)
+    {
+        if ((_chg[i] & (byte)NodeChanges.Style) == 0)
+        {
+            _oldStyle[i] = _style[i];
+            _oldCustom[i] = _custom[i];
+        }
+
+        _style[i] = style.Index;
+        Note(i, (byte)NodeChanges.Style);
+    }
+
+    private Dictionary<int, StyleId>? _unvisited;
+
+    /// <summary>The style a node had before its visited-link colors were put on it; queries answer from it so the history cannot be read back.</summary>
+    internal bool TryGetUnvisitedStyle(int i, out StyleId style)
+    {
+        if (_unvisited is not null && _unvisited.TryGetValue(i, out style))
+        {
+            return true;
+        }
+
+        style = default;
+        return false;
+    }
+
+    internal void SetUnvisitedStyle(int i, StyleId style)
+    {
+        if (style.IsNone)
+        {
+            _unvisited?.Remove(i);
+        }
+        else
+        {
+            (_unvisited ??= new())[i] = style;
+        }
+    }
+
     internal int ColumnSpanOf(int i) => _span[i] & 0x7FF;
 
     internal int RowSpanOf(int i) => _span[i] >> 11;
@@ -517,7 +619,54 @@ public sealed partial class StyledTree : IStyleHolder
 
     private readonly Dictionary<int, string> _lang = [];
 
-    internal void SetLanguage(int idx, string language) => _lang[idx] = language;
+    // The generated scroll parts (buttons, marker groups, markers) and the element each one belongs to: a part is not always inside its element
+    // (a button follows its container, a marker sits in the group of the scroller above its element), so the element is kept by source index.
+    private readonly Dictionary<int, int> _partOwner = [];
+
+    // The elements that have buttons or a marker group of their own: the ones a keyboard user steps through.
+    private readonly HashSet<int> _partHosts = [];
+
+    internal void SetPartOwner(int node, int sourceIndex) => _partOwner[node] = sourceIndex;
+
+    internal void NoteScrollPartHost(int sourceIndex) => _partHosts.Add(sourceIndex);
+
+    // CSS Multicol 2: the column scroll markers of a multicol container, one per column, so a marker is told apart from its siblings (all made
+    // for the same container) by the column it stands for. The hosts are the containers that asked for them, with how many were made.
+    private readonly Dictionary<int, int> _columnIndex = [];
+    private readonly Dictionary<int, int> _columnHosts = [];
+
+    internal void SetColumnIndex(int node, int column) => _columnIndex[node] = column;
+
+    /// <summary>The column a column scroll marker stands for, or -1 for any other node.</summary>
+    internal int ColumnIndexOf(int node) => _columnIndex.Count > 0 && _columnIndex.TryGetValue(node, out int c) ? c : -1;
+
+    internal void NoteColumnMarkerHost(int sourceIndex, int made) => _columnHosts[sourceIndex] = made;
+
+    /// <summary>The multicol containers with column scroll markers (source index) and the number of markers made for each.</summary>
+    internal Dictionary<int, int> ColumnMarkerHosts => _columnHosts;
+
+    /// <summary>Whether the element has scroll buttons or a scroll marker group.</summary>
+    internal bool HasScrollPartHost(int sourceIndex) => _partHosts.Count > 0 && _partHosts.Contains(sourceIndex);
+
+    /// <summary>The source index of the element a scroll button, marker group or marker was generated for, or -1 for any other node.</summary>
+    internal int PartOwnerOf(int node) => _partOwner.TryGetValue(node, out int s) ? s : -1;
+
+    /// <summary>The nodes that are scroll parts, with the source index of their element, in no particular order.</summary>
+    internal Dictionary<int, int> ScrollParts => _partOwner;
+
+
+    // Null: the node has no language of its own (an empty string is an unknown language, and stops inheritance).
+    internal void SetLanguage(int idx, string? language)
+    {
+        if (language is not null)
+        {
+            _lang[idx] = language;
+        }
+        else
+        {
+            _lang.Remove(idx);
+        }
+    }
 
     /// <summary>The language (a BCP 47 tag) of a node: its own <c>lang</c>, else its nearest ancestor's; empty when none is known.</summary>
     internal string LanguageOf(int i)
@@ -571,11 +720,54 @@ public sealed partial class StyledTree : IStyleHolder
                 _source[i] = moved;
             }
 
-            if (moved >= 0 && moved < _sourceToNode.Length)
+            // A node that was removed and awaits reclaiming has left the tree: the element built again in its place owns the source.
+            if (moved >= 0 && moved < _sourceToNode.Length && (_parent[i] >= 0 || i == 0) && _kind[i] != SvgMotionKind)
             {
                 _sourceToNode[moved] = i;
             }
         }
+
+        RemapSvgMotion();
+        if (_partOwner.Count > 0 || _partHosts.Count > 0 || _columnHosts.Count > 0)
+        {
+            RemapScrollPartSources(oldToNew);
+        }
+    }
+
+    // The scroll parts name their elements by source index, so those move with the nodes too; an element that is gone becomes -1.
+    private void RemapScrollPartSources(ReadOnlySpan<int> oldToNew)
+    {
+        foreach ((int node, int old) in new List<KeyValuePair<int, int>>(_partOwner))
+        {
+            _partOwner[node] = (uint)old < (uint)oldToNew.Length ? oldToNew[old] : -1;
+        }
+
+        int[] hosts = [.. _partHosts];
+        _partHosts.Clear();
+        foreach (int old in hosts)
+        {
+            if ((uint)old < (uint)oldToNew.Length && oldToNew[old] >= 0)
+            {
+                _partHosts.Add(oldToNew[old]);
+            }
+        }
+
+        KeyValuePair<int, int>[] columns = [.. _columnHosts];
+        _columnHosts.Clear();
+        foreach ((int old, int made) in columns)
+        {
+            if ((uint)old < (uint)oldToNew.Length && oldToNew[old] >= 0)
+            {
+                _columnHosts[oldToNew[old]] = made;
+            }
+        }
+    }
+
+    // The text node of the document that a text node of this tree stands for is another one now, with the same place in the tree.
+    internal void RebindText(int i, int sourceIndex)
+    {
+        _tsrc[i] = sourceIndex;
+        _sourceToNode[sourceIndex] = i;
     }
 
     internal int DepthOf(int i) => _depth[i];
@@ -589,16 +781,23 @@ public sealed partial class StyledTree : IStyleHolder
         }
 
         Array.Fill(_sourceToNode, -1, 0, sourceNodeCount);
+
+        // A big document gets its columns at once: doubling up to tens of thousands of nodes allocates them twice over. An element or a
+        // text of the document makes at most one node, so only generated content can ask for more.
+        if (sourceNodeCount >= ColumnCapacity.Large && _kind.Length < sourceNodeCount)
+        {
+            Grow(sourceNodeCount + (sourceNodeCount / 8));
+        }
     }
 
     /// <summary>The styled node made from the OneHtml node with the given <c>Node.Index</c>, or the null handle.</summary>
     /// <param name="sourceIndex">A <c>RecursiveAI.OneHtml.Node.Index</c> of <see cref="SourceDocument"/>.</param>
     public StyledNode FindBySource(int sourceIndex) =>
-        (uint)sourceIndex < (uint)_sourceToNode.Length && sourceIndex >= 0 ? Make(_sourceToNode[sourceIndex]) : default;
+        (uint)sourceIndex < (uint)_sourceToNode.Length && sourceIndex >= 0 && _sourceToNode[sourceIndex] is var i and >= 0 && _kind[i] != FreeKind ? Make(i) : default;
 
-    internal int NewNode(StyledNodeKind kind, int parent, StyleId style, int sourceIndex)
+    internal int NewNode(StyledNodeKind kind, int parent, StyleId style, int sourceIndex, bool detached = false)
     {
-        if (_freeCount == 0 && _deadCount > 0 && !_tracking)
+        if (_freeCount == 0 && _deadCount > 0 && !_tracking && !detached)
         {
             ReclaimRemoved(); // nothing watches this tree's changes, so removed nodes can go at once
         }
@@ -649,6 +848,19 @@ public sealed partial class StyledTree : IStyleHolder
         if (_lang.Count > 0)
         {
             _lang.Remove(i);
+        }
+
+        if (_partOwner.Count > 0)
+        {
+            _partOwner.Remove(i);
+            _columnIndex.Remove(i);
+        }
+
+        if (_lineOwners.Count > 0 || _firstLine.Count > 0)
+        {
+            _lineOwners.Remove(i);
+            _firstLine.Remove(i);
+            _firstLineBackground.Remove(i);
         }
 
         _textStart[i] = 0;
@@ -703,7 +915,7 @@ public sealed partial class StyledTree : IStyleHolder
             _sourceToNode[sourceIndex] = i;
         }
 
-        if (_tracking)
+        if (_tracking && !detached)
         {
             Note(i, (byte)NodeChanges.Added);
             if (parent >= 0)
@@ -749,7 +961,6 @@ public sealed partial class StyledTree : IStyleHolder
     // so the source text node still maps to the text that follows the letter.
     internal void SplitFirstLetter(int t, int start, int length, StyleId letterStyle, bool generated)
     {
-        HasSplitText = true;
         if (generated)
         {
             // ::before and ::after hold their string themselves; it moves into children so the letter can be a box of its own.
@@ -792,7 +1003,6 @@ public sealed partial class StyledTree : IStyleHolder
         }
 
         SetText(t, whole.AsSpan(start + length));
-        HasSplitText = true;
     }
 
     private readonly Dictionary<int, int> _firstLine = [];
@@ -811,21 +1021,80 @@ public sealed partial class StyledTree : IStyleHolder
     internal void SetFirstLine(int i, StyleId style)
     {
         _firstLine[i] = style.Index;
-        HasSplitText = true;
     }
 
     /// <summary>The counter styles the document's own <c>@counter-style</c> rules define, which the painter uses for a list marker whose type an animation changed; null when there are none.</summary>
     internal CounterStyles.UserSet? AuthorCounterStyles { get; set; }
 
-    /// <summary>True when a text node was split into pseudo-element parts while building (::first-letter), so edits to that text go through a full rebuild.</summary>
-    internal bool HasSplitText { get; set; }
+    // The elements that asked for a ::first-line or ::first-letter rule when they were built, with what the rules said then. What is split or styled apart for one of
+    // them is inside its subtree, so a change anywhere else can be applied in place.
+    private readonly Dictionary<int, (ComputedStyle? Letter, ComputedStyle? Line)> _lineOwners = [];
 
-    private int NewNodeBefore(StyledNodeKind kind, int parent, StyleId style, int before)
+    internal bool HasLineSplit => _lineOwners.Count > 0;
+
+    internal void AddLineOwner(int i, ComputedStyle? letter, ComputedStyle? line) => _lineOwners[i] = (letter, line);
+
+    internal Dictionary<int, (ComputedStyle? Letter, ComputedStyle? Line)> LineOwners => _lineOwners;
+
+    /// <summary>The highest node at or above <paramref name="i"/> that has a first-line or first-letter rule, or -1.</summary>
+    internal int OutermostLineOwner(int i)
+    {
+        int found = -1;
+        for (; i >= 0 && _lineOwners.Count > 0; i = ParentOf(i))
+        {
+            if (_lineOwners.ContainsKey(i))
+            {
+                found = i;
+            }
+        }
+
+        return found;
+    }
+
+    /// <summary>True when a text node was split into parts while building (pictures in generated content, scroll parts), so edits to that text go through a full rebuild.</summary>
+    internal bool HasSplitText
+    {
+        get => _hasSplitText;
+        set
+        {
+            _hasSplitText = value;
+            if (value)
+            {
+                _splitByScrollPartsOnly = false;
+            }
+        }
+    }
+
+    private bool _hasSplitText, _splitByScrollPartsOnly;
+
+    /// <summary>True when a list marker holds generated text (a number, a string): the in-place restyle and text paths leave such pages alone, and a change to a list is applied by building the list again where it stands.</summary>
+    internal bool HasMarkerText { get; set; }
+
+    /// <summary>True when something the in-place restyle and text paths do not track was made while building: split text or marker text.</summary>
+    internal bool HasUntrackedText => _hasSplitText || HasLineSplit || HasMarkerText;
+
+    /// <summary>Records that scroll parts (buttons, groups, markers) are what keeps edits from being applied in place. Keeps that distinction only while nothing else split the text.</summary>
+    internal void NoteScrollPartsSplit()
+    {
+        if (!_hasSplitText)
+        {
+            _hasSplitText = true;
+            _splitByScrollPartsOnly = true;
+        }
+    }
+
+    /// <summary>True when <see cref="HasSplitText"/> holds only because of scroll parts, so a restyle of the parts themselves can still run in place.</summary>
+    /// <summary>The scroll part that has keyboard focus, as (element index * 64 + pseudo kind), or -1; a focused button draws the focus ring.</summary>
+    internal long FocusedPartKey { get; set; } = -1;
+
+    internal bool SplitByScrollPartsOnly => _hasSplitText && _splitByScrollPartsOnly;
+
+    internal int NewNodeBefore(StyledNodeKind kind, int parent, StyleId style, int before)
     {
         int i = NewNode(kind, parent, style, -1);
-        if (i < 0)
+        if (i < 0 || before < 0)
         {
-            return -1;
+            return i;
         }
 
         // NewNode appended it as the last child; move it in front of `before`.
@@ -875,6 +1144,24 @@ public sealed partial class StyledTree : IStyleHolder
 
     internal void SetText(int idx, ReadOnlySpan<char> text)
     {
+        if (IsGeneratedText(idx))
+        {
+            int held = _generatedCount - _generatedLength[idx];
+            if (text.Length > Limits.MaxGeneratedTextLength - held)
+            {
+                if (!_generatedLimitReported)
+                {
+                    _generatedLimitReported = true;
+                    Styles.Diagnostics.Add(DiagnosticKind.LimitExceeded, "generated text limit of " + Limits.MaxGeneratedTextLength.ToString(System.Globalization.CultureInfo.InvariantCulture) + " characters reached; further generated text is left out");
+                }
+
+                text = default;
+            }
+
+            _generatedCount = held + text.Length;
+            _generatedLength[idx] = text.Length;
+        }
+
         if (_textCount + text.Length > _text.Length)
         {
             CompactText(text.Length);
@@ -892,6 +1179,12 @@ public sealed partial class StyledTree : IStyleHolder
         _textCount += text.Length;
     }
 
+    private bool IsGeneratedText(int i) =>
+        IsPseudoKind(_kind[i]) || (_parent[i] >= 0 && IsPseudoKind(_kind[_parent[i]]));
+
+    private static bool IsPseudoKind(byte kind) =>
+        kind is (byte)StyledNodeKind.Before or (byte)StyledNodeKind.After or (byte)StyledNodeKind.Marker;
+
     internal void SetElementInfo(int idx, string tag, ReplacedKind replaced)
     {
         _tag[idx] = InternTag(tag);
@@ -902,11 +1195,30 @@ public sealed partial class StyledTree : IStyleHolder
         }
     }
 
+    // Set for a page whose host runs frames (HtmlPageOptions.FrameHost) and for the documents inside it: the address of an iframe is then
+    // a document for the frame host alone and is never asked for as a picture.
+    internal bool HostRunsFrames { get; set; }
+
     // Whether any element of this tree was an iframe, embed or object; the painter then makes room for their deferred content.
     internal bool HasEmbedded { get; private set; }
 
     // The documents of this tree's frames, when the tree belongs to a page with markup; layout asks it for the content height of a frame.
     internal NestedFrames? Frames { get; set; }
+
+    // The default size of an audio element: 300 by 54 with no ratio, so a width alone leaves it 54 px tall (as in Chrome).
+    internal void SetNaturalWithoutRatio(int idx, double w, double h)
+    {
+        _naturalW[idx] = w;
+        _naturalH[idx] = h;
+        _naturalDefault[idx] = true;
+    }
+
+    // A missing side stays missing (NaN divided is NaN).
+    internal void DivideNatural(int idx, double by)
+    {
+        _naturalW[idx] /= by;
+        _naturalH[idx] /= by;
+    }
 
     internal void SetNatural(int idx, double w, double h)
     {
@@ -916,11 +1228,11 @@ public sealed partial class StyledTree : IStyleHolder
     }
 
     /// <summary>Gives replaced content its natural size: the host's answer, else the HTML defaults.</summary>
-    internal bool SetDefaultNaturalSize(int idx, ReplacedKind kind, ReadOnlySpan<char> source)
+    internal bool SetDefaultNaturalSize(int idx, ReplacedKind kind, ReadOnlySpan<char> source, bool askHost = true)
     {
         double w = double.NaN, h = double.NaN;
         bool known = false;
-        if (Resolver is not null && Resolver.TryGetNaturalSize(kind, source, out double rw, out double rh) && rw >= 0 && rh >= 0)
+        if (askHost && Resolver is not null && Resolver.TryGetNaturalSize(kind, source, out double rw, out double rh) && rw >= 0 && rh >= 0)
         {
             w = rw;
             h = rh;
@@ -993,9 +1305,10 @@ public sealed partial class StyledTree : IStyleHolder
         }
     }
 
-    private void Grow()
+    private void Grow() => Grow(_kind.Length * 2);
+
+    private void Grow(int n)
     {
-        int n = _kind.Length * 2;
         Array.Resize(ref _kind, n);
         Array.Resize(ref _gen, n);
         Array.Resize(ref _parent, n);
@@ -1011,6 +1324,7 @@ public sealed partial class StyledTree : IStyleHolder
         Array.Resize(ref _tag, n);
         Array.Resize(ref _textStart, n);
         Array.Resize(ref _textLength, n);
+        Array.Resize(ref _generatedLength, n);
         Array.Resize(ref _replaced, n);
         Array.Resize(ref _naturalW, n);
         Array.Resize(ref _span, n);

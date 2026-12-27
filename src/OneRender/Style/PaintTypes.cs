@@ -1,3 +1,5 @@
+using OneRender.Layout;
+
 namespace OneRender.Style;
 
 /// <summary>What a CSS <c>&lt;image&gt;</c> value is.</summary>
@@ -17,6 +19,9 @@ public enum ImageSourceKind : byte
 
     /// <summary>A <c>cross-fade()</c> image: a weighted average of images and colors (CSS Images 4 §2.6).</summary>
     CrossFade,
+
+    /// <summary><c>paint()</c>: drawn by the host's paint worklet (CSS Painting API 1).</summary>
+    Paint,
 }
 
 /// <summary>The shape of a gradient (CSS Images 3 §3).</summary>
@@ -201,11 +206,20 @@ public sealed class GradientSpec : IEquatable<GradientSpec>
     public override int GetHashCode() => HashCode.Combine(Kind, Repeating, Stops.Length, Angle, Circle, Extent);
 }
 
+/// <summary>The name and arguments of a <c>paint()</c> image; the arguments are their text as written, split at top-level commas.</summary>
+internal sealed record PaintFunction(string Name, string[] Arguments)
+{
+    public bool Equals(PaintFunction? other) => other is not null && Name == other.Name && Arguments.AsSpan().SequenceEqual(other.Arguments);
+
+    public override int GetHashCode() => HashCode.Combine(Name, Arguments.Length);
+}
+
 /// <summary>A computed <c>&lt;image&gt;</c>: nothing, a host-resolved address or a gradient. Immutable.</summary>
 public sealed class ImageSpec : IEquatable<ImageSpec>
 {
-    private ImageSpec(ImageSourceKind kind, string? url, GradientSpec? gradient, ImageSpec? inner = null, FilterSpec? filter = null, double resolution = 1, ImageSetItem[]? set = null, CrossFadeItem[]? fade = null)
+    private ImageSpec(ImageSourceKind kind, string? url, GradientSpec? gradient, ImageSpec? inner = null, FilterSpec? filter = null, double resolution = 1, ImageSetItem[]? set = null, CrossFadeItem[]? fade = null, PaintFunction? paint = null)
     {
+        Painted = paint;
         Set = set;
         FadeItems = fade;
         Resolution = resolution;
@@ -228,6 +242,11 @@ public sealed class ImageSpec : IEquatable<ImageSpec>
     /// <summary>The gradient, or null.</summary>
     public GradientSpec? Gradient { get; }
 
+    /// <summary>The function of a <see cref="ImageSourceKind.Paint"/> image, or null.</summary>
+    internal PaintFunction? Painted { get; }
+
+    internal static ImageSpec FromPaint(PaintFunction paint) => new(ImageSourceKind.Paint, null, null, paint: paint);
+
     /// <summary>The image a <see cref="ImageSourceKind.Filter"/> image filters, or null.</summary>
     internal ImageSpec? FilterInner { get; }
 
@@ -245,10 +264,10 @@ public sealed class ImageSpec : IEquatable<ImageSpec>
             return this;
         }
 
-        return new ImageSpec(Kind, Url, Gradient?.Scaled(f), FilterInner?.Scaled(f), FilterOps?.Scaled(f), Resolution, Set, FadeItems);
+        return new ImageSpec(Kind, Url, Gradient?.Scaled(f), FilterInner?.Scaled(f), FilterOps?.Scaled(f), Resolution, Set, FadeItems, Painted);
     }
 
-    internal static ImageSpec FromSet(ImageSpec chosen, double resolution, ImageSetItem[] set) => new(chosen.Kind, chosen.Url, chosen.Gradient, chosen.FilterInner, chosen.FilterOps, chosen.Kind == ImageSourceKind.Url ? resolution : 1, set, chosen.FadeItems);
+    internal static ImageSpec FromSet(ImageSpec chosen, double resolution, ImageSetItem[] set) => new(chosen.Kind, chosen.Url, chosen.Gradient, chosen.FilterInner, chosen.FilterOps, chosen.Kind == ImageSourceKind.Url ? resolution : 1, set, chosen.FadeItems, chosen.Painted);
 
     /// <summary>The arguments of a <see cref="ImageSourceKind.CrossFade"/> image with their computed percentages, or null.</summary>
     internal CrossFadeItem[]? FadeItems { get; }
@@ -267,7 +286,7 @@ public sealed class ImageSpec : IEquatable<ImageSpec>
     /// <inheritdoc/>
     public bool Equals(ImageSpec? other) =>
         other is not null && Kind == other.Kind && string.Equals(Url, other.Url, StringComparison.Ordinal) && Resolution == other.Resolution && Equals(Gradient, other.Gradient)
-        && Equals(FilterInner, other.FilterInner) && Equals(FilterOps, other.FilterOps) && SameSet(Set, other.Set) && SameFade(FadeItems, other.FadeItems);
+        && Equals(FilterInner, other.FilterInner) && Equals(FilterOps, other.FilterOps) && SameSet(Set, other.Set) && SameFade(FadeItems, other.FadeItems) && Equals(Painted, other.Painted);
 
     private static bool SameFade(CrossFadeItem[]? a, CrossFadeItem[]? b)
     {
@@ -534,7 +553,12 @@ public sealed class BackgroundSpec : IEquatable<BackgroundSpec>
         BackgroundBoxKind[]? origins = null,
         BackgroundBoxKind[]? clips = null,
         BackgroundAttachmentKind[]? attachments = null) =>
+        // Copying a longhand that is already there (the initial value onto the initial value, most often) needs no new object.
+        Keeps(images, Images) && Keeps(repeats, Repeats) && Keeps(positionsX, PositionsX) && Keeps(positionsY, PositionsY)
+        && Keeps(sizes, Sizes) && Keeps(origins, Origins) && Keeps(clips, Clips) && Keeps(attachments, Attachments) ? this :
         new(images ?? Images, repeats ?? Repeats, positionsX ?? PositionsX, positionsY ?? PositionsY, sizes ?? Sizes, origins ?? Origins, clips ?? Clips, attachments ?? Attachments);
+
+    private static bool Keeps<T>(T[]? given, T[] kept) => given is null || ReferenceEquals(given, kept);
 
     /// <inheritdoc/>
     public bool Equals(BackgroundSpec? other) =>
@@ -632,6 +656,9 @@ public sealed class BorderImageSpec : IEquatable<BorderImageSpec>
     public BorderImageRepeatKind RepeatY { get; }
 
     internal BorderImageSpec With(ImageSpec? source = null, Length[]? slice = null, bool? fill = null, Length[]? width = null, Length[]? outset = null, BorderImageRepeatKind? rx = null, BorderImageRepeatKind? ry = null) =>
+        (source is null || ReferenceEquals(source, Source)) && (slice is null || ReferenceEquals(slice, Slice)) && (fill ?? Fill) == Fill
+        && (width is null || ReferenceEquals(width, Width)) && (outset is null || ReferenceEquals(outset, Outset)) && (rx ?? RepeatX) == RepeatX
+        && (ry ?? RepeatY) == RepeatY ? this :
         new(source ?? Source, slice ?? Slice, fill ?? Fill, width ?? Width, outset ?? Outset, rx ?? RepeatX, ry ?? RepeatY);
 
     /// <inheritdoc/>
@@ -787,3 +814,59 @@ internal readonly record struct ImageSetItem(ImageSpec Image, double Resolution,
 
 /// <summary>One argument of a <c>cross-fade()</c>: an image or, when <see cref="Image"/> is null, a color, with its computed percentage (CSS Images 4 §2.6).</summary>
 internal readonly record struct CrossFadeItem(ImageSpec? Image, ColorValue Color, double Percent);
+
+internal enum ViewBoxKind : byte
+{
+    None,
+    Inset,
+    Rect,
+    Xywh,
+}
+
+// `object-view-box` (CSS Images 4): a <basic-shape-rect> over the natural size. The four values are in the order the function takes them.
+internal readonly record struct ViewBoxSpec(ViewBoxKind Kind, Length A, Length B, Length C, Length D)
+{
+    public ViewBoxSpec Scaled(double f) => Kind == ViewBoxKind.None ? this : new ViewBoxSpec(Kind, A.Scaled(f), B.Scaled(f), C.Scaled(f), D.Scaled(f));
+
+    // The view box inside content of the given natural size. False when it is none or has no area, and the content is then shown whole.
+    public bool TryResolve(double width, double height, out Rect box)
+    {
+        double x, y, w, h;
+        switch (Kind)
+        {
+            case ViewBoxKind.Inset:
+                x = D.Resolve(width);
+                y = A.Resolve(height);
+                w = width - x - B.Resolve(width);
+                h = height - y - C.Resolve(height);
+                break;
+            case ViewBoxKind.Rect:
+                // CSS Shapes 1: the edges are measured from the top and left; auto is that side's own edge.
+                x = D.Kind == LengthKind.Auto ? 0 : D.Resolve(width);
+                y = A.Kind == LengthKind.Auto ? 0 : A.Resolve(height);
+                w = (B.Kind == LengthKind.Auto ? width : B.Resolve(width)) - x;
+                h = (C.Kind == LengthKind.Auto ? height : C.Resolve(height)) - y;
+                break;
+            case ViewBoxKind.Xywh:
+                x = A.Resolve(width);
+                y = B.Resolve(height);
+                w = C.Resolve(width);
+                h = D.Resolve(height);
+                break;
+            default:
+                box = default;
+                return false;
+        }
+
+        box = new Rect(x, y, w, h);
+        return w > 0 && h > 0 && double.IsFinite(x) && double.IsFinite(y) && double.IsFinite(w) && double.IsFinite(h);
+    }
+
+    public string ToCss() => Kind switch
+    {
+        ViewBoxKind.Inset => "inset(" + A.ToCss() + " " + B.ToCss() + " " + C.ToCss() + " " + D.ToCss() + ")",
+        ViewBoxKind.Rect => "rect(" + A.ToCss() + " " + B.ToCss() + " " + C.ToCss() + " " + D.ToCss() + ")",
+        ViewBoxKind.Xywh => "xywh(" + A.ToCss() + " " + B.ToCss() + " " + C.ToCss() + " " + D.ToCss() + ")",
+        _ => "none",
+    };
+}

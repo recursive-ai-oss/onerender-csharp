@@ -48,6 +48,8 @@ internal static class CounterStyles
 
     private static Dictionary<string, Style> Styles => _styles ??= Parse(CounterStyleDefinitions.Text);
 
+    internal static bool IsPredefined(string name) => Styles.ContainsKey(name);
+
     /// <summary>
     /// Appends <paramref name="value"/> in <paramref name="style"/> without the style's prefix and suffix (CSS Counter Styles 3 section 3.2: range check,
     /// system, negative sign, padding, fallback). An unknown style falls back to decimal, as the spec says for a name that is not a counter style.
@@ -388,6 +390,10 @@ internal static class CounterStyles
 
     // CSS Counter Styles 3 section 7.3: disclosure-closed points toward the inline end (the block end in a vertical mode, where text reads
     // downward: down for ltr, up for rtl); disclosure-open points down in a horizontal mode and toward the block end in a vertical one.
+    /// <summary>Whether a style name is one of the two disclosure styles (CSS Counter Styles 3 section 7.3).</summary>
+    internal static bool IsDisclosure(string type) =>
+        type.Equals("disclosure-open", StringComparison.OrdinalIgnoreCase) || type.Equals("disclosure-closed", StringComparison.OrdinalIgnoreCase);
+
     private static Style Disclosure(bool open, int mode, Style basis)
     {
         bool rtl = (mode & 1) != 0, vertical = (mode & 2) != 0, verticalRl = (mode & 4) != 0;

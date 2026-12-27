@@ -1,0 +1,20 @@
+<!doctype html><html lang="en"><body><div id=o></div>
+<script>
+var words=['programming','extraordinarily','international','internationalization','photographically','uncharacteristically','representatives','administration','documentation','complicated','hyphenation','computer','beautiful','something','information','government','development','understanding'];
+var langs={en:words, de:['Donaudampfschifffahrtsgesellschaft','Kaffeemaschine','Verantwortlichkeit','Bundesgesetzblatt','Silbentrennung','Entwicklungsgeschichte'], fr:['anticonstitutionnellement','extraordinairement','développement','gouvernement','information'], es:['desarrollo','extraordinariamente','información','gobierno'], it:['sviluppo','extraordinariamente','informazione','governo'], pt:['desenvolvimento','extraordinariamente','informação'], nl:['ontwikkeling','informatie','regering'], ru:['программирование','информация','правительство'], pl:['programowanie','rozwiązanie'], sv:['programmering','information'], da:['programmering'], fi:['ohjelmointi','kehitysyhteistyö'], cs:['programování','rozvoj'], tr:['programlama','bilgisayar'], el:['προγραμματισμός'], hu:['programozás','fejlesztés'],uk:['програмування','інформація'], ca:['programació'], 'en-GB':['programming','extraordinarily'], 'pt-BR':['desenvolvimento'], 'de-CH':['Kaffeemaschine']};
+var res=[];
+for (var lang in langs){
+ for (var wd of langs[lang]){
+  var d=document.createElement('div'); d.lang=lang; d.style.cssText='position:absolute;left:0;top:0;hyphens:auto;font:20px Liberation Serif;word-break:normal;overflow-wrap:normal';
+  document.body.appendChild(d); var t=document.createTextNode(wd); d.appendChild(t);
+  var pts={};
+  for (var w=8; w<=400; w+=1){
+    d.style.width=w+'px'; var r=document.createRange(); var top0=null; var prevTop=null;
+    for (var i=0;i<wd.length;i++){ r.setStart(t,i); r.setEnd(t,i+1); var rc=r.getClientRects()[0]; if(!rc) continue; if(prevTop!==null && rc.top>prevTop+2){ pts[i]=1; } prevTop=rc.top; }
+  }
+  res.push(lang+' '+wd+' '+wd.length+' '+Object.keys(pts).join(','));
+  d.remove();
+ }
+}
+document.getElementById('o').setAttribute('data-out',res.join('\n'));
+</script></body></html>

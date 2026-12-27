@@ -8,13 +8,39 @@ namespace OneRender.Text;
 /// The host's way to supply font files for <c>@font-face</c> rules. The engine never fetches: it asks the resolver, which
 /// may read a file, a bundle, a cache or the network, however the host likes.
 /// </summary>
+/// <remarks>
+/// Layout of very deeply nested content may continue on a further thread while the calling thread waits, so this may be called on
+/// another thread than the one that called the engine (see docs/untrusted-input.md).
+/// </remarks>
 public interface IFontResourceResolver
 {
     /// <summary>Returns the bytes of a font resource.</summary>
     /// <param name="url">The URL exactly as written in the <c>src</c> descriptor (it may be relative).</param>
     /// <param name="baseUrl">The location of the stylesheet that holds the rule, or null. Resolve <paramref name="url"/> against it.</param>
-    /// <returns>The file contents, or null when the resource does not exist or cannot be read.</returns>
+    /// <returns>The file contents, or null when the resource does not exist or cannot be read. The array is not copied: it is read for as long
+    /// as the font is in use, so do not change it after returning it.</returns>
     byte[]? LoadFont(string url, string? baseUrl);
+
+    /// <summary>
+    /// Asked when <see cref="LoadFont"/> returned null: true when the file is not there yet. The face then stays loading until
+    /// <see cref="Interaction.InteractivePage.FontArrived"/>. The default is false: the file has failed.
+    /// </summary>
+    /// <param name="url">The URL as written in the <c>src</c> descriptor.</param>
+    /// <param name="baseUrl">The location of the stylesheet that holds the rule, or null.</param>
+    /// <returns>Whether to ask again later.</returns>
+    bool IsPending(string url, string? baseUrl) => false;
+
+    /// <summary>
+    /// Asked about a file <see cref="IsPending"/> said is not there yet: true while the block period of its font download timer lasts
+    /// (CSS Fonts 4 section 4.9), when text waiting for it takes its space and is not painted. Only an <see cref="Interaction.InteractivePage"/>
+    /// asks, and never for <c>font-display: swap</c>. Call <see cref="Interaction.InteractivePage.FontBlockEnded"/> when an answer turns false.
+    /// The default is false: the fallback is painted at once.
+    /// </summary>
+    /// <param name="url">The URL as written in the <c>src</c> descriptor.</param>
+    /// <param name="baseUrl">The location of the stylesheet that holds the rule, or null.</param>
+    /// <param name="display">The <c>font-display</c> of the rule, which says how long the block period is.</param>
+    /// <returns>Whether the text is still to be left unpainted.</returns>
+    bool IsBlocking(string url, string? baseUrl, FontDisplay display) => false;
 }
 
 /// <summary>Maps generic keywords and well-known family names to a registered family. The fonts package supplies one for its fonts.</summary>
@@ -41,7 +67,22 @@ public sealed class SystemFontFace
     /// <param name="postScriptName">The PostScript name, used by <c>local()</c>; may be null.</param>
     /// <param name="load">Reads the font file; returns null when it cannot be read.</param>
     public SystemFontFace(string family, float weight, FontStyleKind style, float stretch, string? fullName, string? postScriptName, Func<byte[]?> load)
+        : this(family, weight, style, stretch, fullName, postScriptName, load, 0)
     {
+    }
+
+    /// <summary>Describes an installed face that may sit in a font collection (<c>.ttc</c>/<c>.otc</c>).</summary>
+    /// <param name="family">The family name.</param>
+    /// <param name="weight">The weight, 1 to 1000.</param>
+    /// <param name="style">The style kind.</param>
+    /// <param name="stretch">The stretch as a percentage.</param>
+    /// <param name="fullName">The full font name, used by <c>local()</c>; may be null.</param>
+    /// <param name="postScriptName">The PostScript name, used by <c>local()</c>; may be null.</param>
+    /// <param name="load">Reads the whole font file (the collection when it is one); returns null when it cannot be read.</param>
+    /// <param name="faceIndex">The zero-based face within a collection; ignored for a single-font file. A negative value is treated as 0.</param>
+    public SystemFontFace(string family, float weight, FontStyleKind style, float stretch, string? fullName, string? postScriptName, Func<byte[]?> load, int faceIndex)
+    {
+        FaceIndex = Math.Max(0, faceIndex);
         ArgumentNullException.ThrowIfNull(family);
         ArgumentNullException.ThrowIfNull(load);
         Family = family;
@@ -71,6 +112,16 @@ public sealed class SystemFontFace
     /// <summary>The PostScript name.</summary>
     public string? PostScriptName { get; }
 
+    /// <summary>The face within a font collection; 0 for a single-font file.</summary>
+    public int FaceIndex { get; }
+
+    /// <summary>
+    /// Names the font file the face is in (its path, for example). Faces of one catalog that share a non-null key share one in-memory copy of
+    /// the file while any of them is alive, so a collection of many faces (Apple Color Emoji is 190 MB) is read once, not once per face.
+    /// Default null: every face reads its own copy.
+    /// </summary>
+    public string? FileKey { get; init; }
+
     internal byte[]? Load() => _load();
 }
 
@@ -78,6 +129,12 @@ public sealed class SystemFontFace
 /// Opt-in access to the fonts installed on the host. Off by default: output that uses only the packaged fonts is identical on
 /// every machine, and a provider gives that up. The host implements this; the engine never reads the file system itself.
 /// </summary>
+/// <remarks>
+/// Layout of very deeply nested content may continue on a further thread while the calling thread waits, so this may be called on
+/// another thread than the one that called the engine (see docs/untrusted-input.md). A drawing backend asks it too, for the characters of
+/// SVG text that the packaged fonts lack, from the thread that draws, which may be several at once
+/// (<c>ImageStore.ResolveAll</c>).
+/// </remarks>
 public interface ISystemFontProvider
 {
     /// <summary>Lists the installed faces of a family.</summary>
@@ -94,6 +151,39 @@ public interface ISystemFontProvider
     /// <param name="codePoint">The Unicode scalar value.</param>
     /// <returns>A face, or null.</returns>
     SystemFontFace? FindFallback(int codePoint);
+
+    /// <summary>Finds an installed face for a character, preferring the face that suits a language (for Han characters, Japanese against Chinese or Korean forms).</summary>
+    /// <param name="codePoint">The Unicode scalar value.</param>
+    /// <param name="language">The BCP 47 language tag of the text (<c>ja</c>, <c>zh-Hans</c>), or null when none is known.</param>
+    /// <returns>A face, or null. The default implementation ignores the language and calls <see cref="FindFallback(int)"/>.</returns>
+    SystemFontFace? FindFallback(int codePoint, string? language) => FindFallback(codePoint);
+
+    /// <summary>
+    /// Finds an installed face for a character, preferring the one closest to the weight and style of the text (a bold Chinese face for bold
+    /// text). The engine calls this overload. A face lighter than a bold request is emboldened, and an upright one slanted for italic or
+    /// oblique, as <c>font-synthesis</c> allows; a variable face has its weight and slant axes set. None of that applies to a colour font.
+    /// </summary>
+    /// <param name="codePoint">The Unicode scalar value.</param>
+    /// <param name="language">The BCP 47 language tag of the text, or null when none is known.</param>
+    /// <param name="weight">The computed <c>font-weight</c> of the text, 1 to 1000.</param>
+    /// <param name="style">The computed <c>font-style</c> of the text.</param>
+    /// <returns>A face, or null. Return the same instance for the same installed face. The default implementation ignores the weight and
+    /// style and calls <see cref="FindFallback(int, string?)"/>.</returns>
+    SystemFontFace? FindFallback(int codePoint, string? language, float weight, FontStyleKind style) => FindFallback(codePoint, language);
+
+    /// <summary>
+    /// Names the installed colour emoji font (Segoe UI Emoji, Apple Color Emoji, Noto Color Emoji), or null when the host has none.
+    /// The engine asks for it the first time a cluster in emoji presentation (UTS #51 section 4: <c>Emoji_Presentation</c>, a following U+FE0F,
+    /// or an emoji sequence) is shaped and then uses it before any registered text or symbol face that also covers the character; a registered
+    /// colour face is used when this returns null or the face lacks the cluster. A font the author names in <c>font-family</c> still wins.
+    /// </summary>
+    /// <remarks>
+    /// The face may be lazy: <see cref="SystemFontFace"/> reads its file only when the engine first needs a glyph from it, so a host can return a
+    /// description of a 190 MB collection without reading it and an app that never shows an emoji never pays for it. The result is asked for once
+    /// per catalog and kept. The default implementation returns null.
+    /// </remarks>
+    /// <returns>The face, or null.</returns>
+    SystemFontFace? FindColorEmojiFace() => null;
 }
 
 internal enum FaceOrigin : byte
@@ -103,6 +193,28 @@ internal enum FaceOrigin : byte
     System,
 }
 
+// The pending faces some text waits for: it is not painted while one of them is in its block period (CSS Fonts 4 section 4.9).
+internal sealed class FontWait(FaceEntry[] faces)
+{
+    public readonly FaceEntry[] Faces = faces;
+
+    public bool Blocked
+    {
+        get
+        {
+            foreach (FaceEntry e in Faces)
+            {
+                if (e.Blocked)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+    }
+}
+
 internal sealed class FaceEntry
 {
     private enum LoadState : byte
@@ -110,6 +222,7 @@ internal sealed class FaceEntry
         Unloaded,
         Loaded,
         Failed,
+        Pending,
     }
 
     private LoadState _state;
@@ -156,12 +269,23 @@ internal sealed class FaceEntry
     public float AscentOverride = float.NaN;
     public float DescentOverride = float.NaN;
     public float LineGapOverride = float.NaN;
+    public bool RoundLineMetricsUp;
     public FontDisplay Display;
 
     public FontFace? Face { get; private set; }
 
+    // Text that would come from this pending face is kept apart from other text (Held), and is not painted while its block period
+    // lasts (Blocked). Held stays until the face is asked for again, so that a period ending changes paint only, never shaping.
+    public bool Held;
+    public bool Blocked;
+    public string? WaitUrl;
+    public string? WaitBase;
+
     /// <summary>The bytes an <c>@font-face</c> source supplied, kept so a drawing backend can load the same file; null for other faces.</summary>
     public byte[]? Source;
+
+    // The @font-face rule the face came from, with the address its URLs are read against.
+    public string? RuleText;
 
     public static FaceEntry FromFace(int id, string family, FontFace face, float weight, FontStyleKind style, float stretch)
     {
@@ -249,27 +373,68 @@ internal sealed class FaceEntry
             return true;
         }
 
-        if (_state == LoadState.Failed)
+        if (_state is LoadState.Failed or LoadState.Pending)
         {
             return false;
         }
 
+        Waiting = false;
         FontFace? face = owner.LoadFace(this, _data, _rule, _system);
         _data = null;
         if (face is null)
         {
-            _state = LoadState.Failed;
+            _state = Waiting ? LoadState.Pending : LoadState.Failed;
             owner.NoteFaceFailed();
             return false;
         }
 
         Face = face;
         _state = LoadState.Loaded;
+        WidenToWeightAxis(face);
         owner.NoteFaceLoaded();
         return true;
     }
 
+    // An installed variable font is listed as one face at the weight and width of its default instance, but its axes serve every value
+    // they cover (CSS Fonts 4 section 4.4 and 5.3, font-weight and font-stretch: auto). Without this the request's weight and stretch
+    // were clamped to the listed ones, so a bold request drew the regular instance and every stretch the default width.
+    private void WidenToWeightAxis(FontFace face)
+    {
+        if (Origin != FaceOrigin.System || !face.IsVariable)
+        {
+            return;
+        }
+
+        for (int i = 0; i < face.Axes.Count; i++)
+        {
+            if (face.Axes[i].Tag == "wght")
+            {
+                WeightAuto = true;
+            }
+            else if (face.Axes[i].Tag == "wdth")
+            {
+                StretchAuto = true;
+            }
+        }
+    }
+
     public bool IsFailed => _state == LoadState.Failed;
+
+    // Set while loading when the file is not there yet.
+    public bool Waiting;
+
+    // Lets a face that waits for its file ask again; false when it was not waiting.
+    public bool Retry()
+    {
+        if (_state != LoadState.Pending)
+        {
+            return false;
+        }
+
+        _state = LoadState.Unloaded;
+        Held = Blocked = false;
+        return true;
+    }
 
     public FontFaceRule? Rule => _rule;
 
@@ -277,6 +442,7 @@ internal sealed class FaceEntry
     {
         LoadState.Loaded => FontFaceStatus.Loaded,
         LoadState.Failed => FontFaceStatus.Error,
+        LoadState.Pending => FontFaceStatus.Loading,
         _ => FontFaceStatus.Unloaded,
     };
 
@@ -315,7 +481,9 @@ internal sealed class FaceEntry
 
         try
         {
-            return Face!.HasGlyph(codePoint);
+            // A face with a space sets the no-break spaces with it, and one with a hyphen the non-breaking hyphen (OneFont shows them
+            // with those glyphs), so it covers those characters too and the text keeps its own font.
+            return Face!.HasGlyph(codePoint) || (codePoint is 0x00A0 or 0x2007 or 0x202F && Face.HasGlyph(0x20)) || (codePoint == 0x2011 && Face.HasGlyph(0x2010));
         }
         catch (FontFormatException)
         {
@@ -351,6 +519,13 @@ internal sealed class FaceEntry
         float ascent = float.IsNaN(AscentOverride) ? m.Ascent * scale : AscentOverride * size;
         float descent = float.IsNaN(DescentOverride) ? m.Descent * scale : DescentOverride * size;
         float gap = float.IsNaN(LineGapOverride) ? m.LineGap * scale : LineGapOverride * size;
+        if (RoundLineMetricsUp)
+        {
+            ascent = MathF.Ceiling(ascent);
+            descent = MathF.Ceiling(descent);
+            gap = MathF.Ceiling(gap);
+        }
+
         return new FontMetricsInfo(
             size, ascent, descent, gap,
             m.XHeight * scale, m.CapHeight * scale,

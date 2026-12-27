@@ -84,4 +84,35 @@ public class ScrollIntoViewNearestTests
         Assert.False(page.ScrollIntoView(page.NodeOf(Find(doc.Root, "t"))));
         Assert.Equal(90, page.Layout.ScrollTop(inner));
     }
+
+    // The offsets are what scrollIntoViewIfNeeded() gives in a browser: the row is 40px tall at 500px in a 200px scrollport.
+    [Theory]
+    [InlineData(400, true, 400)] // inside: stays
+    [InlineData(520, true, 500)] // partly inside: the least scroll
+    [InlineData(320, true, 340)]
+    [InlineData(0, true, 420)] // outside: centred
+    [InlineData(0, false, 340)] // outside, not centring: the nearest edge
+    public void OnlyIfNeededKeepsWhatIsInSight(double from, bool center, double to)
+    {
+        MutableDocument doc = MutableDocument.Parse("<!DOCTYPE html><body style='margin:0'><div id=s style='height:200px;overflow:auto'>"
+            + "<div style='height:500px'></div><div id=a style='height:40px'></div><div style='height:500px'></div></div></body>");
+        InteractivePage page = InteractivePage.Create(doc, new HtmlPageOptions(FontProviders.CreateDefault()) { ViewportWidth = 400, ViewportHeight = 400 });
+        MutableNode scroller = Find(doc.Root, "s");
+        page.ScrollTo(scroller, new ScrollToOptions { Top = from });
+        ScrollLogicalPosition wanted = center ? ScrollLogicalPosition.Center : ScrollLogicalPosition.Nearest;
+        page.ScrollIntoView(Find(doc.Root, "a"), new ScrollIntoViewOptions { Block = wanted, Inline = wanted, OnlyIfNeeded = true });
+        Assert.Equal(to, page.Layout.ScrollTop(scroller));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("overflow:auto")]
+    public void TheViewportDoesNotScrollForATargetInAFixedBox(string overflow)
+    {
+        MutableDocument doc = MutableDocument.Parse("<!DOCTYPE html><html id=h><body style='margin:0'><div style='position:fixed;top:57px;height:300px;width:200px;" + overflow + "'>"
+            + "<div style='height:200px'></div><a id=a href=#>x</a><div style='height:800px'></div></div><div style='height:3000px'></div></body>");
+        InteractivePage page = InteractivePage.Create(doc, new HtmlPageOptions(FontProviders.CreateDefault()) { ViewportWidth = 400, ViewportHeight = 400 });
+        page.ScrollIntoView(Find(doc.Root, "a"), default(ScrollIntoViewOptions));
+        Assert.Equal(0, page.Layout.ScrollTop(Find(doc.Root, "h")));
+    }
 }

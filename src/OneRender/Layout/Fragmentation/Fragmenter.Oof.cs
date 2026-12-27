@@ -23,21 +23,147 @@ internal sealed partial class Fragmenter
     }
 
     private const int MaxIntervals = 256;
-    private readonly Interval[] _ivCur = new Interval[MaxIntervals];
+    private static void Put(ref Interval[] list, int at, in Interval interval)
+    {
+        if (at == list.Length)
+        {
+            Array.Resize(ref list, Math.Clamp(at * 2, 8, MaxIntervals));
+        }
+
+        list[at] = interval;
+    }
+
+    private Interval[] _ivCur = []; // grown up to MaxIntervals
     private int _ivCurN;
     private Interval[] _ivUse = [];
     private Interval[] _ivSeen = [];
     private int _ivUseN, _ivSeenN;
 
     // The intervals of the box being balanced, as the planner sees them.
-    private readonly Interval[] _balIv = new Interval[MaxIntervals];
+    private Interval[] _balIv = []; // grown up to MaxIntervals
     private int _balIvN;
     private double _balRowStart;
+
+    // Lets go of the tree the last fragmentation worked on; every use sets it again first.
+    internal void ReleaseTree() => _t = null!;
 
     internal void ResetHints()
     {
         _ivUseN = 0;
         _ivSeenN = 0;
+        _chUse.Clear();
+        _chSeen.Clear();
+        _chWanted.Clear();
+        _nestedDidNotFit = false;
+        _uhUse.Clear();
+        _uhSeen.Clear();
+    }
+
+    // A balanced container picks its column height when it is planned, after the containers nested in it were cut into rows as tall as
+    // that height. The first layout pass leaves those uncut, a second cuts them into an even share of the content per column, and
+    // later ones into the height that balancing then found. Uncut is the height of the first pass, which is used again when content
+    // that cannot break does not fit the share.
+    private readonly record struct ColumnHint(int Box, double Height, double Uncut, bool GaveUp);
+
+    private readonly List<ColumnHint> _chUse = [];
+    private readonly List<ColumnHint> _chSeen = [];
+    private readonly List<int> _chWanted = [];
+    private bool _nestedDidNotFit;
+
+    // The column height the last pass found for a balanced container, or NaN; asking makes this pass report it.
+    internal double BalancedColumnHeight(int box)
+    {
+        if (!_chWanted.Contains(box) && _chWanted.Count < MaxIntervals)
+        {
+            _chWanted.Add(box);
+        }
+
+        foreach (ColumnHint hint in _chUse)
+        {
+            if (hint.Box == box)
+            {
+                return hint.Height;
+            }
+        }
+
+        return double.NaN;
+    }
+
+    internal void NoteColumnHeight(int box, double planned, double evenShare)
+    {
+        if (!_chWanted.Remove(box))
+        {
+            return;
+        }
+
+        bool didNotFit = _nestedDidNotFit;
+        _nestedDidNotFit = false;
+        var next = new ColumnHint(box, evenShare, planned, false);
+        foreach (ColumnHint last in _chUse)
+        {
+            if (last.Box == box)
+            {
+                next = didNotFit || last.GaveUp ? last with { Height = last.Uncut, GaveUp = true } : last with { Height = planned };
+            }
+        }
+
+        if (!(next.Height >= 1) || double.IsInfinity(next.Height))
+        {
+            return;
+        }
+
+        for (int i = 0; i < _chSeen.Count; i++)
+        {
+            if (_chSeen[i].Box == box)
+            {
+                _chSeen[i] = next;
+                return;
+            }
+        }
+
+        _chSeen.Add(next);
+    }
+
+    // A flex or grid container in balanced columns is unfolded for the column height of the plan before, which what the unfolding
+    // pushes down can make taller. A later layout pass then unfolds it for the height balancing ended with.
+    private readonly List<(int Box, double Height)> _uhUse = [];
+    private readonly List<(int Box, double Height)> _uhSeen = [];
+    private double _ufH;
+    private bool _ufTooTall;
+
+    private double UnfoldHeight(int box)
+    {
+        foreach ((int b, double h) in _uhUse)
+        {
+            if (b == box)
+            {
+                return h;
+            }
+        }
+
+        return double.NaN;
+    }
+
+    private void NoteUnfoldHeight(int box, double used, double final, bool overflows)
+    {
+        if (!(final >= 1) || double.IsInfinity(final) || ((!overflows || Math.Abs(final - used) <= Eps) && double.IsNaN(UnfoldHeight(box))))
+        {
+            return;
+        }
+
+        for (int i = 0; i < _uhSeen.Count; i++)
+        {
+            if (_uhSeen[i].Box == box)
+            {
+                _uhSeen[i] = (box, final);
+                return;
+            }
+        }
+
+        if (_uhSeen.Count < MaxIntervals)
+        {
+            _uhSeen.Add((box, final));
+        }
     }
 
     // Loads the positioned-box intervals of a box for balancing one row: all of them (from < 0), or the ones that start inside the strip range [from, to).
@@ -49,7 +175,7 @@ internal sealed partial class Fragmenter
         {
             if (_ivUse[i].Box == box && (from < 0 || (_ivUse[i].Start >= from - Eps && _ivUse[i].Start < to - Eps)))
             {
-                _balIv[_balIvN++] = _ivUse[i];
+                Put(ref _balIv, _balIvN++, _ivUse[i]);
             }
         }
     }
@@ -94,6 +220,25 @@ internal sealed partial class Fragmenter
         Array.Copy(_ivSeen, _ivUse, _ivSeenN);
         _ivUseN = _ivSeenN;
         _ivSeenN = 0;
+        changed |= _chSeen.Count != _chUse.Count;
+        for (int i = 0; !changed && i < _chSeen.Count; i++)
+        {
+            changed = _chSeen[i] != _chUse[i];
+        }
+
+        _chUse.Clear();
+        _chUse.AddRange(_chSeen);
+        _chSeen.Clear();
+        _chWanted.Clear();
+        changed |= _uhSeen.Count != _uhUse.Count;
+        for (int i = 0; !changed && i < _uhSeen.Count; i++)
+        {
+            changed = _uhSeen[i] != _uhUse[i];
+        }
+
+        _uhUse.Clear();
+        _uhUse.AddRange(_uhSeen);
+        _uhSeen.Clear();
         return changed;
     }
 
@@ -154,16 +299,23 @@ internal sealed partial class Fragmenter
             Rect r = _t.BorderBoxOf(node);
             double nodeTop = top + r.Y;
             bool childCb = cb, childClip = clip;
+            if (!clip && _kind == FragmentationKind.Column && sp > 0 && (FragmentKind)_t.KindOf(node) == FragmentKind.Column
+                && r.Bottom > _t.BorderBoxOf(_oofNode[sp - 1]).Height + Eps)
+            {
+                // A nested container whose positioned content made further rows reaches into the columns after its own.
+                _oofEnd = Math.Max(_oofEnd, nodeTop + r.Height);
+            }
+
             if ((FragmentKind)_t.KindOf(node) == FragmentKind.Box)
             {
                 Box b = _boxes.Make(_t.BoxOf(node));
                 ref readonly ComputedValues v = ref b.Values;
                 bool abs = IsAbsolute(b);
-                if (!clip && v.Position != PositionKind.Relative && v.Position != PositionKind.Sticky && ((!abs && b.Level == BoxLevel.Block && (_kind == FragmentationKind.Page || (_heightDefinite && OverflowsParent(node, top, nodeTop + r.Height) && !IsMono(node, b)))) || (abs && cb && v.Position != PositionKind.Fixed && (!IsMono(node, b) || (_kind == FragmentationKind.Page && v.Position == PositionKind.Absolute && v.Contain != 0 && v.OverflowY == OverflowKind.Visible)) && !ParentIsFlexOrGrid(node))))
+                if (!clip && v.Position != PositionKind.Relative && v.Position != PositionKind.Sticky && ((!abs && b.Level == BoxLevel.Block && (_kind == FragmentationKind.Page || (_heightDefinite && OverflowsParent(node, top, nodeTop + r.Height) && !IsMono(node, b)))) || (abs && cb && v.Position != PositionKind.Fixed && (!IsMono(node, b) || (_kind == FragmentationKind.Page && v.Position == PositionKind.Absolute && v.Contain != 0 && v.OverflowY == OverflowKind.Visible)) && !ParentUnfolded(node))))
                 {
                     // In-flow boxes that overflow a fixed-height parent are printed on the pages after it, like abspos boxes (Break 3 §5.1).
                     double h = r.Height;
-                    if (abs && v.OverflowY == OverflowKind.Visible)
+                    if (abs && !ClipsBlockOverflow(b))
                     {
                         h = Math.Max(h, _t.OverflowOf(node).Bottom);
                     }
@@ -176,11 +328,11 @@ internal sealed partial class Fragmenter
 
                     if (abs && _ivCurN < MaxIntervals)
                     {
-                        _ivCur[_ivCurN++] = new Interval { Start = nodeTop, End = nodeTop + h, Mono = Monolithic(b) };
+                        Put(ref _ivCur, _ivCurN++, new Interval { Start = nodeTop, End = nodeTop + h, Mono = Monolithic(b) });
                     }
                 }
 
-                if (v.OverflowY != OverflowKind.Visible || (_kind == FragmentationKind.Column && IsMono(node, b)))
+                if (ClipsBlockOverflow(b) || (_kind == FragmentationKind.Column && IsMono(node, b)))
                 {
                     // What a monolithic box holds is part of it: it never makes fragmentainers of its own.
                     childClip = true;

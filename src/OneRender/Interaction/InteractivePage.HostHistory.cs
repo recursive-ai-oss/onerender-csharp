@@ -1,3 +1,4 @@
+using OneRender.Forms;
 using OneRender.Layout;
 using RecursiveAI.OneHtml;
 using RecursiveAI.OneHtml.Mutation;
@@ -138,7 +139,33 @@ public sealed partial class InteractivePage
         }
     }
 
+    private static bool HasHostHistory(List<HostHistoryEntry> from, MutableNode host)
+    {
+        for (int i = from.Count - 1; i >= 0; i--)
+        {
+            if (!from[i].Host.IsStale && from[i].Host.Equals(host))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private InputOutcome HostHistoryStep(bool redo, double time, CancellationToken ct)
+    {
+        _hostEditDepth++;
+        try
+        {
+            return HostHistoryStepCore(redo, time, ct);
+        }
+        finally
+        {
+            _hostEditDepth--;
+        }
+    }
+
+    private InputOutcome HostHistoryStepCore(bool redo, double time, CancellationToken ct)
     {
         if (!TryHostContext(out HostCtx c))
         {
@@ -148,8 +175,15 @@ public sealed partial class InteractivePage
         _lastTime = Math.Max(_lastTime, time);
         _goalX = double.NaN;
         string type = redo ? "historyRedo" : "historyUndo";
-        // Always asked, even with nothing to undo: an editor with its own history cancels it and does the work itself.
-        if (!FireHostInput("beforeinput", true, type, null, false, c.HostNode, time))
+        // Asked only when the host has a step to undo or redo, as browsers do: with an empty history nothing is fired and no edit follows.
+        if (!HasHostHistory(redo ? _redoStack : _undoStack, c.Host))
+        {
+            return InputOutcome.None;
+        }
+
+        // The range is the selection the step will act around (Input Events 2 leaves it to the user agent; browsers report the selection).
+        StaticRange[]? ranges = c.Start.Node.IsNull || c.End.Node.IsNull ? null : new StaticRange[] { new(new BoundaryPoint(c.Start.Node, c.Start.Offset), new BoundaryPoint(c.End.Node, c.End.Offset)) };
+        if (!FireHostInput("beforeinput", true, type, null, false, c.HostNode, time, ranges))
         {
             return InputOutcome.DefaultPrevented | FlushStates(ct);
         }
@@ -218,18 +252,39 @@ public sealed partial class InteractivePage
 
     /// <summary>
     /// <c>document.execCommand</c> for the commands editors still call (UI Events execCommand draft): <c>insertText</c> (with
-    /// <paramref name="value"/>), <c>delete</c>, <c>forwardDelete</c>, <c>insertParagraph</c>, <c>insertLineBreak</c>, <c>selectAll</c>,
-    /// <c>undo</c>, <c>redo</c> and the formatting commands <c>bold</c>, <c>italic</c>, <c>underline</c>, <c>strikeThrough</c>, <c>superscript</c> and <c>subscript</c> (see <see cref="ApplyFormat(TextFormat, double, CancellationToken)"/>). Command names compare without regard to case. Editing commands act on the selection of the editing host
+    /// <paramref name="value"/>, where a line feed makes a paragraph), <c>insertHTML</c>, <c>insertImage</c> (with the address as <paramref name="value"/>), <c>defaultParagraphSeparator</c> (<c>div</c> or <c>p</c>, anywhere on the page), <c>delete</c>, <c>forwardDelete</c>, <c>insertParagraph</c>, <c>insertLineBreak</c>, <c>selectAll</c>,
+    /// <c>undo</c>, <c>redo</c>, <c>styleWithCSS</c>, the inline formatting commands <c>bold</c>, <c>italic</c>, <c>underline</c>, <c>strikeThrough</c>, <c>superscript</c>, <c>subscript</c>, <c>foreColor</c>, <c>backColor</c>, <c>hiliteColor</c>, <c>fontName</c>, <c>fontSize</c>, <c>createLink</c>, <c>unlink</c> and <c>removeFormat</c>, and the block commands <c>justifyLeft</c>, <c>justifyRight</c>, <c>justifyCenter</c>, <c>justifyFull</c>, <c>indent</c>, <c>outdent</c>, <c>insertOrderedList</c>, <c>insertUnorderedList</c>, <c>formatBlock</c> and <c>insertHorizontalRule</c>. Command names compare without regard to case. Editing commands act on the selection of the editing host
     /// the selection is in and run the same <c>beforeinput</c> and <c>input</c> sequence as the keys.
     /// </summary>
     /// <param name="commandId">The command name.</param>
-    /// <param name="value">The argument; the text for <c>insertText</c>, ignored by the others. Null is the empty string.</param>
+    /// <param name="value">The argument: the text, markup, address or element name of the commands above that take one. Null is the empty string.</param>
     /// <param name="outcome">What changed on the page, as for a key.</param>
     /// <param name="cancellationToken">Cancels the relayout.</param>
+    /// <remarks>A formatting or block command does nothing in a host of more than 10,000 nodes or 200 levels.</remarks>
     /// <returns>False when the command is not supported, the selection is not in an editing host (except <c>selectAll</c>), a listener canceled <c>beforeinput</c>, or the command had nothing to do; true when it ran.</returns>
     public bool ExecCommand(string commandId, string? value, out InputOutcome outcome, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(commandId);
+        // A command run by a listener of another command's events does nothing.
+        if (_scriptCommand > 0)
+        {
+            outcome = InputOutcome.None;
+            return false;
+        }
+
+        _scriptCommand++;
+        try
+        {
+            return ExecCommandCore(commandId, value, out outcome, cancellationToken);
+        }
+        finally
+        {
+            _scriptCommand--;
+        }
+    }
+
+    private bool ExecCommandCore(string commandId, string? value, out InputOutcome outcome, CancellationToken cancellationToken)
+    {
         double t = _lastTime;
         outcome = InputOutcome.None;
         if (commandId.Equals("selectAll", StringComparison.OrdinalIgnoreCase))
@@ -250,17 +305,32 @@ public sealed partial class InteractivePage
             return outcome != InputOutcome.None;
         }
 
+        if (commandId.Equals("defaultParagraphSeparator", StringComparison.OrdinalIgnoreCase))
+        {
+            return SetParagraphSeparator(value);
+        }
+
         if (commandId.Equals("insertText", StringComparison.OrdinalIgnoreCase))
         {
-            outcome = string.IsNullOrEmpty(value) ? InputOutcome.None : HostInsertText(value, "insertText", t, cancellationToken);
+            // A focused text control is what the command is about, also where it is marked as an editing host.
+            outcome = string.IsNullOrEmpty(value) ? InputOutcome.None
+                : Active() is not null ? RunEdit(s => s.Insert(_editHost!, value, "insertText", value, TextEditor.EditKind.Typing, t), t, cancellationToken)
+                : HostInsertCommandText(value, t, cancellationToken);
         }
-        else if (commandId.Equals("delete", StringComparison.OrdinalIgnoreCase))
+        else if (commandId.Equals("insertHTML", StringComparison.OrdinalIgnoreCase))
         {
-            outcome = HostDelete(false, false, t, cancellationToken);
+            outcome = HostInsertHtml(value ?? string.Empty, t, cancellationToken);
         }
-        else if (commandId.Equals("forwardDelete", StringComparison.OrdinalIgnoreCase))
+        else if (commandId.Equals("insertImage", StringComparison.OrdinalIgnoreCase))
         {
-            outcome = HostDelete(true, false, t, cancellationToken);
+            outcome = string.IsNullOrEmpty(value) ? InputOutcome.None : HostInsertImage(value, t, cancellationToken);
+        }
+        else if (commandId.Equals("delete", StringComparison.OrdinalIgnoreCase) || commandId.Equals("forwardDelete", StringComparison.OrdinalIgnoreCase))
+        {
+            // The command runs, as browsers report it, also where nothing lies in its direction.
+            bool host = TryHostContext(out _);
+            outcome = HostDelete(commandId.Length > "delete".Length, false, t, cancellationToken);
+            return host && (outcome & InputOutcome.DefaultPrevented) == 0;
         }
         else if (commandId.Equals("insertParagraph", StringComparison.OrdinalIgnoreCase))
         {
@@ -270,9 +340,15 @@ public sealed partial class InteractivePage
         {
             outcome = HostInsertLineBreak(t, cancellationToken);
         }
-        else if (FormatByName(commandId) is { } format)
+        else if (commandId.Equals("styleWithCSS", StringComparison.OrdinalIgnoreCase))
         {
-            outcome = HostFormatEdit(format, t, cancellationToken);
+            _editing.StyleWithCss = !string.Equals(value, "false", StringComparison.OrdinalIgnoreCase);
+            return true;
+        }
+        else if (commandId.ToLowerInvariant() is { } command && (EditingCommands.IsInlineCommand(command) || EditingCommands.IsBlockCommand(command)))
+        {
+            outcome = HostCommand(command, value ?? string.Empty, t, out bool ran, cancellationToken);
+            return ran && (outcome & InputOutcome.DefaultPrevented) == 0;
         }
         else if (commandId.Equals("undo", StringComparison.OrdinalIgnoreCase))
         {
@@ -285,15 +361,6 @@ public sealed partial class InteractivePage
 
         return outcome != InputOutcome.None && (outcome & InputOutcome.DefaultPrevented) == 0;
     }
-
-    private static TextFormat? FormatByName(string id) =>
-        id.Equals("bold", StringComparison.OrdinalIgnoreCase) ? TextFormat.Bold
-        : id.Equals("italic", StringComparison.OrdinalIgnoreCase) ? TextFormat.Italic
-        : id.Equals("underline", StringComparison.OrdinalIgnoreCase) ? TextFormat.Underline
-        : id.Equals("strikeThrough", StringComparison.OrdinalIgnoreCase) ? TextFormat.StrikeThrough
-        : id.Equals("superscript", StringComparison.OrdinalIgnoreCase) ? TextFormat.Superscript
-        : id.Equals("subscript", StringComparison.OrdinalIgnoreCase) ? TextFormat.Subscript
-        : null;
 
     /// <summary><see cref="ExecCommand(string, string?, out InputOutcome, CancellationToken)"/> without the outcome, for a caller that repaints every frame.</summary>
     /// <param name="commandId">The command name.</param>

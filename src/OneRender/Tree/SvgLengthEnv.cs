@@ -1,3 +1,4 @@
+using System;
 using System.Globalization;
 using System.Text;
 using OneRender.Style;
@@ -20,12 +21,17 @@ internal sealed class SvgLengthEnv
     /// <param name="env">The viewport and the root element's font, as the page's styles were computed under.</param>
     /// <param name="svgFontSize">The svg element's computed font size, in unzoomed px.</param>
     /// <param name="svgLineHeight">The svg element's used line height, in unzoomed px.</param>
-    public SvgLengthEnv(in ComputeEnvironment env, double svgFontSize, double svgLineHeight)
+    /// <param name="zoom">The svg element's effective zoom.</param>
+    public SvgLengthEnv(in ComputeEnvironment env, double svgFontSize, double svgLineHeight, double zoom = 1)
     {
+        Zoom = zoom;
         _env = env;
         _svgFontSize = svgFontSize;
         _svgLineHeight = svgLineHeight;
     }
+
+    /// <summary>The svg element's effective CSS zoom.</summary>
+    public double Zoom { get; }
 
     /// <summary>The font size an element without a computed one of its own has.</summary>
     public double FontSize => _svgFontSize;
@@ -48,8 +54,8 @@ internal sealed class SvgLengthEnv
             RootCapRatio = _env.RootCapRatio,
             RootChRatio = _env.RootChRatio,
             RootIcRatio = _env.RootIcRatio,
-            ViewportWidth = _env.ViewportWidth,
-            ViewportHeight = _env.ViewportHeight,
+            ViewportWidth = Math.Max(0, _env.ViewportWidth - _env.RootGutterWidth),
+            ViewportHeight = Math.Max(0, _env.ViewportHeight - _env.RootGutterHeight),
         };
     }
 

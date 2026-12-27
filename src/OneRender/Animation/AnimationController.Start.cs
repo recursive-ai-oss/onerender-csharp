@@ -11,7 +11,7 @@ internal sealed partial class AnimationController
     // ------------------------------------------------------------------------------------------------------------ animations
 
     /// <summary>Matches <c>animation-name</c> and its companions against the running animations (CSS Animations 1 §3.2).</summary>
-    private void UpdateAnimations(StyledTree tree, ElementEffects e, int node, in ComputedValues after, double now)
+    private void UpdateAnimations(StyledTree tree, ElementEffects e, int node, in ComputedValues after, double now, bool keyframesMayDiffer = false)
     {
         foreach (AnimationInstance a in e.Animations)
         {
@@ -50,6 +50,12 @@ internal sealed partial class AnimationController
 
             if (inst is null)
             {
+                if (_keyframeBlocks >= KeyframeBlockLimit)
+                {
+                    ReportKeyframeBlocks(tree);
+                    continue;
+                }
+
                 ComputedStyle? cascade = e.Animations.Count >= MaxAnimationsPerElement ? null : CascadeStyleOf(tree, node);
                 IReadOnlyList<ResolvedKeyframes?>? lists = cascade is null ? null : _styles.GetAnimationKeyframes(cascade);
                 if (lists is null || i >= lists.Count || lists[i] is not { Keyframes.Count: > 0 } resolved)
@@ -57,15 +63,45 @@ internal sealed partial class AnimationController
                     continue;
                 }
 
-                inst = new AnimationInstance { Name = name, StartTime = now, Order = _order++, Owner = this, Key = e.Key, CssKeyframes = resolved };
-                ResolveKeyframes(tree, e, node, inst, resolved, cascade!, in after);
-                ResolveCustomKeyframes(inst, resolved);
+                int blocks = Math.Min(resolved.Keyframes.Count, MaxKeyframes);
+                if (blocks > KeyframeBlockLimit - _keyframeBlocks)
+                {
+                    ReportKeyframeBlocks(tree);
+                    continue;
+                }
+
+                _keyframeBlocks += blocks;
+                inst = new AnimationInstance { Name = name, StartTime = now, Order = _order++, Owner = this, Key = e.Key, CssKeyframes = resolved, KeyframeBlocks = blocks };
+                inst.CountsTree = CountsTree(resolved);
+                if (inst.CountsTree)
+                {
+                    _anyCounts = true;
+                    Recount(tree, node, inst);
+                }
+
+                ResolveKeyframes(tree, e, node, inst, resolved, cascade!, in after, Cancellation);
+                ResolveCustomKeyframes(tree, node, inst, resolved);
+                ResolveSvgKeyframes(tree, e, inst, resolved);
                 if (inst.Tracks.Length == 0 && !HasTimingEffect(inst))
                 {
                     // A rule with no animatable declarations still runs (its events fire), just without values.
                 }
 
                 e.Animations.Add(inst);
+            }
+            else if (((inst.CountsTree && Recount(tree, node, inst)) || keyframesMayDiffer || inst.ContainerW != after.ContainerW || inst.ContainerH != after.ContainerH)
+                && inst.ScriptFrames.Length == 0 && CascadeStyleOf(tree, node) is { } current
+                && _styles.GetAnimationKeyframes(current) is { } again && i < again.Count && again[i] is { Keyframes.Count: > 0 } substituted)
+            {
+                // The values the keyframes were computed from may have changed; times and play state are the animation's own and stay.
+                // The same rule with other values: the count may differ only when the style now names another set of keyframes.
+                int changed = Math.Min(substituted.Keyframes.Count, MaxKeyframes) - inst.KeyframeBlocks;
+                _keyframeBlocks += changed;
+                inst.KeyframeBlocks += changed;
+                inst.CssKeyframes = substituted;
+                ResolveKeyframes(tree, e, node, inst, substituted, current, in after, Cancellation);
+                ResolveCustomKeyframes(tree, node, inst, substituted);
+                ResolveSvgKeyframes(tree, e, inst, substituted);
             }
 
             inst.Seen = true;
@@ -134,6 +170,16 @@ internal sealed partial class AnimationController
         e.Animations.Sort(CompositeOrder);
     }
 
+    private void ReportKeyframeBlocks(StyledTree tree)
+    {
+        // Once for each tree: the elements past the limit are as many as the page likes.
+        if (_keyframeBlocksReported != tree.Diagnostics)
+        {
+            _keyframeBlocksReported = tree.Diagnostics;
+            tree.Diagnostics.Add(DiagnosticKind.LimitExceeded, "more than 200,000 keyframe blocks on animated elements; further animations do not run");
+        }
+    }
+
     /// <summary>The ListIndex of every script animation: after any CSS animation, which the list order of animation-name sorts below it.</summary>
     internal const int ScriptListIndex = 1 << 24;
 
@@ -183,9 +229,11 @@ internal sealed partial class AnimationController
         : text.Equals("accumulate", StringComparison.OrdinalIgnoreCase) ? AnimationComposite.Accumulate
         : AnimationComposite.Replace;
 
-    private static void ResolveKeyframes(StyledTree tree, ElementEffects e, int node, AnimationInstance inst, ResolvedKeyframes resolved, ComputedStyle cascade, in ComputedValues after)
+    private static void ResolveKeyframes(StyledTree tree, ElementEffects e, int node, AnimationInstance inst, ResolvedKeyframes resolved, ComputedStyle cascade, in ComputedValues after, CancellationToken cancellationToken)
     {
         StyleTable table = tree.Styles;
+        inst.ContainerW = after.ContainerW;
+        inst.ContainerH = after.ContainerH;
         int parentNode = tree.ParentOf(node);
         StyleId parent = parentNode >= 0 ? tree.StyleOf(parentNode) : default;
         bool hasParent = parentNode >= 0;
@@ -193,8 +241,8 @@ internal sealed partial class AnimationController
         // the keyframes are computed under the same zoom and the font and line height they resolve against are the unzoomed ones.
         double zoom = after.Zoom;
         string ownZoom = CssText.Number(after.Ext.OwnZoom > 0 ? after.Ext.OwnZoom : 1);
-        ComponentValueList fontSize = CssTree.ParseComponentValueList(CssText.Px(after.FontSize / zoom)).Values;
-        ComponentValueList lineHeight = CssTree.ParseComponentValueList(after.LineHeight.Scaled(1 / zoom).ToCss()).Values;
+        ComponentValueList fontSize = CssTree.ParseComponentValueList(CssText.Px(after.FontSize / zoom), cancellationToken: cancellationToken).Values;
+        ComponentValueList lineHeight = CssTree.ParseComponentValueList(after.LineHeight.Scaled(1 / zoom).ToCss(), cancellationToken: cancellationToken).Values;
         var source = new KeyframeSource();
         IReadOnlyList<ResolvedKeyframe> frames = resolved.Keyframes;
         int count = Math.Min(frames.Count, MaxKeyframes);
@@ -205,6 +253,11 @@ internal sealed partial class AnimationController
         var frameComposite = new AnimationComposite[count];
         for (int b = 0; b < count; b++)
         {
+            if ((b & 63) == 63)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+            }
+
             ResolvedKeyframe frame = frames[b];
             // CSS Animations 2 section 3.5: a keyframe's own animation-composition wins, else the animation's item of the list applies.
             frameComposite[b] = ParseComposite(frame.Composition ?? resolved.Composition);
@@ -237,7 +290,7 @@ internal sealed partial class AnimationController
                     continue;
                 }
 
-                string text = v.Value;
+                string text = Counted(v.Value, inst);
                 if (frame.IsImplicit || (!v.InvalidAtComputedValueTime && text.Equals(cascade.GetComputedValue(name), StringComparison.Ordinal)))
                 {
                     // The element's own value: read from the base style when sampled.
@@ -422,7 +475,7 @@ internal sealed partial class AnimationController
                     return PropertyAnimator.IsAnimatable(id);
                 case TransitionTargetKind.Property when t.Property == id:
                     return true;
-                case TransitionTargetKind.Shorthand when TransitionShorthands.TryExpand(t.Name, out PropertyId[] longs) && Array.IndexOf(longs, id) >= 0:
+                case TransitionTargetKind.Shorthand when TransitionShorthands.TryExpand(t.Name, in v, out PropertyId[] longs) && Array.IndexOf(longs, id) >= 0:
                     return true;
             }
         }
@@ -434,14 +487,16 @@ internal sealed partial class AnimationController
     private void UpdateTransitions(StyledTree tree, ElementEffects e, int node, IReadOnlyDictionary<string, string>? beforeCustom, in ComputedValues before, bool hasBefore, in ComputedValues after, bool configured, double now)
     {
         CancelTransitionsNotIn(e, in after, now);
-        if (!configured || !hasBefore || before.Display.IsNone)
+        // With nothing but zero durations there is nothing to start, but a running transition whose end value is no longer the property's
+        // value is still cancelled (CSS Transitions 1 section 3).
+        if ((!configured && e.Transitions.Count == 0) || !hasBefore || before.Display.IsNone)
         {
             // CSS Transitions 1 §3: an element that was display: none at the previous style change event has no before-change style
             // (it had no boxes), so nothing transitions when it appears.
             return;
         }
 
-        if (!_onlyDisplay)
+        if (!_onlyDisplay && !_onlySlots)
         {
             UpdateCustomTransitions(tree, e, node, beforeCustom, in after, now);
         }
@@ -471,7 +526,7 @@ internal sealed partial class AnimationController
                     Mark((int)t.Property, ti, entryOf);
                     break;
                 case TransitionTargetKind.Shorthand:
-                    if (TransitionShorthands.TryExpand(t.Name, out PropertyId[] longs))
+                    if (TransitionShorthands.TryExpand(t.Name, in after, out PropertyId[] longs))
                     {
                         foreach (PropertyId l in longs)
                         {
@@ -483,6 +538,14 @@ internal sealed partial class AnimationController
             }
         }
 
+        // Mostly nothing differs but what a running transition shows: then only those properties have anything to decide, and the others are
+        // not compared one by one.
+        bool onlyRunning = DiffersOnlyInTransitions(table, e, in before, in after);
+        if (onlyRunning && e.Transitions.Count == 0)
+        {
+            return;
+        }
+
         for (int p = 0; p < Properties.Count; p++)
         {
             if (_propStamp[p] != _propStampValue)
@@ -491,7 +554,12 @@ internal sealed partial class AnimationController
             }
 
             var id = (PropertyId)p;
-            if (_onlyDisplay && id != PropertyId.Display)
+            if ((_onlyDisplay && id != PropertyId.Display) || (onlyRunning && !IsTransitioning(e, id)))
+            {
+                continue;
+            }
+
+            if ((_skipSlots || _onlySlots) && AnchorStyle.SlotOf(id) is null == _onlySlots)
             {
                 continue;
             }
@@ -546,6 +614,38 @@ internal sealed partial class AnimationController
 
             ConsiderTransition(table, e, id, in before, in after, durationMs, delayMs, easing, allowDiscrete, now);
         }
+    }
+
+    private static bool DiffersOnlyInTransitions(StyleTable table, ElementEffects e, in ComputedValues before, in ComputedValues after)
+    {
+        if (e.Transitions.Count == 0)
+        {
+            return ComputedValues.ValueEquals(in before, in after);
+        }
+
+        ComputedValues rest = before;
+        foreach (TransitionInstance t in e.Transitions)
+        {
+            if (t.CustomName is null)
+            {
+                table.CopyProperty(t.Property, ref rest, in after);
+            }
+        }
+
+        return ComputedValues.ValueEquals(in rest, in after);
+    }
+
+    private static bool IsTransitioning(ElementEffects e, PropertyId id)
+    {
+        foreach (TransitionInstance t in e.Transitions)
+        {
+            if (t.CustomName is null && t.Property == id)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static void SpecifiedWidth(ref ComputedValues v, PropertyId id)
@@ -607,7 +707,7 @@ internal sealed partial class AnimationController
         if (source >= 0)
         {
             StyledNode n = previous.FindBySource(source);
-            return n.IsNull ? -1 : n.Index;
+            return n.IsNull ? previous.SvgMotionNodeOf(source) : n.Index;
         }
 
         return node < previous.Count && previous.KindOf(node) == tree.KindOf(node) && string.Equals(previous.TagNameOf(node), tree.TagNameOf(node), StringComparison.Ordinal) ? node : -1;

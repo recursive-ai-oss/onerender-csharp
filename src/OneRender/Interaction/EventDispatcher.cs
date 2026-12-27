@@ -221,14 +221,15 @@ public sealed class EventDispatcher
         }
 
         // Nothing can be listening before the mutable twin exists, and only a click has behaviour of its own: skip the whole path.
-        if (!_bridge.IsLive && !string.Equals(e.Type, "click", StringComparison.Ordinal))
+        bool isClick = string.Equals(e.Type, "click", StringComparison.Ordinal);
+        if (!_bridge.IsLive && !isClick)
         {
             Validate(target);
             return true;
         }
 
         H.EventTargetRef r = Resolve(target);
-        if (!string.Equals(e.Type, "click", StringComparison.Ordinal) && !H.EventDispatcher.HasListeners(r, e.Type))
+        if (!isClick && !H.EventDispatcher.HasListeners(r, e.Type))
         {
             return true;
         }
@@ -238,7 +239,19 @@ public sealed class EventDispatcher
         _depth++;
         try
         {
-            bool ok = H.EventDispatcher.Dispatch(r, e.Inner, _bridge);
+            bool ok;
+            try
+            {
+                ok = H.EventDispatcher.Dispatch(r, e.Inner, _bridge);
+            }
+            catch (ArgumentException x) when (isClick && !e.IsDispatching && x.Message.Contains("null node", StringComparison.Ordinal))
+            {
+                // A label whose `for` names no element has no labeled control (HTML 4.10.4), so activating it does nothing. That
+                // includes a label a listener has just removed from the document. The parser library throws there instead; its
+                // listeners have all run by then, and only the empty activation is left.
+                ok = !e.DefaultPrevented;
+            }
+
             _bridge.ThrowPendingCancel();
             return ok;
         }

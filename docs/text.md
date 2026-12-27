@@ -42,6 +42,10 @@ Providers, catalogs and shapers are single-thread objects. The happy path is `On
   italic slants by 14° (or the requested oblique angle) when the chosen face is upright. Both obey `font-synthesis` and are
   reported as flags on `ResolvedFace` for paint; the text service never alters glyph outlines or advances.
 - `local()` consults only the host's `ISystemFontProvider` (off by default); it never sees the registered faces.
+- Installed faces may sit in a font collection (`.ttc`/`.otc`): `SystemFontFace.FaceIndex` selects the face, and the same index applies when `local()` finds the face. The size and table limits are the ones a single font gets. Collections stay invalid as `url()` web fonts.
+- Fallback for a character no listed family covers asks `ISystemFontProvider.FindFallback(codePoint, language, weight, style)` with the request's language tag (null when none), weight and style. Its default calls the two-argument method, whose default calls the one-argument one. The face gets synthetic bold or italic and variation axis values as a listed face would, unless it is a colour font. The "no face" memo is keyed by (code point, language, weight, style).
+- SVG text is matched by the SVG engine, which sees only the files it is given. For characters outside ASCII that the packaged fonts lack, and for emoji, the backend asks the same provider (`FindColorEmojiFace`, `FindFallback`) and adds up to 6 files; the painter passes the provider on with the display list and the image store. Inline SVG with such characters also gets the opt-in packages.
+- A generic keyword or well-known name maps through `IFontFamilyAliases` to a target family; the target is looked up as an `@font-face` family, then a registered family, then an installed family.
 - Computed-value conversion (`TextFontProvider.GetRequest`): a `font-size` of 0 or less becomes 0.001 px, weight is clamped to
   1–1000. The request cache holds 4096 distinct font property sets and is cleared when full.
 
@@ -56,8 +60,8 @@ The style computer asks the font provider for that face's metrics once per compu
 `font-weight`, `font-style` and `font-stretch` are known, and resolves `ex` (x-height), `ch` (advance of "0") and `ic` (advance of
 U+6C34) from them (CSS Values 4 §6.1.1). Where the face lacks the measure, the spec's fallbacks apply: 0.5 em for `ex` and `ch`, 1 em
 for `ic`. `font-size` itself is computed in the parent's font, so its `ex` and `ch` use the parent's face. The font set must be
-complete before styles are computed (the page registers `@font-face` rules first); cached styles keep the numbers they were
-computed with. A page built without a font provider uses the fallbacks.
+complete before styles are computed (the page registers `@font-face` rules first); when faces change later, every style is
+computed again. A page built without a font provider uses the fallbacks.
 
 `rex`, `rcap`, `rch` and `ric` (CSS Values 4 §6.1.2) use the root element's font, not the element's: after the root's style is computed
 its face gives the four ratios, which every later style receives (`LengthContext.RootExRatio`, `RootCapRatio`, `RootChRatio`,
@@ -95,6 +99,35 @@ character needs them. A face outside its `unicode-range` is skipped for that cha
 exceptions.
 
 **In a document.** `HtmlPage.Create` removes the `@font-face` faces left by an earlier document from the provider's catalog, then walks the document's style sheets (top level, `@media`, `@supports` and `@layer` blocks that apply) and adds every rule. Font files are fetched through the page's `StylesheetBytes` lookup, the same host callback as style sheets, so a relative `src` resolves against the sheet's address. `HtmlRender`, `HtmlRenderSeam` and the WPT runner get this through `HtmlPage`. Faces load lazily during layout, so a font that first appears in a later incremental change is not loaded by it.
+
+**A change to the rules.** When a script adds, edits or removes rules, the faces of the rules that did not change are kept, loaded files and all. The text set in a family whose faces changed is laid out and painted again; other layout is kept. A family that stands behind every list (a registered family or a generic default) reaches all text.
+
+**A file that is not there yet.** When the lookup returns null, the host may answer true from `HtmlPageOptions.FontPending` (or `IFontResourceResolver.IsPending`): the face then has the status loading, its remaining sources wait with it, and text is set in the next family of the list. `InteractivePage.FontArrived` asks every waiting face again.
+
+**Block period** (CSS Fonts 4 section 4.9). By default a waiting face's text is painted in the fallback at once. A host that shows pages can
+hold it back: it sets `HtmlPageOptions.FontBlocking` (or implements `IFontResourceResolver.IsBlocking`), which is given the file's address
+and the rule's `font-display` and answers true while the block period lasts. The engine has no clock, so the host does the timing, from when
+it began the download:
+
+| `font-display` | Block period to use |
+|---|---|
+| `block`, `auto` | 3 s |
+| `fallback`, `optional` | 100 ms or less |
+| `swap` | none; the engine does not ask |
+
+When an answer turns false, the host calls `InteractivePage.FontBlockEnded` (one call for any number of fonts) and paints again. It lays
+nothing out. When the file arrives, during the period or after it, the host calls `FontArrived` as before.
+
+While a period lasts:
+
+- the text is laid out in the fallback, so it takes its space, can be selected, hit and measured, and is in copied text and accessibility;
+- its glyphs, their shadows, emphasis marks and ellipsis are not painted; text decorations, backgrounds, borders and highlights are;
+- only characters that the waiting face would draw are held back: those in its `unicode-range` that no earlier face in `font-family` draws.
+  Browsers differ here: some hold back the whole of a text whose font list is waiting;
+- in inline SVG, all the text of a picture that names a waiting family is hidden, decorations included.
+
+Only `InteractivePage` (and the documents nested in it) asks. PDF and image rendering of documents paints all text. Paint with the page's own
+font provider (`Page.Options.Fonts`) in `PaintOptions.Fonts`.
 
 `FontLoader.Load(bytes, limits)` reads TrueType/OpenType, WOFF (zlib) and WOFF2 (Brotli, with the glyf/loca and hmtx
 transforms). `FontLimits` bounds input size (32 MiB), decoded size (64 MiB) and table count (256) before anything is
@@ -151,9 +184,8 @@ its bitmap, scaled by `font-size / ppem`, placed by the bearings, ignoring `colo
 draws the bitmaps as images over it. COLR (v0 or v1), sbix and SVG-in-OpenType glyphs are not drawn.
 
 **PDF/UA and complex scripts.** OnePdf writes the text of a cluster that shaping split into several glyphs (Arabic letters with dots,
-Indic conjuncts, Thai marks) as `/ActualText`, so extraction returns the source text exactly, but veraPDF's PDF/UA-1 rule 7.21.7 wants
-a `/ToUnicode` entry for each such glyph and reports them. Pages in those scripts are checked for extraction; pages in the other
-scripts, and in words that shape one glyph per cluster, pass veraPDF (`tools/pdf/run-verapdf-fonts.sh`).
+Indic conjuncts, Thai marks) as `/ActualText` and gives each of its character codes a `/ToUnicode` entry (ISO 14289-1 7.21.7), so
+extraction returns the source text and such pages pass veraPDF's PDF/UA-1 check (`tools/pdf/run-verapdf-fonts.sh`).
 
 ## `ShapedText`
 
@@ -202,8 +234,24 @@ belong to the element that made it) when the line's items (text runs and atomic 
   two-value form is not supported (invalid, dropped).
 - A page with such a box repaints in full (the incremental paint paths are not used), because the cut depends on the whole line.
 
+## text-fit
+
+`text-fit` (CSS Text 5 section 1.1) scales the text of a line after it is broken. The factor is (scalable width + remaining room) /
+scalable width, where the scalable width is the text, its percentage spacing and `text-autospace`; atomic inlines, box edges, `text-indent`
+and spacing given as a length keep their size, and so do font-relative lengths, including a percentage `line-height`. `line-height: normal`
+or a number follows the used size, as do the strut and the inline boxes. With `consistent` all lines take the smallest factor of the lines
+that hold something to scale. The specification leaves decorations open: a block's underline is placed and sized from the used size of the
+text, except that with a factor per line a line of a given thickness stays where the computed size puts it. A block with a float beside it, or an initial letter, is not
+fitted. The factor is at most 10000.
+
 ## Limits and determinism
 
 Hostile font data fails with a status and detail, at the `FontLimits` above. A fuzz target (`fuzz/`, target `fontdata`) drives
 the loader, descriptor parser, matching, fallback and shaping. Nothing in the service reads a clock, the file system or the
 network; the same fonts and inputs give the same runs on every platform.
+
+## Hyphenation, small capitals and positions
+
+- **`hyphens: auto`** uses `PatternHyphenator.BuiltIn` unless the host sets `TextFontProvider.Hyphenator`. The text's language (the nearest `lang`) picks the patterns: American English for every `en` tag but `en-GB`, `en-AU`, `en-NZ`, `en-IE`, `en-IN` and `en-ZA` (British), and Afrikaans, Albanian, Belarusian, Bulgarian, Danish, Dutch, Estonian, French, Galician, Georgian, German (all `de` tags, 1996 spelling), Italian, Latin, Lithuanian, Polish, Portuguese, Slovak, Slovenian, Spanish, Turkmen, Ukrainian and Welsh. Text with no language, or in another one, is not hyphenated. The patterns are the hyph-utf8 files whose licence allows shipping them (MIT, BSD, Unlicense; see `THIRD-PARTY-NOTICES.md`), converted by `tools/gen/gen_hyphenation.py`. The fewest letters before and after a hyphen are those of the source file, raised for German, Spanish, Italian and Ukrainian (suffix 3, 3, 4, 3) where that makes the break points equal those a browser's dictionaries give for a list of test words. Not shipped, because their only licences are LPPL or GPL: Russian, Swedish, Czech, Greek, Hungarian, Turkish, Catalan, Croatian, Armenian, Indonesian, Irish, Serbian and Macedonian.
+- **Small capitals** are drawn from the font's `smcp` glyphs when it has them, otherwise synthesized: lowercase letters as capitals at 0.7 of the size (`all-small-caps`: every character of the run, spaces and punctuation included, at 0.7). `unicase` draws the capitals at 0.7 and leaves lowercase alone. `font-synthesis-small-caps: none` stops the synthesis.
+- **`font-variant-position`** applies the font's `subs` or `sups` glyphs. When the font lacks one for some character of the run, the whole run is synthesized from the ordinary glyphs at 0.7 of the size, raised 0.35 em or lowered 0.14 em (CSS Fonts 4, font-variant-position; `font-synthesis-position: none` turns it off). Chrome does not synthesize; this is a deliberate difference.

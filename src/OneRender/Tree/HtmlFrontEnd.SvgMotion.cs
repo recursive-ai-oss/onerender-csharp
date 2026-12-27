@@ -13,6 +13,10 @@ public sealed partial class HtmlFrontEnd
     private readonly StringBuilder _motionText = new();
     private readonly PathBuffer _motionPath = new();
 
+    // The computed values of an element of an inline svg, as the index of its style: what a transform about its bounds is worked out from.
+    private Func<Node, ComputedStyle, int> SvgStyleOf(StyleId rootStyle) =>
+        (_, cs) => Resolve(cs, rootStyle, !rootStyle.IsNone, false).Index;
+
     // Motion Path 1 §2.7 on an svg element: the offset transform about the element's transform origin, as an SVG matrix() in user units.
     // The containing block of an svg element is the svg viewport; a path() starts at the user-space origin (the element has no
     // CSS border box of its own). Only the offset is written; a CSS transform on the element is not combined with it.

@@ -66,4 +66,39 @@ public class CssWideKeywordShorthandTests
         Assert.NotEqual(plain, Compute("", "<article style='" + set + "'>x</article>", "article", longhand));
         Assert.Equal(plain, Compute("", "<article style='" + set + ";" + shorthand + ":initial'>x</article>", "article", longhand));
     }
+
+    // A shorthand the cascade keeps whole and a longhand of it are ranked apart by the cascade, so the engine settles which came later
+    // (CSS Cascade 4 §6.4.4): the later declaration of one rule or style attribute wins, whatever its value, including a CSS-wide keyword.
+    [Theory]
+    [InlineData("text-emphasis:filled circle;text-emphasis-color:inherit", "rgb(0, 0, 255)")]
+    [InlineData("text-emphasis:filled circle;text-emphasis-color:initial", "currentcolor")]
+    [InlineData("text-emphasis-color:#0a0;text-emphasis:filled circle", "currentcolor")]
+    [InlineData("text-emphasis-color:inherit;text-emphasis:filled circle", "currentcolor")]
+    [InlineData("text-emphasis:filled circle #0a0;text-emphasis-color:inherit", "rgb(0, 0, 255)")]
+    [InlineData("text-emphasis-color:#0a0 !important;text-emphasis:filled circle", "rgb(0, 170, 0)")]
+    [InlineData("text-emphasis:filled circle;text-emphasis-color:#0a0", "rgb(0, 170, 0)")]
+    public void ALonghandAndItsShorthandInOneBlockTheLaterWins(string declarations, string expected)
+    {
+        string inline = "<div style='color:#f00;text-emphasis-color:#00f'><p style='" + declarations + "'>x</p></div>";
+        Assert.Equal(expected, Compute("", inline, "p", "text-emphasis-color"));
+        string sheet = "<div style='color:#f00;text-emphasis-color:#00f'><p>x</p></div>";
+        Assert.Equal(expected, Compute("p{" + declarations + "}", sheet, "p", "text-emphasis-color"));
+    }
+
+    [Theory]
+    [InlineData("overflow-x:scroll;overflow:hidden", "hidden")]
+    [InlineData("overflow:hidden;overflow-x:scroll", "scroll")]
+    [InlineData("overflow:scroll;overflow-x:inherit", "hidden")]
+    public void OverflowAndItsLonghandInOneBlockTheLaterWins(string declarations, string expectedX)
+    {
+        // The parent's overflow is hidden, so `inherit` has something to take.
+        Assert.Equal(expectedX, Compute("", "<div style='overflow:hidden'><p style='" + declarations + "'>x</p></div>", "p", "overflow-x"));
+    }
+
+    [Theory]
+    [InlineData("border-top-left-radius:20px;border-radius:5px", "5px")]
+    [InlineData("border-radius:5px;border-top-left-radius:20px", "20px")]
+    [InlineData("border-radius:5px;border-top-left-radius:inherit", "9px")]
+    public void BorderRadiusAndItsLonghandInOneBlockTheLaterWins(string declarations, string expected) =>
+        Assert.Equal(expected, Compute("", "<div style='border-top-left-radius:9px'><p style='" + declarations + "'>x</p></div>", "p", "border-top-left-radius"));
 }

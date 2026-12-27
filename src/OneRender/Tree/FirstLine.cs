@@ -13,7 +13,7 @@ namespace OneRender.Tree;
 public sealed partial class HtmlFrontEnd
 {
     // The DOM node of a styled node, or the null node for generated and anonymous ones that have no source.
-    private Node NodeOfStyled(DocumentStyles styles, int idx)
+    private Node NodeOfStyled(StyleSource styles, int idx)
     {
         int src = _tree.SourceIndexOf(idx);
         return src < 0 || src >= styles.Document.NodeCount ? default : styles.Document.GetNode(src);
@@ -21,31 +21,57 @@ public sealed partial class HtmlFrontEnd
 
     private const int MaxFirstLineNodes = 8192; // per container; later inline boxes on the path keep their normal style
 
-    private void ApplyFirstLines(DocumentStyles styles)
+    private void ApplyFirstLines(StyleSource styles)
     {
         int count = _tree.Count;
         for (int i = 0; i < count; i++)
         {
-            if (_tree.IsFreeSlot(i) || (StyledNodeKind)_tree.KindOf(i) != StyledNodeKind.Element || _tree.HasFirstLine(i))
-            {
-                continue;
-            }
-
-            Node node = NodeOfStyled(styles, i);
-            if (node.IsNull || !node.IsElement || styles.GetPseudoStyle(node, PseudoElementKind.FirstLine) is null)
-            {
-                continue;
-            }
-
-            _tree.HasSplitText = true;
-            AssignFirstLine(styles, i, default);
+            ApplyFirstLine(styles, i);
         }
+    }
+
+    // The same for one new subtree, outer elements before inner ones.
+    private void ApplyFirstLinesUnder(StyleSource styles, int root)
+    {
+        for (int i = root; i >= 0;)
+        {
+            ApplyFirstLine(styles, i);
+            int next = _tree.FirstChildOf(i);
+            while (next < 0 && i != root)
+            {
+                next = _tree.NextSiblingOf(i);
+                if (next < 0)
+                {
+                    i = _tree.ParentOf(i);
+                }
+            }
+
+            i = next;
+        }
+    }
+
+    private void ApplyFirstLine(StyleSource styles, int i)
+    {
+        if (_tree.IsFreeSlot(i) || (StyledNodeKind)_tree.KindOf(i) != StyledNodeKind.Element || _tree.HasFirstLine(i))
+        {
+            return;
+        }
+
+        Node node = NodeOfStyled(styles, i);
+        ComputedStyle? line = node.IsNull || !node.IsElement ? null : styles.GetPseudoStyle(node, PseudoElementKind.FirstLine);
+        if (line is null)
+        {
+            return;
+        }
+
+        _tree.AddLineOwner(i, styles.GetPseudoStyle(node, PseudoElementKind.FirstLetter), line);
+        AssignFirstLine(styles, i, default);
     }
 
     // Walks down the chain of containers whose first line is the same line (a block whose first in-flow child is a block, and so on), giving
     // each the first-line style and its inline content the variants. The ::first-line rules of the outer block apply to the line wherever it
     // is, but the line's content inherits from the innermost block, not from the outer one (CSS Pseudo-Elements 4 section 2.1).
-    private void AssignFirstLine(DocumentStyles styles, int container, StyleId unused)
+    private void AssignFirstLine(StyleSource styles, int container, StyleId unused)
     {
         ComputedStyle? pathRules = null;
         while (container >= 0)
@@ -179,7 +205,7 @@ public sealed partial class HtmlFrontEnd
 
     // Gives the inline-level nodes on the container's first-line path their first-line styles. Returns the styled index of the block child
     // that holds the first line instead (an in-flow block before any inline content), or -1.
-    private int AssignInlineVariants(DocumentStyles styles, int container, StyleId containerFirstLine)
+    private int AssignInlineVariants(StyleSource styles, int container, StyleId containerFirstLine)
     {
         int budget = MaxFirstLineNodes;
         int n = _tree.FirstChildOf(container);

@@ -14,7 +14,7 @@ public sealed partial class LayoutQueries
     /// less a 1 px inset on each side (6 px across); with <c>appearance: none</c> the bar is half the content box across, centered, and the value
     /// fills it without an inset. Both run along the inline axis, from the inline-start side.
     /// </summary>
-    /// <param name="element">The <c>meter</c> element.</param>
+    /// <param name="element">The <c>meter</c> element, or the date, time, color or file input the part belongs to.</param>
     /// <param name="part">The part.</param>
     /// <param name="rect">Receives the box (a value part is zero wide for a value at the minimum).</param>
     /// <returns>False when the element is not a laid-out native <c>meter</c>, or the part does not exist for its appearance (the base appearance
@@ -26,6 +26,11 @@ public sealed partial class LayoutQueries
         if (s.IsNull || BoxOf(s).IsNull)
         {
             return false;
+        }
+
+        if (part >= ControlPart.PickerIndicator)
+        {
+            return TryGetInputPartRect(element, s, part, out rect);
         }
 
         ref readonly ComputedValues v = ref s.Values;

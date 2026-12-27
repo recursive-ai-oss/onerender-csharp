@@ -352,7 +352,12 @@ internal sealed partial class StyleComputer
     // A parsed color as a computed one. A system color keyword takes its value under the element's used scheme (CSS Color Adjust 1 §2.2).
     private ColorValue ToColorValue(in CssColor c)
     {
-        if (c.SystemName is { } system && SystemColors.TryResolve(system, _r.DarkScheme, out ColorValue resolved))
+        if (c.Kind == ColorKind.CurrentColorFunction)
+        {
+            return new ColorValue(c);
+        }
+
+        if (c.SystemName is { } system && SystemColors.TryResolve(system, _r.DarkScheme, _env.Palette, out ColorValue resolved))
         {
             return resolved;
         }
@@ -398,16 +403,17 @@ internal sealed partial class StyleComputer
 
     private bool TryLengthPart(ComponentValue p, LengthAllow allow, out Length l) => Len(ListOf(p), allow, out l);
 
-    private static bool TryAnglePart(ComponentValue p, out double radians)
+    private bool TryAnglePart(ComponentValue p, out double radians)
     {
         radians = 0;
         if (p.Kind == ComponentValueKind.Function && CssQuantity.TryParse(ListOf(p), QuantityKinds.Angle, out CssQuantity math))
         {
-            // CSS Values 4 §10: calc(), min(), max(), clamp(), round() and the trigonometric functions can make an angle. Angles carry
-            // no font or viewport units, so no length context is needed; the result is in degrees.
-            LengthContext none = default;
-            radians = math.Resolve(in none) * Math.PI / 180;
-            return double.IsFinite(radians);
+            // CSS Values 4 §10: calc(), min(), max(), clamp(), round() and the trigonometric functions can make an angle; sign() and
+            // atan2() may take lengths in font or viewport units, so the element's length context is used. The result is in degrees.
+            radians = math.Resolve(in _ctx) * Math.PI / 180;
+            // CSS Values 4 section 10.9: not a number is zero; an infinite angle has no direction left to keep, so it is zero as well.
+            radians = double.IsFinite(radians) ? radians : 0;
+            return true;
         }
 
         if (p.Kind != ComponentValueKind.Token)
@@ -559,6 +565,11 @@ internal sealed partial class StyleComputer
             return TryCrossFade(p, out image);
         }
 
+        if (p.IsFunctionNamed("paint"))
+        {
+            return TryPaintFunction(p, out image);
+        }
+
         if (p.IsFunctionNamed("filter"))
         {
             // Filter Effects 1 §6: filter(<image>, <filter-value-list>).
@@ -630,6 +641,82 @@ internal sealed partial class StyleComputer
 
     // CSS Images 4 §2.6: cross-fade( [ <image> | <color> ] && <percentage [0,100]>? , ... ). Omitted percentages share what the written ones
     // leave of 100% (floored at 0%) at computed-value time, and a directly nested cross-fade() is flattened by distributing its percentage (§2.6.3).
+    private const int MaxPaintArguments = 64;
+    private const int MaxPaintArgumentLength = 4096;
+
+    // CSS Painting API 1 section 3: paint( <ident>, <declaration-value>? ).
+    private static bool TryPaintFunction(ComponentValue fn, out ImageSpec image)
+    {
+        image = ImageSpec.None;
+        string? name = null;
+        var arguments = new List<string>();
+        var argument = new System.Text.StringBuilder();
+        bool comma = false;
+        foreach (ComponentValue c in fn.Children)
+        {
+            bool separator = c.Kind == ComponentValueKind.Token && c.Token.Kind == CssTokenKind.Comma;
+            if (name is null)
+            {
+                if (c.IsWhitespace)
+                {
+                    continue;
+                }
+
+                if (c.Kind != ComponentValueKind.Token || c.Token.Kind != CssTokenKind.Ident)
+                {
+                    return false;
+                }
+
+                name = c.Token.Value;
+            }
+            else if (!comma)
+            {
+                if (c.IsWhitespace)
+                {
+                    continue;
+                }
+
+                if (!separator)
+                {
+                    return false;
+                }
+
+                comma = true;
+            }
+            else if (separator)
+            {
+                if (!Add())
+                {
+                    return false;
+                }
+            }
+            else
+            {
+                argument.Append(c.Raw);
+                if (argument.Length > MaxPaintArgumentLength)
+                {
+                    return false;
+                }
+            }
+        }
+
+        if (name is null || (comma && !Add()))
+        {
+            return false;
+        }
+
+        image = ImageSpec.FromPaint(new PaintFunction(name, [.. arguments]));
+        return true;
+
+        bool Add()
+        {
+            string text = argument.ToString().Trim();
+            argument.Clear();
+            arguments.Add(text);
+            return text.Length > 0 && arguments.Count <= MaxPaintArguments;
+        }
+    }
+
     private bool TryCrossFade(ComponentValue fn, out ImageSpec image)
     {
         image = ImageSpec.None;
@@ -761,19 +848,17 @@ internal sealed partial class StyleComputer
             for (int j = 1; j < c.Length; j++)
             {
                 ComponentValue part = c[j];
-                if (part.Kind == ComponentValueKind.Token && part.Token.Kind == CssTokenKind.Dimension && !haveResolution)
+                if (part.Kind is ComponentValueKind.Token or ComponentValueKind.Function && !haveResolution && !part.IsFunctionNamed("type")
+                    && CssQuantity.TryParse(ListOf(part), QuantityKinds.Resolution, out CssQuantity quantity))
                 {
-                    string unit = part.Token.Value;
-                    double n = part.Token.NumberValue;
-                    double scale = unit.Equals("x", StringComparison.OrdinalIgnoreCase) || unit.Equals("dppx", StringComparison.OrdinalIgnoreCase) ? 1
-                        : unit.Equals("dpi", StringComparison.OrdinalIgnoreCase) ? 1.0 / 96
-                        : unit.Equals("dpcm", StringComparison.OrdinalIgnoreCase) ? 2.54 / 96 : 0;
-                    if (scale == 0 || !(n > 0) || !double.IsFinite(n))
+                    // calc() is allowed and clamps to the range; a literal must be positive (CSS Images 4 section 2.4).
+                    LengthContext none = default;
+                    resolution = quantity.Resolve(in none);
+                    if (!(resolution > 0) || !double.IsFinite(resolution))
                     {
                         return false;
                     }
 
-                    resolution = n * scale;
                     haveResolution = true;
                 }
                 else if (part.IsFunctionNamed("type") && type is null && SinglePart(part.Children, out ComponentValue t) && t.Kind == ComponentValueKind.Token && t.Token.Kind == CssTokenKind.QuotedString)
@@ -787,15 +872,21 @@ internal sealed partial class StyleComputer
             }
 
             items[i] = new ImageSetItem(spec, resolution, type);
-            if (best < 0 || (items[best].Resolution < dpr ? resolution > items[best].Resolution : resolution >= dpr && resolution < items[best].Resolution))
+            if ((type is null || IsSupportedImageType(type))
+                && (best < 0 || (items[best].Resolution < dpr ? resolution > items[best].Resolution : resolution >= dpr && resolution < items[best].Resolution)))
             {
                 best = i;
             }
         }
 
-        image = ImageSpec.FromSet(items[best].Image, items[best].Resolution, items);
+        // With no option of a supported type the declaration stays valid and the image is empty (CSS Images 4 section 2.4).
+        image = best < 0 ? ImageSpec.FromSet(ImageSpec.None, 1, items) : ImageSpec.FromSet(items[best].Image, items[best].Resolution, items);
         return true;
     }
+
+    private static readonly string[] ImageTypes = ["image/png", "image/apng", "image/jpeg", "image/gif", "image/webp", "image/bmp", "image/svg+xml"];
+
+    private static bool IsSupportedImageType(string type) => Array.Exists(ImageTypes, t => t.Equals(type, StringComparison.OrdinalIgnoreCase));
 
     private bool ParseGradient(ComponentValueList args, GradientKind kind, bool repeating, out GradientSpec? gradient)
     {
@@ -879,12 +970,52 @@ internal sealed partial class StyleComputer
         if (first == 1)
         {
             var text = new System.Text.StringBuilder();
-            foreach (ComponentValue cv in segs[0])
+            switch (head.Length == 0 ? (GradientKind)255 : kind)
             {
-                text.Append(text.Length > 0 ? " " : string.Empty).Append(cv.Raw);
+                case GradientKind.Linear:
+                    AppendLinearHeader(text, head, angle);
+                    break;
+                case GradientKind.Radial:
+                    if (extent == RadialExtent.Explicit)
+                    {
+                        text.Append(RadiusText(rx));
+                        if (!circle)
+                        {
+                            text.Append(' ').Append(RadiusText(ry));
+                        }
+                    }
+                    else
+                    {
+                        // The defaults (ellipse, farthest-corner, the center) are left out (CSS Images 3 section 3.2).
+                        text.Append(circle ? "circle" : string.Empty);
+                        if (extent != RadialExtent.FarthestCorner)
+                        {
+                            text.Append(text.Length > 0 ? " " : string.Empty).Append(ExtentWord(extent));
+                        }
+                    }
+
+                    AppendCenter(text, centerX, centerY);
+                    break;
+                case GradientKind.Conic:
+                    if (angle != 0)
+                    {
+                        text.Append("from ").Append(CssText.Number(angle * 180 / Math.PI)).Append("deg");
+                    }
+
+                    AppendCenter(text, centerX, centerY);
+                    break;
             }
 
-            header = text.ToString();
+            if (interpolation)
+            {
+                text.Append(text.Length > 0 ? " " : string.Empty).Append("in ").Append(InterpolationSpaceWord(space));
+                if (hueMethod != 0)
+                {
+                    text.Append(' ').Append(HueMethods[hueMethod]).Append(" hue");
+                }
+            }
+
+            header = text.Length > 0 ? text.ToString() : null;
         }
 
         var stops = new List<GradientStopSpec>();
@@ -927,13 +1058,80 @@ internal sealed partial class StyleComputer
         return true;
     }
 
-    private static readonly string[] InterpolationSpaces = ["srgb", "srgb-linear", "display-p3", "a98-rgb", "prophoto-rgb", "rec2020", "lab", "oklab", "xyz", "xyz-d50", "xyz-d65", "hsl", "hwb", "lch", "oklch"];
+    private static string RadiusText(Length l) => l.Kind == LengthKind.Px && l.Value < 0 ? "0px" : l.ToCss();
+
+    private static string ExtentWord(RadialExtent extent) => extent switch
+    {
+        RadialExtent.ClosestCorner => "closest-corner",
+        RadialExtent.FarthestSide => "farthest-side",
+        RadialExtent.ClosestSide => "closest-side",
+        _ => "farthest-corner",
+    };
+
+    private static void AppendCenter(System.Text.StringBuilder text, PositionAxis x, PositionAxis y)
+    {
+        string position = ShapeText.Position(new PositionSpec(x, y));
+        if (position != "50% 50%")
+        {
+            text.Append(text.Length > 0 ? " at " : "at ").Append(position);
+        }
+    }
+
+    // CSS Images 3 section 3.1: an angle in degrees, or `to` with the horizontal side first; `to bottom` is the default and is left out.
+    private static void AppendLinearHeader(System.Text.StringBuilder text, ComponentValue[] head, double angle)
+    {
+        if (!Ident(head[0], "to"))
+        {
+            text.Append(CssText.Number(angle * 180 / Math.PI)).Append("deg");
+            return;
+        }
+
+        string? horizontal = null, vertical = null;
+        for (int i = 1; i < head.Length; i++)
+        {
+            if (Ident(head[i], "left") || Ident(head[i], "right"))
+            {
+                horizontal = Ident(head[i], "left") ? "left" : "right";
+            }
+            else if (Ident(head[i], "top") || Ident(head[i], "bottom"))
+            {
+                vertical = Ident(head[i], "top") ? "top" : "bottom";
+            }
+        }
+
+        if (horizontal is null && vertical == "bottom")
+        {
+            return;
+        }
+
+        text.Append("to ").Append(horizontal);
+        if (vertical is not null)
+        {
+            text.Append(horizontal is null ? string.Empty : " ").Append(vertical);
+        }
+    }
+
+    private static string InterpolationSpaceWord(byte space)
+    {
+        for (int i = 0; i < InterpolationSpaceIds.Length; i++)
+        {
+            if (InterpolationSpaceIds[i] + 1 == space)
+            {
+                return InterpolationSpaces[i];
+            }
+        }
+
+        return "srgb";
+    }
+
+    private static readonly string[] InterpolationSpaces = ["srgb", "srgb-linear", "display-p3", "display-p3-linear", "a98-rgb", "prophoto-rgb", "rec2020", "lab", "oklab", "xyz", "xyz-d50", "xyz-d65", "hsl", "hwb", "lch", "oklch"];
     private static readonly string[] HueMethods = ["shorter", "longer", "increasing", "decreasing"];
 
     // RecursiveAI.OneHtml.Css.ColorSpace values of InterpolationSpaces, in the same order.
     private static readonly byte[] InterpolationSpaceIds =
     [
         (byte)RecursiveAI.OneHtml.Css.ColorSpace.Srgb, (byte)RecursiveAI.OneHtml.Css.ColorSpace.SrgbLinear, (byte)RecursiveAI.OneHtml.Css.ColorSpace.DisplayP3,
+        (byte)RecursiveAI.OneHtml.Css.ColorSpace.DisplayP3Linear,
         (byte)RecursiveAI.OneHtml.Css.ColorSpace.A98Rgb, (byte)RecursiveAI.OneHtml.Css.ColorSpace.ProphotoRgb, (byte)RecursiveAI.OneHtml.Css.ColorSpace.Rec2020,
         (byte)RecursiveAI.OneHtml.Css.ColorSpace.Lab, (byte)RecursiveAI.OneHtml.Css.ColorSpace.Oklab, (byte)RecursiveAI.OneHtml.Css.ColorSpace.XyzD65,
         (byte)RecursiveAI.OneHtml.Css.ColorSpace.XyzD50, (byte)RecursiveAI.OneHtml.Css.ColorSpace.XyzD65, (byte)RecursiveAI.OneHtml.Css.ColorSpace.Hsl,
@@ -1247,6 +1445,12 @@ internal sealed partial class StyleComputer
             if (conic && p.Kind == ComponentValueKind.Token && p.Token.Kind is CssTokenKind.Dimension or CssTokenKind.Number && TryAnglePart(p, out double rad))
             {
                 l = new Length(LengthKind.Number, rad);
+            }
+            else if (conic && p.Kind == ComponentValueKind.Function && CssQuantity.TryParse(ListOf(p), QuantityKinds.Angle | QuantityKinds.Percentage, out CssQuantity math))
+            {
+                // CSS Images 4 section 3.3: an <angle-percentage>, where 100% is one turn.
+                double degrees = math.Resolve(in _ctx, 360);
+                l = new Length(LengthKind.Number, double.IsFinite(degrees) ? degrees * Math.PI / 180 : 0);
             }
             else if (!TryLengthPart(p, LengthAllow.Percent, out l))
             {

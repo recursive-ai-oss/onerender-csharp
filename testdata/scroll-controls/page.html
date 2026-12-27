@@ -1,0 +1,16 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>t</title><style>
+body{margin:0;font:14px/20px "Liberation Sans"}
+#s{position:absolute;left:20px;top:44px;width:200px;height:100px;overflow:auto;border:1px solid #000;scroll-marker-group:before}
+#s::scroll-marker-group{position:absolute;left:20px;top:10px;display:flex;gap:4px;height:24px}
+#s::scroll-button(block-start){content:"u";position:absolute;left:240px;top:44px;width:30px;height:24px;box-sizing:border-box}
+#s::scroll-button(block-end){content:"d";position:absolute;left:240px;top:120px;width:30px;height:24px;box-sizing:border-box}
+#s::scroll-button(*):disabled{opacity:.4}
+#s div{height:80px;background:#cde;margin-bottom:0}
+#s div:nth-child(even){background:#edc}
+#s div::scroll-marker{content:"";display:block;width:20px;height:20px;background:#888}
+#s div::scroll-marker:target-current{background:#e00}
+</style></head>
+<body>
+<div id="s"><div></div><div></div><div></div><div></div></div>
+</body></html>

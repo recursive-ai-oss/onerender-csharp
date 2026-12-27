@@ -24,7 +24,7 @@ public sealed partial class DisplayList
     public const int FormatMajor = 1;
 
     /// <summary>Minor version of the format this library writes. Higher minors only add item kinds and fields.</summary>
-    public const int FormatMinor = 5;
+    public const int FormatMinor = 6;
 
     private const int FlagInset = 1;
     private const int FlagTiled = 2;
@@ -32,7 +32,11 @@ public sealed partial class DisplayList
     private const int FlagRtl = 1;
     private const int FlagSyntheticBold = 2;
 
-    internal ItemRecord[] _items = new ItemRecord[64];
+    internal PagedArray<ItemRecord, Blocks256> _items = new(64);
+
+    // True once the list has held an item that reads pixels around the area it draws (3D projection, backdrop filter) since the last Clear. A redraw of a
+    // small region asks it instead of walking the list; it can stay set after the item was rewritten away, which only makes a redraw take the full surface.
+    internal bool ReadsAroundRegion { get; private set; }
     private int _count;
 
     internal float[] _num = new float[512];
@@ -50,6 +54,10 @@ public sealed partial class DisplayList
     internal float[] _stops = new float[64];
     private int _stopCount;
 
+    // Whether another tiled gradient of this many stops leaves the list room for the gradients of the rest of the page.
+    internal bool HasGradientRoom(int stops) =>
+        _gradientCount < DisplayListLimits.MaxGradients - 4096 && _stopCount + (Math.Min(stops + 1, DisplayListLimits.MaxStopsPerGradient) * 10) <= DisplayListLimits.MaxGradients * 15;
+
     internal int[] _glyphIds = new int[256];
     internal float[] _glyphX = new float[256];
     internal float[] _glyphY = new float[256];
@@ -65,7 +73,7 @@ public sealed partial class DisplayList
     internal string?[] _strings = new string?[16];
     private int _stringCount;
 
-    private PushState[] _states = new PushState[16];
+    private PagedArray<PushState, Blocks256> _states = new(16);
     private int _stateCount;
 
     private int[] _table = new int[128];
@@ -119,13 +127,18 @@ public sealed partial class DisplayList
         _stateCount = 0;
         Array.Clear(_faces, 0, _faceCount);
         _faceCount = 0;
+        _advFace = null;
         Array.Clear(_strings, 0, _stringCount);
         _stringCount = 0;
+        _handleCount = 0;
         Array.Clear(_table);
         _top = -1;
         _depth = 0;
         _requiredMinor = 0;
+        ReadsAroundRegion = false;
+        _spreads = false;
         IdSalt = 0;
+        Clashes = 0;
         FrameSerial = 0;
     }
 
@@ -148,8 +161,38 @@ public sealed partial class DisplayList
         return index >= 0;
     }
 
+    /// <summary>
+    /// Set while the painter fills the list: two of its items asking for one id is then the engine's fault, and the later one takes a free id
+    /// instead of the paint failing.
+    /// </summary>
+    internal bool RemapClashes { get; set; }
+
+    /// <summary>
+    /// How many ids had to be replaced since the list was last cleared. A list with any is only ever painted in full again, never patched.
+    /// </summary>
+    internal int Clashes { get; private set; }
+
+    // A free id in place of a taken one. The counter only rises, so many items asking for one id do not search past each other again, and the
+    // same page gets the same ids at every full paint.
+    internal ItemId Unclashed(ItemId id)
+    {
+        ulong value = id.Value;
+        do
+        {
+            value = unchecked(value + ((ulong)(uint)++Clashes << 32));
+        }
+        while (value == 0 || Find(value) >= 0);
+
+        return new ItemId(value);
+    }
+
     // Whether an id the painter is about to use (before the frame's salt is applied) is already taken.
-    internal bool IsTaken(ItemId candidate) => Find(candidate.Value ^ IdSalt) >= 0;
+    // While items are rewritten in place, one in the range being rewritten is the item this id is about to be written over, not a clash.
+    internal bool IsTaken(ItemId candidate)
+    {
+        int at = Find(candidate.Value ^ IdSalt);
+        return at >= 0 && !(Rewriting && at >= _ow && at < _owEnd);
+    }
 
     /// <summary>The font face a glyph run refers to.</summary>
     /// <param name="faceIndex">The index a run reports.</param>
@@ -581,12 +624,13 @@ public sealed partial class DisplayList
             throw new DisplayListLimitException("Too many glyphs or text characters in one list.");
         }
 
+        // One pass over the glyphs checks everything the run promises; a value that is not a number compares false and is refused too.
+        bool haveY = y.Length != 0;
         for (int i = 0; i < glyphIds.Length; i++)
         {
-            Coord(x[i]);
-            if (y.Length != 0)
+            if (!(Math.Abs(x[i]) <= 1e9f) || (haveY && !(Math.Abs(y[i]) <= 1e9f)))
             {
-                Coord(y[i]);
+                throw new ArgumentOutOfRangeException(nameof(x), "Coordinates must be finite and within ±1e9.");
             }
 
             if ((uint)clusters[i] > (uint)text.Length || glyphIds[i] < 0)
@@ -638,32 +682,76 @@ public sealed partial class DisplayList
         }
 
         H((ulong)glyphIds.Length);
+        glyphIds.CopyTo(_glyphIds.AsSpan(_glyphCount, glyphIds.Length));
+        x.CopyTo(_glyphX.AsSpan(_glyphCount, glyphIds.Length));
+        clusters.CopyTo(_glyphClusters.AsSpan(_glyphCount, glyphIds.Length));
+        if (haveY)
+        {
+            y.CopyTo(_glyphY.AsSpan(_glyphCount, glyphIds.Length));
+        }
+        else
+        {
+            _glyphY.AsSpan(_glyphCount, glyphIds.Length).Clear();
+        }
+
+        // Each glyph folds into the hash as two words, (id, cluster) and (x, y), each spread by its own odd multiplier so a change in
+        // any field changes the word, then one mixing step. A run of fifty glyphs costs fifty mixing steps, not two hundred.
+        ulong hash = _hash;
         for (int i = 0; i < glyphIds.Length; i++)
         {
             int g = _glyphCount + i;
-            _glyphIds[g] = glyphIds[i];
-            _glyphX[g] = x[i];
-            _glyphY[g] = y.Length == 0 ? 0f : y[i];
-            _glyphClusters[g] = clusters[i];
-            H((ulong)(uint)glyphIds[i]);
-            H(Bits(x[i]));
-            H(Bits(_glyphY[g]));
-            H((ulong)(uint)clusters[i]);
+            ulong a = ((ulong)(uint)glyphIds[i] << 32) | (uint)clusters[i];
+            ulong b = (Bits(x[i]) << 32) | Bits(_glyphY[g]);
+            hash = Mix(hash, (a * 0x9E3779B97F4A7C15UL) ^ BitOperations.RotateLeft(b * 0xC2B2AE3D27D4EB4FUL, 29));
         }
 
+        _hash = hash;
         text.CopyTo(_text.AsSpan(_textCount, text.Length));
         H((ulong)text.Length);
-        for (int i = 0; i < text.Length; i++)
+        // The text goes in four units at a time (a short run's text is mostly ASCII, one unit per glyph).
+        int t = 0;
+        ulong th = _hash;
+        for (; t + 4 <= text.Length; t += 4)
         {
-            H(text[i]);
+            th = Mix(th, text[t] | ((ulong)text[t + 1] << 16) | ((ulong)text[t + 2] << 32) | ((ulong)text[t + 3] << 48));
         }
 
+        for (; t < text.Length; t++)
+        {
+            th = Mix(th, text[t]);
+        }
+
+        _hash = th;
         _glyphCount += glyphIds.Length;
         _textCount += text.Length;
         Finish(idx);
     }
 
-    private static RectF GlyphBounds(FontFace face, float size, float ox, float oy, ReadOnlySpan<int> ids, ReadOnlySpan<float> x, ReadOnlySpan<float> y)
+    // The advance of a glyph, kept in a small direct-mapped table for the face drawn last: a page uses a few hundred distinct glyphs
+    // a face, and the font's own lookup costs more than the bounds around it.
+    private FontFace? _advFace;
+    private readonly int[] _advKey = new int[256];
+    private readonly int[] _advVal = new int[256];
+
+    private float Advance(FontFace face, int id)
+    {
+        if (!ReferenceEquals(_advFace, face))
+        {
+            _advFace = face;
+            Array.Clear(_advKey);
+        }
+
+        int slot = id & 255;
+        if (_advKey[slot] != id + 1)
+        {
+            _advVal[slot] = face.GetAdvance(id);
+            _advKey[slot] = id + 1;
+        }
+
+        return _advVal[slot];
+    }
+
+    private RectF GlyphBounds(FontFace face, float size, float ox, float oy, ReadOnlySpan<int> ids, ReadOnlySpan<float> x, ReadOnlySpan<float> y)
     {
         if (ids.Length == 0)
         {
@@ -677,7 +765,7 @@ public sealed partial class DisplayList
         {
             float gx = x[i];
             float gy = y.Length == 0 ? 0f : y[i];
-            float adv = face.GetAdvance(ids[i]) * scale;
+            float adv = Advance(face, ids[i]) * scale;
             minX = Math.Min(minX, gx);
             maxX = Math.Max(maxX, gx + Math.Max(adv, 0f));
             minY = Math.Min(minY, gy);

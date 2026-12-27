@@ -24,6 +24,14 @@ public partial struct ComputedValues
         && MixBlendMode == BlendMode.Normal && !Isolate;
 
     /// <summary>True when the element paints as a stacking context because of opacity, transforms, filters, masking or compositing (Compositing 1 §3, Transforms 1 §2, Filter Effects 1 §3, Masking 1 §5 and §6).</summary>
+    /// <summary>True when the box clips everything painted inside it, out-of-flow descendants included: paint containment
+    /// (Containment 2 section 3.3), a clip path or mask (Masking 1 sections 5 and 6), or the clip property (Masking 1 appendix A).</summary>
+    internal readonly bool ClipsDescendantPaint =>
+        HasPaintContainment || ClipPath.Kind != ClipPathKind.None || Mask.HasImages || (ClipRect is not null && Position is PositionKind.Absolute or PositionKind.Fixed);
+
+    /// <summary>True when what overflows the box's block end is never seen, so it asks for no fragmentainers of its own.</summary>
+    internal readonly bool ClipsBlockOverflow => OverflowY != OverflowKind.Visible || ClipsDescendantPaint;
+
     internal readonly bool CreatesEffectContext =>
         Opacity < 1.0 || AnimatesOpacity || CreatesTransformContext || TransformStyle == TransformStyleKind.Preserve3D || !Filter.IsNone || !BackdropFilter.IsNone
         || ClipPath.Kind != ClipPathKind.None || Mask.HasImages || MixBlendMode != BlendMode.Normal || Isolate || WillChangeEffects || WillChangePosition || HasHostScope;

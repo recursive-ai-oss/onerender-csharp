@@ -30,6 +30,9 @@ public readonly struct PaintOptions
     /// </summary>
     public double OriginY { get; init; }
 
+    // Paged output: the page areas of a list that holds all the pages. The canvas is painted in each of them and not between.
+    internal RectF[]? PageAreas { get; init; }
+
     /// <summary>Viewport width in CSS px; 0 or less means unknown.</summary>
     public double ViewportWidth { get; }
 
@@ -70,11 +73,26 @@ public readonly struct PaintOptions
     /// <summary>The caret, selection and composition of an editing host (an element with <c>contenteditable</c>, or a document in design mode), or null when none is being edited. See <see cref="OneRender.Forms.HostEditView"/>.</summary>
     public OneRender.Forms.HostEditView? HostEditing { get; init; }
 
+    // The misspelled ranges the page marked in editable text; null when there are none.
+    internal Forms.SpellingView? Spelling { get; init; }
+
     // The nested documents (iframe, object, embed with an HTML resource) of the page being painted; null when the page has none.
     internal NestedFrames? Frames { get; init; }
 
+    // The form and media state of an interactive page: what the controls of video and audio are painted from; null for a static paint.
+    internal Forms.FormState? Form { get; init; }
+
     // For a nested document: whether the element it is shown in uses a dark color scheme; null for a top-level page.
     internal bool? EmbedderDarkScheme { get; init; }
+
+    // Whether resize handles are drawn small, as phone browsers do: when the host has no fine pointer (Media Queries 4, any-pointer).
+    internal bool SmallResizeHandle { get; init; }
+
+    // Whether no resize handle is drawn at all (a host whose platform has none, see HtmlPageOptions.ResizeHandles).
+    internal bool NoResizeHandle { get; init; }
+
+    // How unstyled form controls look (see HtmlPageOptions.FormTheme).
+    internal Forms.FormTheme FormTheme { get; init; }
 }
 
 /// <summary>
@@ -140,6 +158,11 @@ public sealed partial class Painter
     private int _n;
 
     private FragmentTree _tree = null!;
+
+    // The host's system colors, and the form-control colors for a scheme derived from them (the defaults when the host set none).
+    private SystemColorPalette? HostColors => _boxes.Styled.Styles.SystemColors;
+
+    private FormPalette Pal(bool dark) => HostColors is { IsDefault: false } host ? host.Forms(dark, _boxes.Styled.Styles.ForcedColors) : FormPalette.For(dark);
     private DisplayList _list = null!;
     private BoxTree _boxes = null!;
 
@@ -156,8 +179,12 @@ public sealed partial class Painter
     private bool[] _blendInside = new bool[64];
     private int[] _ownerFor = new int[64];
     private int[] _contextFor = new int[64];
-    private int[] _head = new int[64 * PhaseCount];
-    private int[] _tail = new int[64 * PhaseCount];
+    // The first and last entry of each phase of each fragment that owns entries: _listOf names the fragment's place in them, -1 for
+    // the fragments that own none, which are nearly all.
+    private int[] _listOf = new int[64];
+    private int[] _head = new int[16 * PhaseCount];
+    private int[] _tail = new int[16 * PhaseCount];
+    private int _lists;
     private int[] _nextEntry = new int[64];
     private int[] _outlineHead = new int[64];
     private int[] _outlineTail = new int[64];
@@ -165,12 +192,17 @@ public sealed partial class Painter
     private int[] _listIndex = new int[64];
     private int[] _listCount = new int[64];
     private int[] _ordinal = new int[64];
+
+    internal int OrdinalOf(int fragment) => _ordinal[fragment];
+    private int[] _fragBox = new int[64];
     private int[] _boxOrdinal = new int[64];
     private double[] _absX = new double[64];
     private double[] _absY = new double[64];
     private double[] _baseY = new double[64];
 
     private long[] _sortKeys = new long[64];
+    private readonly ClipEscapes _escapes = new();
+    private readonly OutOfFlowOrder _outOfFlowOrder = new();
     private int[] _sortFrags = new int[64];
     private int _sortCount;
     private int[] _deferOrder = new int[64];
@@ -195,6 +227,10 @@ public sealed partial class Painter
     private const byte FlagSticky = 64;
     private ScrollState? _scroll;
     private double _vw;
+
+    // Tiles drawn one by one since the last full paint began (DisplayListLimits.MaxTileFills). A partial repaint adds to it; going over
+    // there adds a diagnostic, which makes the partial repaint give way to a full one.
+    private int _tileFills;
     private double _vh;
     private int _vpSource = -1;
     private ScrollRange _vpRange;
@@ -215,7 +251,9 @@ public sealed partial class Painter
     private const byte PatchAnimTransformKind = 5;
     private const byte PatchAnimOpacityKind = 6;
     private const byte PatchAnchorShiftKind = 7;
+    private const byte PatchAnimSvgKind = 11;
     private const int PartAnchorShift = 36;
+    private const int PartMovedFixed = 61;
 
     private struct PatchEntry
     {
@@ -229,7 +267,9 @@ public sealed partial class Painter
         public float LastY;
         public ScrollRange Range;
         public int ParentEntry;
+        public int BlockEntry; // the sticky entry that carries a sticky box's containing block, -1 for none
         public int ScrollerEntry;
+        public int ScrollerEntryY;
         public Rect BorderBox;
         public Rect Cb;
         public Rect Port;
@@ -246,12 +286,18 @@ public sealed partial class Painter
         public bool Shifts; // a fixed entry that also carries the default scroll shift of its fragment
         public double TotalX;
         public double TotalY;
+        public double KeptX;
+        public double KeptY;
 
         // A scrollbar thumb: the axis it moves along (0 vertical, 1 horizontal), whether it belongs to the viewport, and its travel.
         public byte Axis;
         public bool OnViewport;
         public double TrackLength;
         public double ThumbLength;
+
+        // A scroll entry whose scope left out content beyond a margin: how far it may move from where it was painted before that content is needed.
+        public double CullMargin;
+        public float CullTy;
     }
 
     private struct Frame
@@ -272,6 +318,15 @@ public sealed partial class Painter
         public byte FxOuter;
         public byte FxInner;
         public ulong PreMask;
+        public bool PreUndo;
+
+        // A scroll scope that culls: what lies outside [CullLo, CullHi] (content coordinates) is not painted; see Painter.Cull.
+        public bool CullOn;
+        public int CullEntry;
+        public double CullLo;
+        public double CullHi;
+        public double CullMargin;
+        public float CullTy;
     }
 
     /// <summary>Paints <paramref name="fragments"/> into <paramref name="list"/>, which is cleared first.</summary>
@@ -294,6 +349,7 @@ public sealed partial class Painter
         if (clear)
         {
             list.Clear();
+            ForgetPaintInputs();
         }
 
         if (fragments.Count == 0)
@@ -305,6 +361,9 @@ public sealed partial class Painter
         _list = list;
         _boxes = fragments.Boxes;
         _lastTree = fragments;
+        ShareSystemFonts(list, options.Fonts, options.Images);
+        bool remapped = list.RemapClashes;
+        list.RemapClashes = true;
         try
         {
             // The whole pixels of the x origin shift the list; what is left of it, and all of the y origin, move the boxes before their
@@ -319,7 +378,16 @@ public sealed partial class Painter
                 list.PushTransform(ItemId.Of(uint.MaxValue, 1), System.Numerics.Matrix3x2.CreateTranslation(-(float)wholeX, 0));
             }
 
-            Run(options, cancellationToken);
+            _token = cancellationToken;
+            try
+            {
+                Run(options, cancellationToken);
+            }
+            finally
+            {
+                // Patches made later between paints must not see a token that belonged to this one.
+                _token = default;
+            }
             if (shifted)
             {
                 list.PopTransform();
@@ -327,6 +395,7 @@ public sealed partial class Painter
         }
         finally
         {
+            list.RemapClashes = remapped;
             _tree = null!;
             _list = null!;
             _boxes = null!;
@@ -359,64 +428,132 @@ public sealed partial class Painter
     {
         ArgumentNullException.ThrowIfNull(retained);
         _journalValid = false;
+        _journalRecoverable = false;
         _journalPending = false;
+        _caretValid = false;
+        _edCaretItem = -1;
+        _edSlotFirst = -1;
+        _edSlotsOk = false;
+        _edEmpty = false;
+        _cullTree = null;
+        _cullRetained = null;
         PaintCore(fragments, retained.Begin(), options, cancellationToken);
+        if (_cullUsed)
+        {
+            _cullTree = fragments;
+            _cullRetained = retained;
+            _cullVersion = fragments.Version;
+            _cullOptions = options;
+        }
+
         retained.Commit();
+        RecordCaret(fragments, retained, in options);
         if (_journalPending)
         {
             RecordJournal(fragments, retained, in options);
         }
     }
 
+    // The classification a paint of the same tree can start from (see Run). Set only by the paint that follows a scroll past the cull margin.
+    private bool _reuseNext, _prepassNoPatch, _prepassElAny, _prepassClean, _prepassTags;
+    private int _prepassVersion, _prepassCount, _prepassElLine;
+    private FragmentTree? _prepassFor;
+
+    // Whether the last full paint reused the classification, for tests.
+    internal bool LastPaintReused;
+
     private void Run(in PaintOptions options, CancellationToken ct)
     {
         int n = _tree.Count;
         _n = n;
-        EnsureCapacity(options.Tags ? n * 2 : n);
-        if ((options.Frames is not null && _boxes.Styled.HasEmbedded) || _tree.HasTableBorders)
-        {
-            EnsureCapacity(n * 3);
-        }
+        EnsureCapacity(n);
+        // Entries past the fragments stand for a cell's anchor (tags) and for content painted later (frames, collapsed borders).
+        EnsureEntries((options.Frames is not null && _boxes.Styled.HasEmbedded) || _tree.HasTableBorders ? n * 3 : options.Tags ? n * 2 : n);
 
-        _noPatch = options.Tags || Observer is not null || _tree.HasTableBorders || _tree.HasGapRules;
+        _noPatch = options.Tags || Observer is not null;
+        _hasWhole = false;
+        _hasSticky = false;
+        _painted.Clear();
+        ForgetStamps();
+        _framesMissed.Clear();
+        _frameMet = false;
         _journalPending = false;
         _elAny = false;
         _elLine = -1;
-        Array.Fill(_head, -1, 0, n * PhaseCount);
-        Array.Fill(_tail, -1, 0, n * PhaseCount);
-        Array.Fill(_outlineHead, -1, 0, n);
-        Array.Fill(_outlineTail, -1, 0, n);
-        int boxCount = _boxes.Count;
-        if (_boxOrdinal.Length < boxCount)
+        // A paint of the same tree again (a scroll past the margin) finds the classification of the last one still in the working arrays: the
+        // fragments' places in the paint order do not depend on where the scroll containers stand.
+        bool reuse = _reuseNext && !_trimmed && ReferenceEquals(_prepassFor, _tree) && _prepassVersion == _tree.Version && _prepassCount == n && _prepassClean && _prepassTags == options.Tags && _hid.Length >= n;
+        _reuseNext = false;
+        _prepassFor = null;
+        LastPaintReused = reuse;
+        if (!reuse)
         {
-            _boxOrdinal = new int[Math.Max(boxCount, _boxOrdinal.Length * 2)];
+            Array.Fill(_listOf, -1, 0, n);
+            _lists = 0;
+            Array.Fill(_outlineHead, -1, 0, n);
+            Array.Fill(_outlineTail, -1, 0, n);
+            int boxCount = _boxes.Count;
+            if (_boxOrdinal.Length < boxCount)
+            {
+                _boxOrdinal = new int[Math.Max(boxCount, _boxOrdinal.Length * 2)];
+            }
+
+            Array.Clear(_boxOrdinal, 0, boxCount);
+            _sortCount = 0;
+            _escapes.Clear();
+        }
+        else
+        {
+            // What the last paint recorded while it drew: where each fragment's items went, and its scroll and sticky entries.
+            Array.Fill(_spanStart, -1, 0, n);
+            Array.Fill(_scrollEntryOf, -1, 0, n);
+            Array.Fill(_stickyEntryOf, -1, 0, n);
+            _noPatch = _prepassNoPatch;
+            _hasWhole = _prepassWhole;
+            _hasSticky = _prepassSticky;
+            _elAny = _prepassElAny;
+            _elLine = _prepassElLine;
         }
 
-        Array.Clear(_boxOrdinal, 0, boxCount);
-        _sortCount = 0;
         _skipBackground = -1;
         _skipBox = -1;
         _rootPaintsBackground = false;
         _scopes = 0;
         _scroll = options.Scroll;
         _images = options.Images;
+        ForgetAsked();
+        _form = options.Form;
         _fonts = options.Fonts;
         _frames = options.Frames;
         _embedderDark = options.EmbedderDarkScheme;
+        _smallResizeHandle = options.SmallResizeHandle;
+        _noResizeHandle = options.NoResizeHandle;
+        _formTheme = options.FormTheme;
         _dpr = options.DevicePixelRatio > 0 && double.IsFinite(options.DevicePixelRatio) ? options.DevicePixelRatio : 1;
         Diagnostics.Clear();
         _scopeLimitReported = false;
+        _tileFills = 0;
         _vw = options.ViewportWidth;
         _vh = options.ViewportHeight;
         _patchCount = 0;
+        _trimmed = false;
         _vpEntry = -1;
         ViewportOverflow.Resolve(_boxes, out _, out _, out _vpSource);
         _vpRange = _scroll is null ? default : ScrollState.GetViewportRange(_tree, _vw, _vh);
 
         ResolveEditing(in options);
         ResolveHostEditing(in options);
+        ResolveSpelling(in options);
+        ResolveHighlights(in options);
         PrepareTags(in options);
-        Prepass(n, ct);
+        _cullOn = !DisableCulling && !options.Tags && Observer is null && _hostEdit is null && _highlights is null && !_tree.HasTableBorders && !_tree.HasGapRules;
+        _cullUsed = false;
+        _cullEditFirst = -2;
+        if (!reuse)
+        {
+            Prepass(n, ct);
+        }
+
         _canvasStart = _list.Count;
         _canvasInRoot = RootGroupsCanvas();
         if (_canvasInRoot)
@@ -430,26 +567,72 @@ public sealed partial class Painter
         }
 
         _canvasCount = _list.Count - _canvasStart;
-        LinkSorted();
-        Execute(ct);
+        if (!reuse)
+        {
+            LinkSorted();
+        }
+
+        _prepassFor = _tree;
+        _prepassVersion = _tree.Version;
+        _prepassCount = n;
+        _prepassNoPatch = _noPatch;
+        _prepassWhole = _hasWhole;
+        _prepassSticky = _hasSticky;
+        _prepassElAny = _elAny;
+        _prepassElLine = _elLine;
+        _prepassTags = options.Tags;
+        _prepassClean = Diagnostics.Items.Count == 0 && Diagnostics.Dropped == 0;
+        _running = true;
+        try
+        {
+            Execute(ct);
+        }
+        finally
+        {
+            _running = false;
+        }
+
         while (_list.TopIsTag)
         {
             _list.EndTag();
         }
 
+        _vbStart = _list.Count;
+        _vbEntry = _patchCount;
         PaintViewportScrollbars();
+        _vbCount = _list.Count - _vbStart;
+        _vbEntries = _patchCount - _vbEntry;
 
-        _journalPending = !_noPatch && Diagnostics.Items.Count == 0 && Diagnostics.Dropped == 0;
+        _journalPending = !_noPatch && _list.Clashes == 0 && Diagnostics.Items.Count == 0 && Diagnostics.Dropped == 0;
     }
 
     private void EnsureCapacity(int n)
     {
-        if (_flags.Length >= n)
+        if (_hid.Length >= n)
         {
             return;
         }
 
-        int size = Math.Max(n, _flags.Length * 2);
+        AllocateScratch(Math.Max(n, _hid.Length * 2));
+    }
+
+    // _flags and _nextEntry are also indexed by the entries that lie past the fragments.
+    private void EnsureEntries(int entries)
+    {
+        if (_flags.Length < entries)
+        {
+            Array.Resize(ref _flags, Math.Max(entries, _flags.Length * 2));
+        }
+
+        if (_nextEntry.Length < entries)
+        {
+            Array.Resize(ref _nextEntry, Math.Max(entries, _nextEntry.Length * 2));
+        }
+    }
+
+    // The per-fragment working arrays, all sized together.
+    private void AllocateScratch(int size)
+    {
         _flags = new byte[size];
         _hid = new byte[size];
         _contentLater = new bool[size];
@@ -457,8 +640,10 @@ public sealed partial class Painter
         _blendInside = new bool[size];
         _ownerFor = new int[size];
         _contextFor = new int[size];
-        _head = new int[size * PhaseCount];
-        _tail = new int[size * PhaseCount];
+        _listOf = new int[size];
+        _head = new int[Math.Min(size, 16) * PhaseCount];
+        _tail = new int[Math.Min(size, 16) * PhaseCount];
+        _lists = 0;
         _nextEntry = new int[size];
         _outlineHead = new int[size];
         _outlineTail = new int[size];
@@ -466,6 +651,7 @@ public sealed partial class Painter
         _listIndex = new int[size];
         _listCount = new int[size];
         _ordinal = new int[size];
+        _fragBox = new int[size];
         _absX = new double[size];
         _absY = new double[size];
         _baseY = new double[size];
@@ -475,6 +661,11 @@ public sealed partial class Painter
         _stickyEntryOf = new int[size];
         _spanStart = new int[size];
         _spanCount = new int[size];
+        _olStart = new int[size];
+        _olCount = new int[size];
+        _barStart = new int[size];
+        _barCount = new int[size];
+        _unitEnd = new int[size];
         _jflags = new byte[size];
         _phaseOf = new long[size];
         _deferOrder = new int[size];
@@ -482,6 +673,31 @@ public sealed partial class Painter
         _rDone = new int[size];
         _rList = new int[size];
         _chain = new int[size];
+    }
+
+    /// <summary>
+    /// Frees the per-fragment working arrays and what the in-place update path remembers about the last paint. The next paint
+    /// is a full one and allocates them again. Between paints only, on the thread that paints.
+    /// </summary>
+    internal void TrimMemory()
+    {
+        // The patch entries and the fragment positions they read were freed with the arrays; only a paint rebuilds them.
+        _trimmed = true;
+        _spareB = null;
+        _spareF = null;
+        _spareZ = null;
+        _spareI = null;
+        _spareL = null;
+        _spareD = null;
+        _caretValid = false;
+        _journalValid = false;
+        _journalPending = false;
+        _journalTree = null;
+        _journalRetained = null;
+        _cullTree = null;
+        _cullRetained = null;
+        _cullOptions = default;
+        AllocateScratch(64);
     }
 
     // ------------------------------------------------------------------ classification
@@ -553,7 +769,8 @@ public sealed partial class Painter
         FragmentKind kind = (FragmentKind)_tree.KindOf(i);
         if (kind == FragmentKind.Column)
         {
-            _noPatch = true;
+            _hasWhole = true;
+            _jflags[i] |= JWhole;
         }
 
         if (kind != FragmentKind.Box)
@@ -565,18 +782,16 @@ public sealed partial class Painter
         ref readonly ComputedValues v = ref b.Values;
         if (v.TextOverflow != TextOverflowKind.Clip && v.OverflowX != OverflowKind.Visible)
         {
-            // text-overflow is decided per line while painting, so the incremental paint paths stay out of it.
             _elAny = true;
-            _noPatch = true;
-        }
-
-        if (_frames is not null && b.Kind == BoxKind.Replaced && !b.IsAnonymous && b.Node.Replaced == ReplacedKind.Embedded)
-        {
-            // A nested document is painted through a second painter into this list; the patch paths know nothing of it.
-            _noPatch = true;
         }
 
         _jflags[i] = JournalFlagsOf(b, in v);
+        if (_frames is not null && b.Kind == BoxKind.Replaced && !b.IsAnonymous && b.Node.Replaced == ReplacedKind.Embedded)
+        {
+            // A change to the box that shows a document paints the page again; what is inside it is painted by RepaintFrames.
+            _jflags[i] |= JSpecial;
+        }
+
         AddAnchor(i);
         if (v.HasOutline && v.Visibility == VisibilityKind.Visible)
         {
@@ -634,6 +849,7 @@ public sealed partial class Painter
         }
 
         _flags[i] = 0;
+        _fragBox[i] = _tree.BoxOf(i);
         _contentLater[i] = false;
         _bordersLater[i] = false;
         _blendInside[i] = false;
@@ -648,6 +864,10 @@ public sealed partial class Painter
             _jflags[i] = 0;
             _spanStart[i] = -1;
             _spanCount[i] = 0;
+            _olStart[i] = -1;
+            _olCount[i] = 0;
+            _barStart[i] = -1;
+            _barCount[i] = 0;
         }
 
         FragmentKind kind = (FragmentKind)_tree.KindOf(i);
@@ -729,11 +949,17 @@ public sealed partial class Painter
 
         Box box = _boxes.Make(boxIndex);
         ref readonly ComputedValues v = ref box.Values;
-        if (box.Kind == BoxKind.Inline && v.Position == PositionKind.Relative && v.OwnFrame == FlowFrame.HorizontalTb && !double.IsNaN(_tree.BaselineOf(i)))
+        if (box.Kind == BoxKind.Inline && v.Position == PositionKind.Relative && !double.IsNaN(_tree.BaselineOf(i)))
         {
             // CSS2 §9.4.3: a relatively positioned inline box is drawn shifted with its content, and the glyphs stand on that box's own
-            // baseline (the fragment's top plus its baseline offset), not on the line's, which stays where it was.
-            _baseY[i] = _absY[i] + _tree.BaselineOf(i);
+            // baseline (the fragment's line-over side plus its baseline offset), not on the line's, which stays where it was. In a
+            // vertical line that is a physical x, as for the line itself.
+            _baseY[i] = v.OwnFrame switch
+            {
+                FlowFrame.HorizontalTb => _absY[i] + _tree.BaselineOf(i),
+                FlowFrame.SidewaysLr => _absX[i] + _tree.BaselineOf(i),
+                _ => _absX[i] + bb.Width - _tree.BaselineOf(i),
+            };
         }
 
         // CSS Overflow 3 §3.3: the box whose overflow went to the viewport neither clips nor scrolls.
@@ -785,7 +1011,10 @@ public sealed partial class Painter
         bool zApplies = positioned || item;
         bool stacking = (positioned && (v.Position is PositionKind.Fixed or PositionKind.Sticky || !v.ZIndexAuto)) || (item && !v.ZIndexAuto) || ((positioned || item) && v.WillChangeZIndex) || v.CreatesEffectContext
             || v.HasLayoutOrPaintContainment // Containment 2 §3.2, §3.3: layout and paint containment make a stacking context
-            || v.TopLayerOrder > 0;
+            || v.TopLayerOrder > 0
+            // The resize handle of a scroll container lies above its content, positioned and composited descendants included, as browsers
+            // draw it: such a box paints them inside its own context.
+            || (v.Ext.Resize != 0 && v.Control != Forms.ControlKind.TextArea && (_flags[i] & FlagScroller) != 0 && !_noResizeHandle);
         if (stacking)
         {
             // Compositing 1 §3: opacity below 1 paints like a positioned element with z-index 0 in a stacking context of its own.
@@ -875,9 +1104,35 @@ public sealed partial class Painter
         }
     }
 
+    private int FirstEntry(int owner, int phase)
+    {
+        int list = _listOf[owner];
+        return list < 0 ? -1 : _head[(list * PhaseCount) + phase];
+    }
+
+    private int AddList(int owner)
+    {
+        if ((_lists + 1) * PhaseCount > _head.Length)
+        {
+            Array.Resize(ref _head, _head.Length * 2);
+            Array.Resize(ref _tail, _tail.Length * 2);
+        }
+
+        Array.Fill(_head, -1, _lists * PhaseCount, PhaseCount);
+        Array.Fill(_tail, -1, _lists * PhaseCount, PhaseCount);
+        _listOf[owner] = _lists;
+        return _lists++;
+    }
+
     private void AddEntry(int owner, int phase, int fragment)
     {
-        int slot = (owner * PhaseCount) + phase;
+        int list = _listOf[owner];
+        if (list < 0)
+        {
+            list = AddList(owner);
+        }
+
+        int slot = (list * PhaseCount) + phase;
         int t = _tail[slot];
         if (t < 0)
         {
@@ -918,6 +1173,11 @@ public sealed partial class Painter
         }
 
         int rank = TopLayerRankOf(fragment);
+        if (rank == 0 && ClipEscape(fragment) is var escape and >= 0)
+        {
+            _escapes.Add(fragment, escape);
+        }
+
         if (rank > 0)
         {
             // The top layer sorts after every z-index, by its own ranking and then tree order.
@@ -930,13 +1190,86 @@ public sealed partial class Painter
         _sortCount++;
     }
 
+    // Whether fragment a comes before fragment b in tree order. Fragment numbers follow tree order after a layout of the whole page, but a layout of one
+    // box writes new fragments where it finds room, so pieces of one split box are compared by where they stand in the tree.
+    private bool PrecedesInTree(int a, int b)
+    {
+        if (a == b)
+        {
+            return false;
+        }
+
+        int da = 0, db = 0;
+        for (int x = a; (x = _tree.ParentOf(x)) >= 0;)
+        {
+            da++;
+        }
+
+        for (int x = b; (x = _tree.ParentOf(x)) >= 0;)
+        {
+            db++;
+        }
+
+        int ia = a, ib = b;
+        int ca = -1, cb = -1;
+        while (da > db)
+        {
+            ca = ia;
+            ia = _tree.ParentOf(ia);
+            da--;
+        }
+
+        while (db > da)
+        {
+            cb = ib;
+            ib = _tree.ParentOf(ib);
+            db--;
+        }
+
+        if (ia == ib)
+        {
+            // One holds the other: the outer one comes first.
+            return ca < 0 && cb >= 0;
+        }
+
+        while (_tree.ParentOf(ia) != _tree.ParentOf(ib))
+        {
+            ia = _tree.ParentOf(ia);
+            ib = _tree.ParentOf(ib);
+        }
+
+        for (int s = _tree.NextSiblingOf(ia); s >= 0; s = _tree.NextSiblingOf(s))
+        {
+            if (s == ib)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private void LinkSorted()
     {
+        _outOfFlowOrder.Apply(_tree, _boxes, _sortKeys, _sortFrags, _sortCount);
+        _escapes.Apply(_tree, _contextFor, _sortKeys, _sortFrags, _sortCount);
         Array.Sort(_sortKeys, _sortFrags, 0, _sortCount);
+
+        // The sort scrambles equal keys, and a box split over thousands of pages has thousands of pieces with one key. Pieces are
+        // mostly made in tree order, so ordering each run by index first leaves the insertion sort below almost nothing to move.
+        for (int start = 0, end = 1; end <= _sortCount; end++)
+        {
+            if (end == _sortCount || _sortKeys[end] != _sortKeys[start])
+            {
+                Array.Sort(_sortFrags, start, end - start);
+                start = end;
+            }
+        }
+
         for (int k = 1; k < _sortCount; k++)
         {
             // Pieces of one split box share a key; keep them in the order they were made (insertion sort over each tiny run).
-            for (int m = k; m > 0 && _sortKeys[m] == _sortKeys[m - 1] && _sortFrags[m] < _sortFrags[m - 1]; m--)
+            for (int m = k; m > 0 && _sortKeys[m] == _sortKeys[m - 1] && PrecedesInTree(_sortFrags[m], _sortFrags[m - 1]); m--)
             {
                 (_sortFrags[m], _sortFrags[m - 1]) = (_sortFrags[m - 1], _sortFrags[m]);
             }
@@ -946,7 +1279,8 @@ public sealed partial class Painter
         {
             int f = _sortFrags[k];
             int z = (int)((_sortKeys[k] >> 32) - 0x80000000L);
-            int context = IsTopLayer(f) || EscapesClippedContext(f) ? 0 : ContextOf(f);
+            int escape = _escapes.TargetOf(f);
+            int context = IsTopLayer(f) ? 0 : ContextOf(escape < 0 ? f : escape);
             int phase = z < 0 ? PhaseNegative : (z == 0 ? PhaseZero : PhasePositive);
             AddEntry(context, phase, f);
         }
@@ -968,21 +1302,23 @@ public sealed partial class Painter
     }
 
     // CSS Position 3 §3: a fixed box's containing block is the viewport, so the overflow clip of a scroller above its stacking context does not
-    // clip it. Such a box inside a clipped, effect-free stacking context is painted in the root context instead, at its own z-order.
-    private bool EscapesClippedContext(int f)
+    // clip it. A clip is one scope around everything its stacking context paints, so such a box is painted outside it: beside the outermost
+    // stacking context that is clipped, at that context's z-order and after it in tree order, which keeps it above the context it is in
+    // (CSS2 Appendix E: nothing of a stacking context is painted under its background). Returns that context, or -1 for a box that stays.
+    private int ClipEscape(int f)
     {
         if ((FragmentKind)_tree.KindOf(f) != FragmentKind.Box || _boxes.Make(_tree.BoxOf(f)).Values.Position != PositionKind.Fixed)
         {
-            return false;
+            return -1;
         }
 
         int context = ContextOf(f);
         if (context <= 0 || HasTransformedAncestor(f))
         {
-            return false;
+            return -1;
         }
 
-        bool clipped = false;
+        int below = context, target = -1;
         for (int a = context, steps = 0; a > 0 && steps < MaxClipSteps; a = _tree.ParentOf(a), steps++)
         {
             if ((FragmentKind)_tree.KindOf(a) != FragmentKind.Box)
@@ -993,13 +1329,21 @@ public sealed partial class Painter
             ref readonly ComputedValues av = ref _boxes.Make(_tree.BoxOf(a)).Values;
             if (av.CreatesEffectContext || av.CreatesFilterContainingBlock)
             {
-                return false;
+                return -1;
             }
 
-            clipped |= (_flags[a] & (FlagClips | FlagScroller)) != 0;
+            if ((_flags[a] & FlagStackingContext) != 0)
+            {
+                below = a;
+            }
+
+            if ((_flags[a] & (FlagClips | FlagScroller)) != 0)
+            {
+                target = below;
+            }
         }
 
-        return clipped;
+        return target;
     }
 
     // The stacking context a deferred fragment paints in: its parent's context.
@@ -1097,33 +1441,16 @@ public sealed partial class Painter
         // Backgrounds 3 §2.11.2: a transparent HTML root takes the background of its body child.
         if (bg.A <= 0f && !rv.Background.HasImages && string.Equals(rootBox.Node.TagName, "html", StringComparison.Ordinal))
         {
-            // A paginated tree holds the root's content in page fragments; the body is on the first of them.
-            int scan = _tree.FirstChildOf(root);
-            if (scan >= 0 && (FragmentKind)_tree.KindOf(scan) == FragmentKind.Column)
+            Box b = _boxes.BodyBox();
+            if (!b.IsNull && ((rv.Contain | b.Values.Contain) & ViewportOverflow.PropagationBlockers) == 0)
             {
-                scan = _tree.FirstChildOf(scan);
-            }
-
-            for (int c = scan; c >= 0; c = _tree.NextSiblingOf(c))
-            {
-                if ((FragmentKind)_tree.KindOf(c) != FragmentKind.Box)
+                bgValues = b.Values;
+                bg = b.Values.BackgroundColor.Resolve(b.Values.Color);
+                Fragment body = _tree.FragmentOf(b);
+                if (!body.IsNull)
                 {
-                    continue;
-                }
-
-                Box b = _boxes.Make(_tree.BoxOf(c));
-                if (!b.IsAnonymous && b.Kind == BoxKind.Container && string.Equals(b.Node.TagName, "body", StringComparison.Ordinal))
-                {
-                    if (((rv.Contain | b.Values.Contain) & ViewportOverflow.PropagationBlockers) != 0)
-                    {
-                        break;
-                    }
-
-                    bgValues = b.Values;
-                    bg = b.Values.BackgroundColor.Resolve(b.Values.Color);
-                    _skipBackground = c;
-                    _skipBox = _tree.BoxOf(c);
-                    break;
+                    _skipBackground = body.Index;
+                    _skipBox = b.Index;
                 }
             }
         }
@@ -1135,9 +1462,11 @@ public sealed partial class Painter
             // follows the root's used color scheme. The light canvas is the surface the host draws on, so nothing is painted for it.
             // CSS Color Adjust 1 section 2.2: a document shown in an element of the same used color scheme has a transparent canvas; with
             // another scheme its canvas is opaque in its own scheme.
-            if (_embedderDark is bool embedderDark ? embedderDark != rv.DarkScheme : rv.DarkScheme)
+            // A host that gave the Canvas color (forced colors, an OS theme) has its own canvas, so that one is always drawn.
+            bool hostCanvas = _embedderDark is null && HostColors?.TryGetValue("Canvas", rv.DarkScheme, out _) == true;
+            if (hostCanvas || (_embedderDark is bool embedderDark ? embedderDark != rv.DarkScheme : rv.DarkScheme))
             {
-                _list.FillRect(ItemId.Of(0, 5, 0), _canvasRect, ToColor(Style.SystemColors.Canvas(rv.DarkScheme), rv.Color));
+                FillCanvas(in options, ToColor(Style.SystemColors.Canvas(rv.DarkScheme, HostColors), rv.Color));
             }
 
             return;
@@ -1146,7 +1475,7 @@ public sealed partial class Painter
         RectF canvas = _canvasRect;
         if (bg.A > 0f)
         {
-            _list.FillRect(ItemId.Of(0, 5, 0), canvas, ToColor(bg, rv.Color));
+            FillCanvas(in options, ToColor(bg, rv.Color));
         }
 
         if (hasImages)
@@ -1214,17 +1543,40 @@ public sealed partial class Painter
             }
             else
             {
-                PaintBackground(root, in bgValues, in g, paint, true, in canvas);
+                // One page, or a flow that was not cut into page fragments: the same layers, shown only inside the page areas.
+                foreach (RectF area in options.PageAreas ?? [canvas])
+                {
+                    RectF shown = options.PageAreas is null ? area : Shifted(area);
+                    PaintBackground(root, in bgValues, in g, paint, true, in shown);
+                }
             }
         }
     }
 
+    // CSS Paged Media 3 §3.1: the document canvas is painted in the page area, not in the page margins around it.
+    private void FillCanvas(in PaintOptions options, PaintColor color)
+    {
+        if (options.PageAreas is not { } areas)
+        {
+            _list.FillRect(ItemId.Of(0, 5, 0), _canvasRect, color);
+            return;
+        }
+
+        foreach (RectF area in areas)
+        {
+            _list.FillRect(ItemId.Of(0, 5, 0), Shifted(area), color);
+        }
+    }
+
+    // A page area in the coordinates the boxes are painted in.
+    private RectF Shifted(RectF area) => new(C(area.X - _preShiftX), C(area.Y - _preShiftY), area.Width, area.Height);
+
     // ------------------------------------------------------------------ execution
 
-    private void Execute(CancellationToken ct)
+    private void Execute(CancellationToken ct, int root = 0)
     {
         int sp = 0;
-        PushFrame(ref sp, 0, 0);
+        PushFrame(ref sp, root, 0);
         int steps = 0;
         while (sp > 0)
         {
@@ -1241,13 +1593,15 @@ public sealed partial class Painter
                 Enter(top);
                 RecordEnter(top, enterStart, entries);
                 _stack[top].Phase = 0;
-                _stack[top].Cursor = _head[(_stack[top].Fragment * PhaseCount) + 0];
+                _stack[top].Cursor = FirstEntry(_stack[top].Fragment, 0);
                 continue;
             }
 
             if (_stack[top].Phase >= PhaseCount)
             {
+                int unit = _stack[top].Fragment;
                 Exit(top);
+                _unitEnd[unit] = _list.Count;
                 sp--;
                 continue;
             }
@@ -1258,7 +1612,7 @@ public sealed partial class Painter
                 int phase = ++_stack[top].Phase;
                 if (phase < PhaseCount)
                 {
-                    _stack[top].Cursor = _head[(_stack[top].Fragment * PhaseCount) + phase];
+                    _stack[top].Cursor = FirstEntry(_stack[top].Fragment, phase);
                 }
 
                 continue;
@@ -1273,11 +1627,20 @@ public sealed partial class Painter
                     continue;
                 }
 
+                if (_cullOn && !_elAny && phaseNow is PhaseBlocks or PhaseFloats or PhaseInlines && TryCullAtomic(entry, top))
+                {
+                    continue;
+                }
+
                 // Stacking-context children come from further up the tree than their parent, so the clips of the
                 // containing blocks between are applied around them.
                 ulong mask = 0;
-                int clips = phaseNow is PhaseNegative or PhaseZero or PhasePositive && !IsTopLayer(entry) ? PushDeferredClips(entry, _stack[top].Fragment, out mask) : 0;
+                bool deferred = phaseNow is PhaseNegative or PhaseZero or PhasePositive && !IsTopLayer(entry);
+                // Before the clips: they belong to the fixed box around the entry, which stays put too.
+                bool undone = deferred && MovedIntoFixed(entry) && PushFixedTransform(Id2(entry, PartMovedFixed, 0));
+                int clips = deferred ? PushDeferredClips(entry, _stack[top].Fragment, out mask) : 0;
                 PushFrame(ref sp, entry, clips);
+                _stack[sp - 1].PreUndo = undone;
                 _stack[sp - 1].PreMask = mask;
             }
             else if (entry >= 2 * _n)
@@ -1292,7 +1655,11 @@ public sealed partial class Painter
             {
                 SyncTags(entry, true);
                 int start = _list.Count;
-                PaintText(entry);
+                if (!(_cullOn && !_elAny && TryCullText(entry, top)))
+                {
+                    PaintText(entry);
+                }
+
                 _spanStart[entry] = start;
                 _spanCount[entry] = _list.Count - start;
             }
@@ -1300,7 +1667,11 @@ public sealed partial class Painter
             {
                 SyncTags(entry, false);
                 int start = _list.Count;
-                PaintBoxDecoration(entry);
+                if (!(_cullOn && !_elAny && TryCullBox(entry, top)))
+                {
+                    PaintBoxDecoration(entry);
+                }
+
                 _spanStart[entry] = start;
                 _spanCount[entry] = _list.Count - start;
             }
@@ -1453,6 +1824,10 @@ public sealed partial class Painter
                 // The content scrolls inside the clip, which stays put.
                 PushScrollTransform(f, Id(f, 6), in v);
                 _stack[top].Scroll = true;
+                if (_cullOn)
+                {
+                    BeginCull(top, f);
+                }
             }
 
             _stack[top].Bars = _boxes.BarsOf(_tree.BoxOf(f)) != 0;
@@ -1487,8 +1862,13 @@ public sealed partial class Painter
             // The scrollbars sit above the content, still inside the clip, and stay put while the content scrolls.
             if (_stack[top].Bars)
             {
+                int barsAt = _list.Count;
                 PaintBoxScrollbars(frag, in _boxes.Make(_tree.BoxOf(frag)).Values);
+                _barStart[frag] = barsAt;
+                _barCount[frag] = _list.Count - barsAt;
             }
+
+            PaintBoxResizer(frag, in _boxes.Make(_tree.BoxOf(frag)).Values);
 
             _list.PopClip();
             _scopes--;
@@ -1522,6 +1902,11 @@ public sealed partial class Painter
             _scopes--;
         }
 
+        if (_boxes.Styled.HasForeign && _boxes.Make(_tree.BoxOf(frag)).Node is { IsNull: false } foreign && foreign.ForeignTail is { } tail)
+        {
+            PaintForeignTail(frag, tail);
+        }
+
         if (_stack[top].ClampClip)
         {
             _list.PopClip();
@@ -1541,6 +1926,12 @@ public sealed partial class Painter
             _scopes--;
         }
 
+        if (_stack[top].PreUndo)
+        {
+            _list.PopTransform();
+            _scopes--;
+        }
+
         Observer?.ExitUnit(_tree.Make(frag), _list.Count);
     }
 
@@ -1554,7 +1945,7 @@ public sealed partial class Painter
         }
 
         int scrollNode = box >= 0 ? _boxes.NodeIndexOf(box) : -1;
-        _patch[_patchCount] = new PatchEntry { Kind = kind, Box = box, Node = scrollNode, Generation = scrollNode >= 0 ? _boxes.Styled.GenerationOf(scrollNode) : -1, Id = id, ParentEntry = -1, ScrollerEntry = -1 };
+        _patch[_patchCount] = new PatchEntry { Kind = kind, Box = box, Node = scrollNode, Generation = scrollNode >= 0 ? _boxes.Styled.GenerationOf(scrollNode) : -1, Id = id, ParentEntry = -1, BlockEntry = -1, ScrollerEntry = -1, ScrollerEntryY = -1 };
         return _patchCount++;
     }
 
@@ -1596,7 +1987,7 @@ public sealed partial class Painter
             _vpEntry = k;
             _patch[k].Range = _vpRange;
         }
-        else if (v.Position == PositionKind.Fixed && !HasTransformedAncestor(f))
+        else if (v.Position == PositionKind.Fixed && !HasTransformedAncestor(f) && !ScrollUndoneAround(f))
         {
             if (!_vpRange.CanScroll)
             {
@@ -1612,7 +2003,7 @@ public sealed partial class Painter
                 _patch[k].Shifts = true;
             }
         }
-        else if (v.Position == PositionKind.Absolute && _tree.AnyScrollShift && _tree.ScrollShiftBoxOf(f) >= 0)
+        else if (v.Position is PositionKind.Absolute or PositionKind.Fixed && _tree.AnyScrollShift && _tree.ScrollShiftBoxOf(f) >= 0)
         {
             id = Id2(f, PartAnchorShift, 0);
             k = AddEntry(PatchAnchorShiftKind, _tree.BoxOf(f), id.Value);
@@ -1639,55 +2030,131 @@ public sealed partial class Painter
         return true;
     }
 
-    // CSS Position 3 §3.4: everything the shift needs is recorded in document space now, so a scroll change is arithmetic only.
     private int AddSticky(int f, in ComputedValues v, out ItemId id)
     {
         id = default;
-        int p = _tree.ParentOf(f);
-        if (p < 0 || (FragmentKind)_tree.KindOf(p) != FragmentKind.Box)
+        var geometry = default(PatchEntry);
+        if (!MeasureSticky(f, in v, ref geometry))
         {
             return -1;
         }
 
-        int s = _scrollerFor[f];
-        Rect port;
-        if (s < 0)
+        id = Id(f, 7);
+        int k = AddEntry(PatchStickyKind, _tree.BoxOf(f), id.Value);
+        ref PatchEntry e = ref _patch[k];
+        MeasureSticky(f, in v, ref e);
+        e.Fragment = f;
+        // A box inside a fixed box does not move when the viewport scrolls, so it sticks as if the viewport were not scrolled.
+        int sx = StickyScrollerOf(f, vertical: false), sy = StickyScrollerOf(f, vertical: true);
+        e.ScrollerEntry = sx >= 0 ? _scrollEntryOf[sx] : ScrollUndoneAround(f) ? -1 : _vpEntry;
+        e.ScrollerEntryY = sy >= 0 ? _scrollEntryOf[sy] : ScrollUndoneAround(f) ? -1 : _vpEntry;
+        int above = _stickyAbove[f];
+        e.ParentEntry = above >= 0 ? _stickyEntryOf[above] : -1;
+        int holder = StickyPositioning.ContainingBlockOf(_tree, f);
+        while (above >= 0 && holder >= 0 && !IsAncestorOrSelf(above, holder))
         {
-            if (!(_vw > 0) || !(_vh > 0))
+            above = _stickyAbove[above];
+        }
+
+        e.BlockEntry = above >= 0 && holder >= 0 ? _stickyEntryOf[above] : -1;
+        _stickyEntryOf[f] = k;
+        return k;
+    }
+
+    // The scroll container a sticky box sticks to on one axis is the nearest one on its containing block chain that scrolls that way: a
+    // fixed or absolutely positioned box around it may leave a scroll container it is written in. -1 for the viewport.
+    private int StickyScrollerOf(int f, bool vertical)
+    {
+        if (_scrollerFor[f] < 0)
+        {
+            return -1;
+        }
+
+        int s = ContainingBlockOf(f);
+        for (int steps = 0; s >= 0 && steps < MaxClipSteps; steps++)
+        {
+            if ((_flags[s] & FlagScroller) != 0 && StickyPositioning.ScrollsAlong(in _boxes.Make(_tree.BoxOf(s)).Values, vertical))
             {
-                return -1;
+                break;
             }
 
-            port = new Rect(0, 0, _vw, _vh);
+            s = ContainingBlockOf(s);
         }
-        else
+
+        return s;
+    }
+
+    // The view a box sticks within, from one of its scroll containers, or the viewport.
+    private Rect StickyPortOf(int s)
+    {
+        if (s < 0)
         {
-            Rect sb = _tree.BorderBoxOf(s);
-            Insets si = _tree.BorderOf(s);
-            port = new Rect(_absX[s] + si.Left, _absY[s] + si.Top, Math.Max(0, sb.Width - si.Horizontal), Math.Max(0, sb.Height - si.Vertical));
+            return new Rect(0, 0, _vw, _vh);
         }
+
+        Rect sb = _tree.BorderBoxOf(s);
+        Insets si = _tree.BorderOf(s);
+        // The insets are measured from the scroll container's content edges, as the hit tester does (CSS Position 3 section 3.4).
+        Insets sPad = _tree.PaddingOf(s);
+        ScrollbarBits.PhysicalGuttersOf(_boxes, _tree.BoxOf(s), in _boxes.Make(_tree.BoxOf(s)).Values, out double gl, out double gr, out double gb);
+        return new Rect(_absX[s] + si.Left + gl + sPad.Left, _absY[s] + si.Top + sPad.Top, Math.Max(0, sb.Width - si.Horizontal - gl - gr - sPad.Horizontal), Math.Max(0, sb.Height - si.Vertical - gb - sPad.Vertical));
+    }
+
+    // CSS Position 3 §3.4: everything the shift needs is recorded in document space, so a scroll change is arithmetic only. False when the box cannot stick.
+    private bool MeasureSticky(int f, in ComputedValues v, ref PatchEntry e)
+    {
+        int p = StickyPositioning.ContainingBlockOf(_tree, f);
+        if (p < 0)
+        {
+            return false;
+        }
+
+        int sx = StickyScrollerOf(f, vertical: false), sy = StickyScrollerOf(f, vertical: true);
+        if ((sx < 0 || sy < 0) && (!(_vw > 0) || !(_vh > 0)))
+        {
+            return false;
+        }
+
+        Rect across = StickyPortOf(sx), down = sy == sx ? across : StickyPortOf(sy);
+        var port = new Rect(across.X, down.Y, across.Width, down.Height);
 
         double top = InsetOf(v.Top, port.Height), bottom = InsetOf(v.Bottom, port.Height);
         double left = InsetOf(v.Left, port.Width), right = InsetOf(v.Right, port.Width);
         if (double.IsNaN(top) && double.IsNaN(bottom) && double.IsNaN(left) && double.IsNaN(right))
         {
-            return -1;
+            return false;
         }
 
         Rect pb = _tree.BorderBoxOf(p);
         Insets pBorder = _tree.BorderOf(p);
         Insets pPad = _tree.PaddingOf(p);
         double cbW = Math.Max(0, pb.Width - pBorder.Horizontal - pPad.Horizontal);
+        double cbH = Math.Max(0, pb.Height - pBorder.Vertical - pPad.Vertical), cbRectW = cbW;
+        double fromX = 0, fromY = 0;
+        // A box whose containing block is the scroll container itself is held to the container's scrollable overflow, not to the content
+        // box that scrolls away under it: a header at the top of a fixed-height scroller keeps sticking through all of its content.
+        // The overflow of a reversed scroller lies before its content box.
+        if (p == sx && sx >= 0)
+        {
+            ScrollRange pr = ScrollRange.Of(_tree, sx, in _boxes.Make(_tree.BoxOf(sx)).Values);
+            cbRectW = Math.Max(cbW, port.Width + (pr.MaxX - pr.MinX));
+            fromX = pr.MinX;
+        }
+
+        if (p == sy && sy >= 0)
+        {
+            ScrollRange pr = ScrollRange.Of(_tree, sy, in _boxes.Make(_tree.BoxOf(sy)).Values);
+            cbH = Math.Max(cbH, port.Height + (pr.MaxY - pr.MinY));
+            fromY = pr.MinY;
+        }
+
         var cb = new Rect(
-            _absX[p] + pBorder.Left + pPad.Left,
-            _absY[p] + pBorder.Top + pPad.Top,
-            cbW,
-            Math.Max(0, pb.Height - pBorder.Vertical - pPad.Vertical));
+            _absX[p] + pBorder.Left + pPad.Left + fromX,
+            _absY[p] + pBorder.Top + pPad.Top + fromY,
+            cbRectW,
+            cbH);
         Rect bb = _tree.BorderBoxOf(f);
 
-        id = Id(f, 7);
-        int k = AddEntry(PatchStickyKind, _tree.BoxOf(f), id.Value);
-        ref PatchEntry e = ref _patch[k];
         e.BorderBox = new Rect(_absX[f], _absY[f], bb.Width, bb.Height);
         e.Cb = cb;
         e.Port = port;
@@ -1700,11 +2167,29 @@ public sealed partial class Painter
         e.Bottom = bottom;
         e.Left = left;
         StickyPositioning.ReversedAxes(in _boxes.Make(_tree.BoxOf(p)).Values, out e.EndWinsX, out e.EndWinsY);
-        e.ScrollerEntry = s < 0 ? _vpEntry : _scrollEntryOf[s];
-        int above = _stickyAbove[f];
-        e.ParentEntry = above >= 0 ? _stickyEntryOf[above] : -1;
-        _stickyEntryOf[f] = k;
-        return k;
+        return true;
+    }
+
+    // A layout may move or resize what holds a sticky box (its containing block, its scroll container) while the box itself stands: the entries take the
+    // new measures, and the scroll patch that follows moves what is now stuck elsewhere. False when an entry cannot be measured again.
+    private bool RemeasureStickies()
+    {
+        for (int k = 0; k < _patchCount; k++)
+        {
+            if (_patch[k].Kind != PatchStickyKind)
+            {
+                continue;
+            }
+
+            int f = _patch[k].Fragment;
+            int box = f >= 0 && f < _n ? _tree.BoxOf(f) : -1;
+            if (box != _patch[k].Box || !MeasureSticky(f, in _boxes.Make(box).Values, ref _patch[k]))
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     private static double InsetOf(Length l, double basis) =>
@@ -1715,6 +2200,9 @@ public sealed partial class Painter
         double m = l.Kind is LengthKind.Px or LengthKind.Percent or LengthKind.Calc ? l.Resolve(basis) : 0;
         return double.IsNaN(m) ? 0 : m;
     }
+
+    private double ShiftSnapped(double from, double shift) =>
+        shift == 0 ? 0 : (Math.Floor(((from + shift) * _dpr) + 0.5) - Math.Floor((from * _dpr) + 0.5)) / _dpr;
 
     private void OffsetOf(int entry, out double x, out double y)
     {
@@ -1750,52 +2238,71 @@ public sealed partial class Painter
             return;
         }
 
+        bool isFixed = _boxes.Make(_tree.BoxOf(f)).Values.Position == PositionKind.Fixed && !HasTransformedAncestor(f);
+        AnchorScroll.Of(_tree, _scroll!, a, AnchorScroll.ContainingBlockOf(_tree, f, _boxes.Make(_tree.BoxOf(f)).Values.Position), isFixed, _vpSource, _vw, _vh, out double sx, out double sy);
+        (double usedX, double usedY) = _tree.ScrollShiftUsedOf(f);
         int axes = _tree.ScrollShiftAxesOf(f);
-        double sx = 0, sy = 0;
-        bool underFixed = false;
-        for (int s = _tree.ParentOf(a), steps = 0; s >= 0 && steps < 4096; s = _tree.ParentOf(s), steps++)
+        dx = (axes & 1) != 0 ? sx - usedX : 0;
+        dy = (axes & 2) != 0 ? sy - usedY : 0;
+    }
+
+    private bool IsFixedBox(int f) =>
+        (FragmentKind)_tree.KindOf(f) == FragmentKind.Box && _boxes.Make(_tree.BoxOf(f)).Values.Position == PositionKind.Fixed;
+
+    // Whether a fixed box around this one already undoes the viewport's scroll for it: one scroll must be undone once. Its transform is
+    // around everything painted in it, but not around a box painted elsewhere (the top layer, or a fixed box moved out of a clip).
+    private bool ScrollUndoneAround(int f)
+    {
+        if (!_vpRange.CanScroll)
         {
-            if (IsAncestorOrSelf(s, f))
+            return false;
+        }
+
+        for (int x = f, steps = 0; steps < MaxClipSteps; steps++)
+        {
+            if (IsTopLayer(x))
             {
-                break;
+                return false;
             }
 
-            if ((FragmentKind)_tree.KindOf(s) != FragmentKind.Box)
+            if (MovedIntoFixed(x))
             {
-                continue;
+                return true;
             }
 
-            int bi = _tree.BoxOf(s);
-            Box b = _boxes.Make(bi);
-            if (b.IsAnonymous)
+            int beside = _escapes.TargetOf(x);
+            x = _tree.ParentOf(beside < 0 ? x : beside);
+            if (x < 0)
             {
-                continue;
+                return false;
             }
 
-            ref readonly ComputedValues sv = ref b.Values;
-            underFixed |= sv.Position == PositionKind.Fixed;
-            if (bi == _vpSource || !sv.IsScrollContainer)
+            if (IsFixedBox(x) && !HasTransformedAncestor(x))
             {
-                continue;
-            }
-
-            ScrollRange range = ScrollRange.Of(_tree, s, in sv);
-            if (range.CanScroll)
-            {
-                int node = _boxes.NodeIndexOf(bi);
-                sx += range.ClampX(_scroll!.RequestedX(node, _boxes.Styled.GenerationOf(node)));
-                sy += range.ClampY(_scroll.RequestedY(node, _boxes.Styled.GenerationOf(node)));
+                return true;
             }
         }
 
-        if (_boxes.Make(_tree.BoxOf(f)).Values.Position == PositionKind.Fixed && !underFixed && _vpRange.CanScroll && !HasTransformedAncestor(f))
+        return false;
+    }
+
+    // A box drawn outside the fixed box that holds it (see ClipEscapes) has to undo the viewport's scroll itself. A fixed box does that anyway.
+    private bool MovedIntoFixed(int f)
+    {
+        if (_escapes.TargetOf(f) < 0 || IsFixedBox(f))
         {
-            sx += _vpRange.ClampX(_scroll!.ViewportX);
-            sy += _vpRange.ClampY(_scroll.ViewportY);
+            return false;
         }
 
-        dx = (axes & 1) != 0 ? -sx : 0;
-        dy = (axes & 2) != 0 ? -sy : 0;
+        for (int c = ContainingBlockOf(f), steps = 0; c >= 0 && steps < MaxClipSteps; c = ContainingBlockOf(c), steps++)
+        {
+            if (IsFixedBox(c) && !HasTransformedAncestor(c))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private bool IsAncestorOrSelf(int ancestor, int f)
@@ -1826,10 +2333,25 @@ public sealed partial class Painter
                     by = _patch[e.ParentEntry].TotalY;
                 }
 
+                double cbx = 0, cby = 0;
+                if (e.BlockEntry >= 0)
+                {
+                    cbx = _patch[e.BlockEntry].TotalX;
+                    cby = _patch[e.BlockEntry].TotalY;
+                }
+
                 OffsetOf(e.ScrollerEntry, out double sx, out double sy);
+                if (e.ScrollerEntryY != e.ScrollerEntry)
+                {
+                    OffsetOf(e.ScrollerEntryY, out _, out sy);
+                }
+
                 StickyPositioning.Offset(
                     e.BorderBox.Translate(bx, by), e.MarginTop, e.MarginRight, e.MarginBottom, e.MarginLeft,
-                    e.Cb.Translate(bx, by), e.Port, sx, sy, e.Top, e.Right, e.Bottom, e.Left, out x, out y, e.EndWinsX, e.EndWinsY);
+                    e.Cb.Translate(cbx, cby), e.Port, sx, sy, e.Top, e.Right, e.Bottom, e.Left, out x, out y, e.EndWinsX, e.EndWinsY);
+                // The box was painted snapped where it stands, so it moves by whole device pixels to land snapped where it sticks.
+                x = ShiftSnapped(e.BorderBox.X + bx, x);
+                y = ShiftSnapped(e.BorderBox.Y + by, y);
                 e.TotalX = bx + x;
                 e.TotalY = by + y;
                 break;
@@ -1886,20 +2408,76 @@ public sealed partial class Painter
     /// Call it after changing a position on the <see cref="ScrollState"/> the last paint used, with the list that paint produced.
     /// </summary>
     /// <param name="retained">The retained list holding the last painted frame.</param>
-    /// <returns>The number of items that changed.</returns>
+    /// <remarks>
+    /// A paint leaves out text and box decorations that lie further than a page outside a scroll container's visible band, so painting and
+    /// repainting a very long list or textarea costs what is in view. A scroll that moves a container further than that margin
+    /// paints the list again from the last layout, inside this call, so what the list shows always equals a fresh paint at the new position.
+    /// </remarks>
+    /// <returns>The number of items that changed (the item count when the list was painted again), or -1 when the painter's memory was freed since the last paint (<c>InteractivePage.TrimMemory</c>) and the list must be painted again.</returns>
     public int PatchScroll(RetainedDisplayList retained)
     {
         ArgumentNullException.ThrowIfNull(retained);
-        return PatchScroll(retained.Current, retained.Damage);
+        int changed = PatchScrollChecked(retained.Current, retained.Damage);
+        if (changed == CullExceeded)
+        {
+            return RepaintForScroll(retained);
+        }
+
+        if (changed > 0)
+        {
+            retained.SpreadDamage();
+        }
+
+        if (changed >= 0 && _journalValid && ReferenceEquals(_journalRetained, retained))
+        {
+            // What scrolled into view or out of it decides which animated images play.
+            ReportImages(retained.Current, _journalOptions.Images, _journalOptions.ViewportWidth, _journalOptions.ViewportHeight);
+        }
+
+        return changed;
+    }
+
+    private readonly List<int> _drawnImages = [];
+    private readonly List<int> _visibleImages = [];
+
+    /// <summary>Tells an image source which images the list draws and which of them are in the viewport (animated images wait while out of view).</summary>
+    internal void ReportImages(DisplayList list, IImageSource? images, double viewWidth, double viewHeight)
+    {
+        if (images is null)
+        {
+            return;
+        }
+
+        _drawnImages.Clear();
+        _visibleImages.Clear();
+        list.CollectImageHandles(viewWidth, viewHeight, _drawnImages, _visibleImages);
+        images.NoteImageVisibility(System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_drawnImages), System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_visibleImages));
     }
 
     /// <summary>The same as <see cref="PatchScroll(RetainedDisplayList)"/> for a plain list.</summary>
     /// <param name="list">The list the last paint produced.</param>
     /// <param name="damage">Receives the changed areas; may be null.</param>
-    /// <returns>The number of items that changed.</returns>
+    /// <returns>The number of items that changed, or -1 when the list must be painted again: the painter's memory was freed since the last paint, or a scroll container moved further than the margin the paint left content out for.</returns>
     public int PatchScroll(DisplayList list, DamageRegion? damage = null)
     {
+        int changed = PatchScrollChecked(list, damage);
+        if (changed > 0 && damage is not null)
+        {
+            list.Spread(damage);
+        }
+
+        return changed == CullExceeded ? -1 : changed;
+    }
+
+    private int PatchScrollChecked(DisplayList list, DamageRegion? damage)
+    {
         ArgumentNullException.ThrowIfNull(list);
+        if (_trimmed && _patchCount > 0)
+        {
+            // The fragment positions the scroll entries read were freed with the painter's arrays; a paint rebuilds them.
+            return -1;
+        }
+
         // Default scroll shifts read the fragment tree of the last paint, which was released when that paint ended.
         if (_tree is null && _lastTree is not null)
         {
@@ -1919,12 +2497,31 @@ public sealed partial class Painter
         return PatchScrollCore(list, damage);
     }
 
+    private const int MaxCompanions = 4096;
+    private ItemId[] _companions = new ItemId[16];
+    private int[] _companionEntries = new int[16];
+    private int _companionCount;
+    private ItemId[] _counters = new ItemId[16];
+    private int[] _counterEntries = new int[16];
+    private int _counterCount;
+
     private int PatchScrollCore(DisplayList list, DamageRegion? damage)
     {
-        int changed = 0;
-        for (int k = 0; k < _patchCount; k++)
+        if (_cullUsed && !ScrollWithinCull())
         {
-            if (_patch[k].Kind is PatchAnimTransformKind or PatchAnimOpacityKind)
+            return CullExceeded;
+        }
+
+        // One scroll that changes and nothing else but scroll bar thumbs: the picture it leaves may be the last one moved (DamageRegion moves). The
+        // thumbs are patched first so what is painted around the content is as the new frame has it when that is decided.
+        int primary = -1;
+        _companionCount = 0;
+        _counterCount = 0;
+        bool alone = damage is not null && damage.IsEmpty;
+        for (int k = 0; k < _patchCount && alone; k++)
+        {
+            byte kind = _patch[k].Kind;
+            if (kind is PatchAnimTransformKind or PatchAnimOpacityKind or PatchAnimSvgKind)
             {
                 continue;
             }
@@ -1935,14 +2532,121 @@ public sealed partial class Painter
                 continue;
             }
 
-            list.PatchTransform(new ItemId(_patch[k].Id), Matrix3x2.CreateTranslation(tx, ty), damage);
-            _patch[k].LastX = tx;
-            _patch[k].LastY = ty;
-            changed++;
+            if (kind is PatchScrollKind or PatchViewportKind && primary < 0)
+            {
+                primary = k;
+            }
+            else if (kind == PatchScrollKind && _patch[primary].Kind == PatchScrollKind && _patch[k].Box == _patch[primary].Box && _companionCount < MaxCompanions)
+            {
+                // The same scroller's content painted again apart from it (positioned boxes inside it): it moves by the same amount.
+                if (_companionCount == _companions.Length)
+                {
+                    Array.Resize(ref _companions, _companionCount * 2);
+                    Array.Resize(ref _companionEntries, _companionCount * 2);
+                }
+
+                _companions[_companionCount] = new ItemId(_patch[k].Id);
+                _companionEntries[_companionCount++] = k;
+            }
+            else if (kind is PatchFixedKind or PatchStickyKind && _counterCount < MaxCompanions)
+            {
+                // A fixed box, or a sticky box that is stuck, cancels the scroll: checked below once the primary entry is known.
+                if (_counterCount == _counters.Length)
+                {
+                    Array.Resize(ref _counters, _counterCount * 2);
+                    Array.Resize(ref _counterEntries, _counterCount * 2);
+                }
+
+                _counterEntries[_counterCount++] = k;
+            }
+            else if (kind != PatchThumbKind)
+            {
+                alone = false;
+            }
+        }
+
+        for (int c = 0; c < _counterCount && alone && primary >= 0; c++)
+        {
+            int k = _counterEntries[c];
+            ref PatchEntry ce = ref _patch[k];
+            ComputeEntry(k, out float ctx, out float cty);
+            ComputeEntry(primary, out float ptx0, out float pty0);
+            bool cancels = Math.Abs((ctx - ce.LastX) + (ptx0 - _patch[primary].LastX)) < 1e-3f && Math.Abs((cty - ce.LastY) + (pty0 - _patch[primary].LastY)) < 1e-3f;
+            bool placed = ce.Kind == PatchFixedKind
+                ? _patch[primary].Kind == PatchViewportKind && !ce.Shifts
+                : ce.ParentEntry < 0 && ce.ScrollerEntry == primary && ce.ScrollerEntryY == primary;
+            if (!cancels || !placed)
+            {
+                alone = false;
+                break;
+            }
+
+            _counters[c] = new ItemId(ce.Id);
+        }
+
+        int changed = 0;
+        if (alone && primary >= 0)
+        {
+            for (int k = 0; k < _patchCount; k++)
+            {
+                if (_patch[k].Kind == PatchThumbKind)
+                {
+                    changed += PatchEntryAt(list, k, damage);
+                }
+            }
+
+            ComputeEntry(primary, out float ptx, out float pty);
+            float mdx = ptx - _patch[primary].LastX, mdy = pty - _patch[primary].LastY;
+            RectF dest = default;
+            bool movable = _vw > 0 && _vh > 0 && list.TryScrollMove(new ItemId(_patch[primary].Id), new ReadOnlySpan<ItemId>(_companions, 0, _companionCount), new ReadOnlySpan<ItemId>(_counters, 0, _counterCount), mdx, mdy, new RectF(0f, 0f, (float)_vw, (float)_vh), out dest);
+            // The thumbs' old and new places are in the damage now; the copied area must not meet them.
+            for (int r = 0; movable && r < damage!.Count; r++)
+            {
+                movable = !damage[r].Touches(dest);
+            }
+
+            changed += PatchEntryAt(list, primary, damage);
+            for (int c = 0; c < _companionCount; c++)
+            {
+                changed += PatchEntryAt(list, _companionEntries[c], damage);
+            }
+
+            if (movable)
+            {
+                damage!.SetMove(new DamageMove(dest, mdx, mdy));
+            }
+        }
+
+        for (int k = 0; k < _patchCount; k++)
+        {
+            changed += PatchEntryAt(list, k, damage);
         }
 
         return changed;
     }
+
+    // Brings one entry's transform to where the scroll positions put it; 1 when it moved, 0 when it already stood there or is not a scroll-driven entry.
+    private int PatchEntryAt(DisplayList list, int k, DamageRegion? damage)
+    {
+        if (_patch[k].Kind is PatchAnimTransformKind or PatchAnimOpacityKind or PatchAnimSvgKind)
+        {
+            return 0;
+        }
+
+        ComputeEntry(k, out float tx, out float ty);
+        if (tx == _patch[k].LastX && ty == _patch[k].LastY)
+        {
+            return 0;
+        }
+
+        list.PatchTransform(new ItemId(_patch[k].Id), Matrix3x2.CreateTranslation(tx, ty), damage);
+        _patch[k].LastX = tx;
+        _patch[k].LastY = ty;
+        return 1;
+    }
+
+    // True from TrimMemory until the next paint: the per-fragment arrays are empty, so nothing painted before can be patched.
+    private bool _trimmed;
 
     private int[] _animStamp = new int[64];
     private int _animStampValue;
@@ -1955,7 +2659,10 @@ public sealed partial class Painter
     /// <param name="retained">The retained list holding the last painted frame.</param>
     /// <param name="boxes">Indexes of the boxes whose animated values changed.</param>
     /// <returns>The number of items patched, or -1 when an animated transform changed between planar and perspective and the list must be painted again.</returns>
-    public int PatchAnimated(RetainedDisplayList retained, ReadOnlySpan<int> boxes)
+    public int PatchAnimated(RetainedDisplayList retained, ReadOnlySpan<int> boxes) => PatchAnimated(retained, boxes, default);
+
+    // The same, where `quiet` lists boxes among them whose items are kept up to date without damage: what they changed cannot show.
+    internal int PatchAnimated(RetainedDisplayList retained, ReadOnlySpan<int> boxes, ReadOnlySpan<int> quiet)
     {
         ArgumentNullException.ThrowIfNull(retained);
         if (_lastTree is null || _patchCount == 0)
@@ -1963,12 +2670,18 @@ public sealed partial class Painter
             return 0;
         }
 
+        if (_trimmed)
+        {
+            // The positions the matrices are computed from were freed; the caller paints the page again, which rebuilds them.
+            return -1;
+        }
+
         // The matrices are computed from the trees of the last paint, which were released when that paint ended.
         _tree = _lastTree;
         _boxes = _lastTree.Boxes;
         try
         {
-            return PatchAnimatedCore(retained, boxes);
+            return PatchAnimatedCore(retained, boxes, quiet);
         }
         finally
         {
@@ -1977,7 +2690,7 @@ public sealed partial class Painter
         }
     }
 
-    private int PatchAnimatedCore(RetainedDisplayList retained, ReadOnlySpan<int> boxes)
+    private int PatchAnimatedCore(RetainedDisplayList retained, ReadOnlySpan<int> boxes, ReadOnlySpan<int> quiet)
     {
         _animStampValue++;
         for (int i = 0; i < boxes.Length; i++)
@@ -1991,18 +2704,37 @@ public sealed partial class Painter
             _animStamp[b] = _animStampValue;
         }
 
+        // A box marked with the negative stamp is patched without damage.
+        foreach (int b in quiet)
+        {
+            if ((uint)b < (uint)_animStamp.Length && _animStamp[b] == _animStampValue)
+            {
+                _animStamp[b] = -_animStampValue;
+            }
+        }
+
         int changed = 0;
         bool needsRepaint = false;
         for (int k = 0; k < _patchCount; k++)
         {
             ref PatchEntry e = ref _patch[k];
-            if (e.Kind is not (PatchAnimTransformKind or PatchAnimOpacityKind) || (uint)e.Box >= (uint)_animStamp.Length || _animStamp[e.Box] != _animStampValue)
+            if (e.Kind is not (PatchAnimTransformKind or PatchAnimOpacityKind or PatchAnimSvgKind) || (uint)e.Box >= (uint)_animStamp.Length || Math.Abs(_animStamp[e.Box]) != _animStampValue)
             {
                 continue;
             }
 
+            DamageRegion? damage = _animStamp[e.Box] < 0 ? null : retained.Damage;
+
             ref readonly ComputedValues v = ref _boxes.Make(e.Box).Values;
-            if (e.Kind == PatchAnimTransformKind)
+            if (e.Kind == PatchAnimSvgKind)
+            {
+                if (!PatchSvg(retained, in e, damage))
+                {
+                    needsRepaint = true;
+                    continue;
+                }
+            }
+            else if (e.Kind == PatchAnimTransformKind)
             {
                 ComputeBoxMatrix(e.Fragment, in v, out Matrix4x4 m);
                 bool perspective = m.M14 != 0f || m.M24 != 0f;
@@ -2015,20 +2747,25 @@ public sealed partial class Painter
 
                 if (perspective)
                 {
-                    retained.Current.PatchTransform3D(new ItemId(e.Id), m, retained.Damage);
+                    retained.Current.PatchTransform3D(new ItemId(e.Id), m, damage);
                 }
                 else
                 {
                     float w = m.M44;
-                    retained.Current.PatchTransform(new ItemId(e.Id), new Matrix3x2(m.M11 / w, m.M12 / w, m.M21 / w, m.M22 / w, m.M41 / w, m.M42 / w), retained.Damage);
+                    retained.Current.PatchTransform(new ItemId(e.Id), new Matrix3x2(m.M11 / w, m.M12 / w, m.M21 / w, m.M22 / w, m.M41 / w, m.M42 / w), damage);
                 }
             }
             else
             {
-                retained.PatchOpacity(new ItemId(e.Id), (float)Math.Clamp(v.Opacity, 0.0, 1.0));
+                retained.Current.PatchOpacity(new ItemId(e.Id), (float)Math.Clamp(v.Opacity, 0.0, 1.0), damage);
             }
 
             changed++;
+        }
+
+        if (changed > 0)
+        {
+            retained.SpreadDamage();
         }
 
         return needsRepaint ? -1 : changed;
@@ -2064,15 +2801,15 @@ public sealed partial class Painter
             Box box = _boxes.Make(_tree.BoxOf(a));
             ref readonly ComputedValues av = ref box.Values;
             ItemId id = ItemId.Of((uint)(_tree.BoxOf(entry) + 1), (ushort)(3 | (k << 4)), (ushort)_ordinal[entry]);
-            // Only an in-flow box that is a stacking context because of containment is kept off the scroll bars; a transformed or positioned one has always painted over them.
-            Box entryBox = _boxes.Make(_tree.BoxOf(entry));
-            PushOverflowClip(a, in av, id, KeepsOffScrollBars(in entryBox.Values));
+            // CSS Overflow 3 §3: the scroll bars lie between the border and the scrollport, so nothing the box scrolls paints over them, whether it is
+            // painted in the box's own scope or later, as a positioned or transformed box is.
+            PushOverflowClip(a, in av, id, excludeGutters: true);
             _scopes++;
             int slot = pushed++;
             if ((_flags[a] & FlagScrollable) != 0 && _scopes < MaxScopes)
             {
                 // The containing block scrolls, and so does this box with it, although it is painted outside that block's own scope.
-                ItemId sid = ItemId.Of((uint)(_tree.BoxOf(entry) + 1), (ushort)(9 | (slot << 4)), (ushort)_ordinal[entry]);
+                ItemId sid = Free(ItemId.Of((uint)(_tree.BoxOf(entry) + 1), (ushort)(9 | (slot << 4)), (ushort)_ordinal[entry]));
                 PushScrollTransform(a, sid, in av);
                 mask |= 1UL << slot;
             }
@@ -2112,6 +2849,19 @@ public sealed partial class Painter
         for (int a = _tree.ParentOf(f); a >= 0; a = _tree.ParentOf(a))
         {
             if ((FragmentKind)_tree.KindOf(a) == FragmentKind.Box && FormsFixedBlock(a))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private bool IsTransformed(int f)
+    {
+        for (int a = f; a >= 0; a = _tree.ParentOf(a))
+        {
+            if ((FragmentKind)_tree.KindOf(a) == FragmentKind.Box && _boxes.Make(_tree.BoxOf(a)).Values.CreatesTransformContext)
             {
                 return true;
             }
@@ -2160,9 +2910,6 @@ public sealed partial class Painter
 
         return -1;
     }
-
-    private static bool KeepsOffScrollBars(in ComputedValues e) =>
-        e.Position == PositionKind.Static && e.HasLayoutOrPaintContainment && !e.CreatesEffectContext;
 
     private void PushOverflowClip(int f, in ComputedValues v, ItemId id, bool excludeGutters = false)
     {
@@ -2444,7 +3191,8 @@ public sealed partial class Painter
             blx = bly = brx = bry = 0;
         }
 
-        return new CornerRadii(tlx, tly, trx, tryy, brx, bry, blx, bly);
+        // Shortened to fit the box (Backgrounds 3 §5.5) before any inner curve is derived from them (§5.2).
+        return new CornerRadii(tlx, tly, trx, tryy, brx, bry, blx, bly).Constrained((float)width, (float)height);
     }
 
     private static float Radius(Length l, double basis)
@@ -2459,8 +3207,20 @@ public sealed partial class Painter
         return new PaintColor(r.R, r.G, r.B, r.A);
     }
 
-    private static PaintColor ToColor(ColorValue c, PaintColor current) =>
-        c.IsCurrentColor ? current : new PaintColor(c.R, c.G, c.B, c.A);
+    private static PaintColor ToColor(ColorValue c, PaintColor current)
+    {
+        if (c.IsCurrentColor)
+        {
+            return current;
+        }
+
+        if (c.IsFunctionOfCurrentColor)
+        {
+            c = c.Resolve(new ColorValue(current.R, current.G, current.B, current.A));
+        }
+
+        return new PaintColor(c.R, c.G, c.B, c.A);
+    }
 
     // ------------------------------------------------------------------ ids
 
@@ -2469,6 +3229,9 @@ public sealed partial class Painter
     private ItemId Id(int fragment, int kind)
     {
         int ordinal = _ordinal[fragment];
-        return ItemId.Of((uint)(_tree.BoxOf(fragment) + 1), (ushort)(kind | ((ordinal >> 16) << 4)), (ushort)ordinal);
+        return Free(ItemId.Of((uint)(_tree.BoxOf(fragment) + 1), (ushort)(kind | ((ordinal >> 16) << 4)), (ushort)ordinal));
     }
+
+    // Ids the patch path records must be the ones the list really uses, so a clash is settled before the item is added.
+    private ItemId Free(ItemId id) => _list.IsTaken(id) ? _list.Unclashed(id) : id;
 }

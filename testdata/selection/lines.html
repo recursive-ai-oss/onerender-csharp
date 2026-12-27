@@ -1,0 +1,12 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>selection</title><style>
+body{margin:8px;background:#fff;color:#222;font:16px/24px Arial,sans-serif}
+p{margin:0 0 6px}
+::selection{background-color:#c7d2fe;color:#1e1b4b}</style></head>
+<body data-sel="a:t,10,c:t,9">
+<p id=a style='width:190px'>The quick brown fox jumps over <b>the lazy dog</b> and keeps running.</p><p id=b style='width:190px'>Second paragraph<br>after a break, wrapping over lines.</p><p id=c style='width:190px'>Third paragraph ends here.</p>
+<script>
+// data-sel="startId[:t],offset,endId[:t],offset"; ":t" means the first text child of that element.
+(function(){var a=document.body.dataset.sel.split(",");function n(s){var t=s.endsWith(":t");var e=document.getElementById(t?s.slice(0,-2):s);return t?e.firstChild:e}
+getSelection().setBaseAndExtent(n(a[0]),+a[1],n(a[2]),+a[3]);})();
+</script></body></html>

@@ -128,4 +128,26 @@ public class StickyWptShapeTests
         page.ScrollTo(Find(doc.Root, "s"), new ScrollToOptions { Left = scroll });
         Assert.Equal(expected, page.Layout.OffsetLeft(Find(doc.Root, "e")));
     }
+
+    // The row and cell in a sticky header are held to the table, which the header's own shift does not move.
+    [Fact]
+    public void AStickyRowAndCellInAStickyHeaderStayInsideTheTable()
+    {
+        InteractivePage page = Open("<style>table{border-collapse:collapse}td,th{height:50px;width:50px;padding:0}.s{position:sticky;top:25px}</style>"
+            + "<div id=scroller style='width:100px;height:200px;overflow:hidden'><div style='height:700px'><div style='height:100px'></div>"
+            + "<table><thead class=s><tr class=s><th id=cell class=s></th></tr></thead><tbody><tr><td></td></tr><tr><td></td></tr><tr><td></td></tr></tbody></table></div></div>",
+            out MutableDocument doc);
+        MutableNode scroller = Find(doc.Root, "scroller");
+        page.ScrollTo(scroller, new ScrollToOptions { Top = 250 });
+        Assert.Equal(page.Layout.GetBoundingClientRect(scroller).Y, page.Layout.GetBoundingClientRect(Find(doc.Root, "cell")).Y);
+    }
+
+    [Fact]
+    public void FocusingAStuckStickyBoxScrollsBackToWhereLayoutPutIt()
+    {
+        InteractivePage page = Open("<div style='height:2000px'><input id=i style='position:sticky;top:10px'></div>", out MutableDocument doc);
+        page.ScrollViewport(new ScrollToOptions { Top = 100 });
+        page.Focus(Find(doc.Root, "i"));
+        Assert.Equal(0, page.Scroll.ViewportY);
+    }
 }

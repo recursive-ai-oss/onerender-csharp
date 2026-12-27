@@ -1,0 +1,30 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<style>
+body{margin:8px;font:16px Helvetica,Arial,sans-serif}
+.r{margin:4px 0;display:block}
+.r label{display:block;font-size:11px;color:#888}
+.s11 *{font-size:11px} .s24 *{font-size:24px} .s13 *{font-size:13px}
+</style></head><body>
+<div class="r"><label>text 16</label><input data-n="text16" type="text" value="Hello"></div>
+<div class="r"><label>tel / url</label><input data-n="tel" type="tel" value="555 0100"> <input data-n="url" type="url" value="https://a.b"></div>
+<div class="r"><label>number 16</label><input data-n="number16" type="number" value="42"></div>
+<div class="r"><label>date 16</label><input data-n="date16" type="date" value="2026-12-12"></div>
+<div class="r"><label>time 16</label><input data-n="time16" type="time" value="13:45"></div>
+<div class="r"><label>datetime-local 16</label><input data-n="dtl16" type="datetime-local" value="2026-12-12T13:45"></div>
+<div class="r"><label>month 16</label><input data-n="month16" type="month" value="2026-12"></div>
+<div class="r"><label>select 16</label><select data-n="select16"><option>Free</option><option>Pro</option></select> <select data-n="selectlong"><option>A much longer option label</option><option>Pro</option></select></div>
+<div class="r"><label>select multiple (default rows) / size=3</label><select data-n="multi" multiple><option>One</option><option selected>Two</option><option>Three</option><option>Four</option></select> <select data-n="size3" size="3"><option>One</option><option>Two</option><option>Three</option><option>Four</option></select></div>
+<div class="r"><label>button 16</label><button data-n="button16">Button</button> <input data-n="submit16" type="submit" value="Submit"> <input data-n="file16" type="file"></div>
+<div class="r"><label>checkbox / radio / range / color</label><input data-n="cb" type="checkbox" checked> <input data-n="rd" type="radio" checked> <input data-n="range" type="range" value="30"> <input data-n="color" type="color" value="#3366cc"></div>
+<div class="r"><label>textarea</label><textarea data-n="ta" rows="2">Some text</textarea></div>
+<div class="r s11"><label>11px</label><input data-n="text11" type="text" value="Hello"> <input data-n="date11" type="date" value="2026-12-12"> <select data-n="select11"><option>Free</option></select> <input data-n="number11" type="number" value="4"> <button data-n="button11">Go</button></div>
+<div class="r s24"><label>24px</label><input data-n="text24" type="text" value="Hello"> <input data-n="date24" type="date" value="2026-12-12"> <select data-n="select24"><option>Free</option></select> <input data-n="number24" type="number" value="4"> <button data-n="button24">Go</button></div>
+<script>
+var out={dpr:devicePixelRatio,w:innerWidth,items:{}};
+document.querySelectorAll('[data-n]').forEach(function(e){var r=e.getBoundingClientRect(),c=getComputedStyle(e);
+ out.items[e.dataset.n]={x:r.x,y:r.y+scrollY,w:r.width,h:r.height,font:c.fontSize,lh:c.lineHeight,pad:c.padding,bw:c.borderTopWidth,br:c.borderRadius,bg:c.backgroundColor};});
+fetch('/log?n=ios-raw',{method:'POST',body:JSON.stringify(out)});
+</script>
+</body></html>

@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using OneRender.Forms;
 using OneRender.Style;
 using OneRender.Tree;
@@ -54,7 +55,7 @@ public sealed partial class InteractivePage
         return FormValues.TryParseNumber(DocumentSnapshots.Attr(input, "value"), out double a) ? spec.Snap(a) : spec.Default;
     }
 
-    /// <summary>The index of the selected option of a drop-down or single-selection list (HTML §4.10.7 <c>selectedIndex</c>), or -1 when it has no options.</summary>
+    /// <summary>The index of the selected option of a drop-down or single-selection list (HTML §4.10.7 <c>selectedIndex</c>), or -1 when none is selected.</summary>
     /// <param name="select">A <c>select</c> element.</param>
     /// <returns>The index among the select's options.</returns>
     public int GetSelectedIndex(Node select)
@@ -62,7 +63,7 @@ public sealed partial class InteractivePage
         int index = 0, chosen = -1, last = -1;
         for (Node o = FirstOption(select); !o.IsNull; o = NextOption(select, o), index++)
         {
-            if (IsOptionSelected(o))
+            if (IsOptionSelectedCore(o))
             {
                 // HTML §4.10.7: selectedIndex is the index of the first selected option.
                 if (chosen < 0)
@@ -82,13 +83,7 @@ public sealed partial class InteractivePage
             return last;
         }
 
-        if (chosen >= 0)
-        {
-            return chosen;
-        }
-
-        // The selectedness setting algorithm: a drop-down with no selected option selects its first.
-        return IsMultipleOrList(select) ? -1 : (index > 0 ? 0 : -1);
+        return chosen;
     }
 
     /// <summary>Whether a drop-down's list is showing.</summary>
@@ -285,7 +280,7 @@ public sealed partial class InteractivePage
         for (Node o = FirstOption(select); !o.IsNull; o = NextOption(select, o), i++)
         {
             bool want = i == index;
-            if (IsOptionSelected(o) != want)
+            if (IsOptionSelectedCore(o) != want)
             {
                 _page.Form.SetSelected(o, want);
                 AddScratch(ref count, o);
@@ -301,15 +296,26 @@ public sealed partial class InteractivePage
         return changed;
     }
 
-    /// <summary>The selectedness of an option (HTML §4.10.10 <c>option.selected</c>): what the user chose, else the <c>selected</c> attribute.</summary>
+    /// <summary>
+    /// The selectedness of an option (HTML §4.10.10 <c>option.selected</c>): what the user chose, else the <c>selected</c> attribute, else, for the
+    /// first enabled option of a drop-down with no <c>selected</c> attribute, true (the selectedness setting algorithm).
+    /// </summary>
     /// <param name="option">An <c>option</c> element.</param>
     /// <returns>True when the option is selected; false for anything else.</returns>
-    public bool IsOptionSelected(Node option) =>
-        _page.Form.TryGetSelected(option, out bool on) ? on : FocusRules.HasAttribute(option, "selected");
+    public bool IsOptionSelected(Node option)
+    {
+        return IsOptionSelectedCore(option);
+    }
+
+    // What the user or the document chose, else what the attributes and the selectedness setting algorithm select.
+    private bool IsOptionSelectedCore(Node option) =>
+        _page.Form.TryGetSelected(option, out bool on) ? on : _selectedness.IsSelectedByDefault(option);
+
+    private readonly Selectedness _selectedness = new();
 
     /// <summary>Sets one option's selectedness as <c>option.selected = value</c> does (no events): in a drop-down choosing an option deselects the others.</summary>
     /// <param name="option">An <c>option</c> element of a <c>select</c>.</param>
-    /// <param name="selected">The new selectedness. Deselecting the only selected option of a drop-down leaves it as it is, as HTML §4.10.7 reselects the first.</param>
+    /// <param name="selected">The new selectedness. Deselecting the option a drop-down shows selects its first enabled option, which may be that one (HTML §4.10.7, ask for a reset).</param>
     /// <param name="cancellationToken">Cancels the restyle.</param>
     /// <returns>What changed on the page; <see cref="InputOutcome.None"/> when nothing did or the node is not an option of a select.</returns>
     public InputOutcome SetOptionSelected(Node option, bool selected, CancellationToken cancellationToken = default)
@@ -333,10 +339,17 @@ public sealed partial class InteractivePage
         FlushPending();
         if (!IsMultipleOrList(select))
         {
-            return selected ? SetSelectedIndex(select, IndexOfOption(select, option), cancellationToken) : InputOutcome.None;
+            int index = IndexOfOption(select, option);
+            if (selected)
+            {
+                return SetSelectedIndex(select, index, cancellationToken);
+            }
+
+            // As Chrome: deselecting an option that is not the shown one changes nothing, also when none is shown.
+            return GetSelectedIndex(select) == index ? SetSelectedIndex(select, NextEnabledOption(select, -1, 1), cancellationToken) : InputOutcome.None;
         }
 
-        if (IsOptionSelected(option) == selected)
+        if (IsOptionSelectedCore(option) == selected)
         {
             return InputOutcome.None;
         }
@@ -345,6 +358,46 @@ public sealed partial class InteractivePage
         int n = 0;
         AddScratch(ref n, option);
         return ApplyFormChange(n, cancellationToken);
+    }
+
+    // HTML §4.10.7: a drop-down asks for a reset when options come or go. What was chosen stays; with nothing selected, because the chosen
+    // option left or because none was chosen, the options follow their attributes again, which selects one. The label is written again either
+    // way: the option it showed may be gone.
+    private InputOutcome ResetChangedSelects(DocumentChanges changes, CancellationToken ct)
+    {
+        int count = 0;
+        foreach (MutableNode m in changes.ChildListChanged)
+        {
+            Node select = _snap!.ToNode(m);
+            if (!select.IsNull && FocusRules.IsHtml(select, "optgroup"))
+            {
+                select = select.Parent;
+            }
+
+            if (select.IsNull || !FocusRules.IsHtml(select, "select") || IsMultipleOrList(select))
+            {
+                continue;
+            }
+
+            if (GetSelectedIndex(select) < 0)
+            {
+                for (Node o = FirstOption(select); !o.IsNull; o = NextOption(select, o))
+                {
+                    _page.Form.ClearSelected(o);
+                    AddScratch(ref count, o);
+                }
+            }
+
+            AddScratch(ref count, select);
+        }
+
+        if (count == 0)
+        {
+            return InputOutcome.None;
+        }
+
+        StyleFormState(count);
+        return ApplyFormChangeStyled(count, ct);
     }
 
     private static bool IsMultipleOrList(Node select) =>
@@ -397,14 +450,16 @@ public sealed partial class InteractivePage
 
     // Passes the state of the controls in the scratch list to the live cascade, as overrides of what their attributes say (null: the
     // attribute again, after a reset). Returns how many elements' styles changed; they are listed in the cascade's changed list.
-    private void StyleFormState(int count)
+    // `also` are changes to apply with them: the cascade says which elements its latest call reached, so one change to the page is one call.
+    private void StyleFormState(int count, ReadOnlySpan<FormStateChange> also = default)
     {
-        if (_formChanges.Length < count * 2)
+        if (_formChanges.Length < (count * 2) + also.Length)
         {
-            _formChanges = new FormStateChange[count * 4];
+            _formChanges = new FormStateChange[(count * 4) + also.Length];
         }
 
-        int n = 0;
+        also.CopyTo(_formChanges);
+        int n = also.Length;
         for (int i = 0; i < count; i++)
         {
             Node control = _formScratch[i];
@@ -433,30 +488,99 @@ public sealed partial class InteractivePage
             return InputOutcome.None;
         }
 
+        PublishChoices(count);
         StyleFormState(count);
         return ApplyFormChangeStyled(count, ct);
     }
 
     // The second half of ApplyFormChange: the live cascade already holds the new state; the page restyles and relays out what it reached.
-    private InputOutcome ApplyFormChangeStyled(int count, CancellationToken ct, bool rebuild = false)
+    private InputOutcome ApplyFormChangeStyled(int count, CancellationToken ct, bool rebuild = false, int applied = 0)
     {
         LiveDocumentStyles live = _live!;
         var span = new ReadOnlySpan<Node>(_formScratch, 0, count);
         _motionNow = Math.Max(_motionNow, _lastTime);
-        if (rebuild || _page.NeedsRebuildForPseudoRules(new StyleSource(live)) || !_page.TryApplyFormChange(span, new StyleSource(live), live.ChangedElementIndices, ct))
+        if (rebuild || !_page.TryApplyFormChange(span, new StyleSource(live), live.ChangedElementIndices, ct, _motionNow, CheckboxRoots(count, applied)))
         {
-            _page = _page.Rebuild(CurrentView(), ct, _motionNow);
+            _page = Rebuilt(_page, CurrentView(), "control state", ct);
             _hits = NewHitTester(_page);
             _queries = new LayoutQueries(_page, _hits, this);
         }
         else
         {
-            _hits.Rebuild();
+            if (_page.LastRestyleRelaid)
+            {
+                _hits.Invalidate();
+            }
+            else
+            {
+                _hits.StylesMoved();
+            }
+
+            SettleContainers(ct);
         }
 
         _generation++;
         return InputOutcome.Relaid;
     }
+
+    // The elements a change of state can reach from, when that is known: a checkbox that is not required changes its own :checked and
+    // :indeterminate and nothing else, so selectors lead from it to what is inside it and after it (Selectors 4 section 15), unless a sheet
+    // looks back (:has, :nth-child of a selector), which the page knows. The siblings are the document's: slots and legends can show them
+    // elsewhere. Empty, for every other change (a radio unchecks its group, validity reaches forms), to look at the whole page.
+    private ReadOnlySpan<int> CheckboxRoots(int count, int applied)
+    {
+        _checkboxRoots.Clear();
+        if (count == 0 || applied < 0)
+        {
+            return default;
+        }
+
+        for (int i = 0; i < count; i++)
+        {
+            Node n = _formScratch[i];
+            if (!FocusRules.IsHtml(n, "input") || !FocusRules.TryGetAttribute(n, "type", out ReadOnlySpan<char> type)
+                || !type.Equals("checkbox", StringComparison.OrdinalIgnoreCase) || FocusRules.HasAttribute(n, "required"))
+            {
+                return default;
+            }
+        }
+
+        for (int i = 0; i < applied; i++)
+        {
+            int named = _domFormApply[i].Element.Index, at = 0;
+            while (at < count && _formScratch[at].Index != named)
+            {
+                at++;
+            }
+
+            if (at == count)
+            {
+                return default;
+            }
+        }
+
+        for (int i = 0; i < count; i++)
+        {
+            for (Node n = DocumentSnapshots.Current(_formScratch[i]); !n.IsNull; n = n.NextSibling)
+            {
+                if (n.IsElement)
+                {
+                    _checkboxRoots.Add(n.Index);
+                }
+            }
+        }
+
+        if (_checkboxRootArray.Length < _checkboxRoots.Count)
+        {
+            _checkboxRootArray = new int[_checkboxRoots.Capacity];
+        }
+
+        _checkboxRoots.CopyTo(_checkboxRootArray);
+        return new ReadOnlySpan<int>(_checkboxRootArray, 0, _checkboxRoots.Count);
+    }
+
+    private readonly List<int> _checkboxRoots = [];
+    private int[] _checkboxRootArray = [];
 
     // ------------------------------------------------------------------ activation
 
@@ -466,7 +590,21 @@ public sealed partial class InteractivePage
     {
         if (FocusRules.IsHtml(n, "button"))
         {
-            return !FocusRules.TryGetAttribute(n, "type", out ReadOnlySpan<char> t) || t.Equals("submit", StringComparison.OrdinalIgnoreCase) || !(t.Equals("button", StringComparison.OrdinalIgnoreCase) || t.Equals("reset", StringComparison.OrdinalIgnoreCase));
+            // HTML §4.10.6: without a type keyword a button submits only when it has neither command nor commandfor and is no child of a select.
+            if (FocusRules.TryGetAttribute(n, "type", out ReadOnlySpan<char> t))
+            {
+                if (t.Equals("submit", StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+
+                if (t.Equals("button", StringComparison.OrdinalIgnoreCase) || t.Equals("reset", StringComparison.OrdinalIgnoreCase))
+                {
+                    return false;
+                }
+            }
+
+            return !FocusRules.HasAttribute(n, "command") && !FocusRules.HasAttribute(n, "commandfor") && !(n.Parent.IsElement && FocusRules.IsHtml(n.Parent, "select"));
         }
 
         return FocusRules.IsHtml(n, "input") && FocusRules.TryGetAttribute(n, "type", out ReadOnlySpan<char> ty) && (ty.Equals("submit", StringComparison.OrdinalIgnoreCase) || ty.Equals("image", StringComparison.OrdinalIgnoreCase));
@@ -483,6 +621,12 @@ public sealed partial class InteractivePage
             if (IsCheckable(n) || IsSubmitter(n) || IsResetter(n) || FocusRules.IsHtml(n, "label"))
             {
                 return n;
+            }
+
+            // HTML §4.10.4: a click on interactive content inside a label is that content's own click; the label's activation is not run.
+            if (IsLabelable(n) && !FocusRules.IsHtml(n, "meter") && !FocusRules.IsHtml(n, "progress"))
+            {
+                return default;
             }
 
             if (FocusRules.IsHtml(n, "a") || FocusRules.IsHtml(n, "summary") || FocusRules.IsHtml(n, "select") || FocusRules.IsHtml(n, "option"))
@@ -505,11 +649,18 @@ public sealed partial class InteractivePage
         bool label = !activation.IsNull && FocusRules.IsHtml(activation, "label");
         if (activation.IsNull || (!label && IsDisabledControl(activation)))
         {
-            bool ok = _events.Dispatch(click, EventTarget.Of(target));
+            bool ok = _events.Dispatch(click, TargetOf(target));
             target = Renode(target);
             if (ok && activation.IsNull && !target.IsNull)
             {
+                outcome |= PickerActivation(target, click, ct);
                 outcome |= SelectActivation(target, ct);
+                outcome |= MediaActivation(target);
+            }
+
+            if (ok && !target.IsNull)
+            {
+                outcome |= RunPopoverInvoker(target, ct);
             }
 
             return ok;
@@ -532,9 +683,9 @@ public sealed partial class InteractivePage
         _dcOutcome = InputOutcome.None;
         _dcToken = ct;
         Node toggled = label ? control : activation;
-        if (!toggled.IsNull && (IsCheckable(toggled) || label))
+        if (!toggled.IsNull)
         {
-            PrepareActivation(toggled, label);
+            PrepareActivation(toggled);
         }
 
         bool submitter = !label && IsSubmitter(activation);
@@ -544,15 +695,18 @@ public sealed partial class InteractivePage
             _submitInvalid = false;
         }
 
-        _labelFocus = label ? control : default;
+        // The control the label names when the click has been through its listeners, which may change it, is known only when OneHtml forwards
+        // the click (FocusLabeledControl).
+        _labelClicked = label ? _bridge.ToMutable(activation) : default;
+        _labelForwarded = default;
         bool notCanceled;
         try
         {
-            notCanceled = _events.Dispatch(click, EventTarget.Of(target));
+            notCanceled = _events.Dispatch(click, TargetOf(target));
         }
         finally
         {
-            _labelFocus = default;
+            _labelClicked = default;
             _clickBlocked = default;
         }
 
@@ -563,10 +717,27 @@ public sealed partial class InteractivePage
             return false;
         }
 
+        MutableNode labeled = _labelForwarded;
+        _labelForwarded = default;
+        if (label && !labeled.IsNull)
+        {
+            // The click a label forwards opens what a click on a file or color input opens.
+            Node forwarded = _bridge.Snap.Contains(labeled) ? _bridge.ToNode(labeled) : default;
+            if (!forwarded.IsNull && (IsFileInput(forwarded) || IsColorInput(forwarded)))
+            {
+                outcome |= PickerActivation(forwarded, click, ct);
+            }
+        }
+
         if (submitter && !_submitRequested && !_submitInvalid)
         {
             // A listener canceled the submit event.
             outcome |= InputOutcome.DefaultPrevented;
+        }
+
+        if (!label)
+        {
+            outcome |= RunPopoverInvoker(Renode(target), ct);
         }
 
         return true;
@@ -574,7 +745,8 @@ public sealed partial class InteractivePage
 
     private InputOutcome _dcOutcome;
     private CancellationToken _dcToken;
-    private Node _labelFocus;
+    private MutableNode _labelClicked;
+    private MutableNode _labelForwarded;
     private bool _submitRequested;
     private bool _submitInvalid;
     private bool _clickGuardAdded;
@@ -582,29 +754,63 @@ public sealed partial class InteractivePage
     private MutableNode _clickBlocked;
     private FormActivation? _formActivation;
 
-    // Brings the mutable twin's checkedness (what OneHtml toggles) in line with what the page shows, and registers the behaviour that
-    // shows the toggled state back. A parsed page's form state lives in the page, so the twin follows it before each click.
-    private void PrepareActivation(Node control, bool isLabel)
+    // HTML §4.10.4: a click on a label focuses its labeled control, when that is focusable, before the control is clicked. OneHtml says which
+    // control that is once the label's listeners have run.
+    internal void FocusLabeledControl(MutableNode label, MutableNode control)
     {
-        if (!control.IsNull && IsCheckable(control))
+        if (_labelClicked.IsNull || label != _labelClicked)
         {
-            if (IsRadio(control))
-            {
-                foreach (Node r in RadioGroup(control))
-                {
-                    PushChecked(r);
-                }
-            }
-            else
-            {
-                PushChecked(control);
-            }
+            return;
         }
 
-        if (!control.IsNull)
+        _labelClicked = default;
+        _labelForwarded = control;
+
+        // What the label's listeners edited is shown first. Left pending it would be applied half way through the focusing below, whose focus
+        // fixup would take the focus away before the document has been told of it.
+        if (_mutable is not null && HasPendingChanges)
         {
-            RecursiveAI.OneHtml.Events.NodeEvents.SetActivationBehavior(_bridge.ToMutable(control), _formActivation ??= new FormActivation(this));
+            FlushPending();
         }
+
+        Node n = _bridge.ToNode(control);
+        if (n.IsNull)
+        {
+            return;
+        }
+
+        // A control the listeners have just named has not been made ready for the click yet.
+        PrepareActivation(n);
+        if (IsFocusableNode(n))
+        {
+            _dcOutcome |= SetFocus(n, FocusReason.PointingDevice, scroll: false);
+        }
+    }
+
+    // Brings the mutable twin's checkedness (what OneHtml toggles) in line with what the page shows, and registers the behaviour that
+    // shows the toggled state back. A parsed page's form state lives in the page, so the twin follows it before each click. Any other
+    // control is left alone: its activation behaviour, or its lack of one, is the host's (a text field a label names inside a link
+    // lets the link be followed).
+    private void PrepareActivation(Node control)
+    {
+        if (control.IsNull || !IsCheckable(control))
+        {
+            return;
+        }
+
+        if (IsRadio(control))
+        {
+            foreach (Node r in RadioGroup(control))
+            {
+                PushChecked(r);
+            }
+        }
+        else
+        {
+            PushChecked(control);
+        }
+
+        RecursiveAI.OneHtml.Events.NodeEvents.SetActivationBehavior(_bridge.ToMutable(control), _formActivation ??= new FormActivation(this));
     }
 
     private void PushChecked(Node n)
@@ -658,18 +864,6 @@ public sealed partial class InteractivePage
     {
         public override object? LegacyPreActivation(MutableNode element, RecursiveAI.OneHtml.Events.DomEvent e)
         {
-            Node n = page._bridge.ToNode(element);
-            if (!n.IsNull && !page._labelFocus.IsNull && n.Equals(page._labelFocus))
-            {
-                // HTML §4.10.4: activating a label focuses a focusable control before it is clicked.
-                if (page.IsFocusableNode(n))
-                {
-                    page._dcOutcome |= page.SetFocus(n, FocusReason.PointingDevice, scroll: false);
-                }
-
-                page._labelFocus = default;
-            }
-
             page.MirrorChecked(element);
             return null;
         }
@@ -706,7 +900,16 @@ public sealed partial class InteractivePage
     {
         Node form = _bridge.ToNode(formNode);
         Node submitter = _bridge.ToNode(submitterNode);
-        if (form.IsNull || submitter.IsNull || FocusRules.HasAttribute(form, "novalidate") || FocusRules.HasAttribute(submitter, "formnovalidate"))
+
+        // A click listener may just have changed the form or the button, and activation reads them as they are now (HTML §4.10.6), so the
+        // attributes here come from the live nodes: the page's snapshot takes them in only after the event.
+        // OneHtml takes every button without a type for a submit button; one that is none submits nothing.
+        if (!submitterNode.IsNull && IsCommandButton(submitterNode))
+        {
+            return false;
+        }
+
+        if (form.IsNull || formNode.HasAttribute("novalidate") || (!submitterNode.IsNull && submitterNode.HasAttribute("formnovalidate")))
         {
             return true;
         }
@@ -726,24 +929,33 @@ public sealed partial class InteractivePage
             return true;
         }
 
-        Node first = default;
-        foreach (Node n in invalid)
-        {
-            var e = new DomEvent("invalid", false, true);
-            e.Reset("invalid", false, true, _lastTime);
-            if (_events.Dispatch(e, EventTarget.Of(n)) && first.IsNull && IsFocusableNode(n))
-            {
-                first = n;
-            }
-        }
-
+        Node first = FireInvalidAndPickFirst(invalid);
         _submitInvalid = true;
         if (!first.IsNull)
         {
-            _dcOutcome |= SetFocus(first, FocusReason.Script, true);
+            _dcOutcome |= ShowValidationBubble(first, _dcToken);
         }
 
         return false;
+    }
+
+    // A button with no type keyword that has a command or commandfor, or is a child of a select, and so submits nothing (see IsSubmitter).
+    private static bool IsCommandButton(MutableNode n)
+    {
+        if (n.Namespace != ElementNamespace.Html || n.LocalName != "button")
+        {
+            return false;
+        }
+
+        string? type = n.GetAttribute("type");
+        if (type is not null && (type.Equals("submit", StringComparison.OrdinalIgnoreCase) || type.Equals("button", StringComparison.OrdinalIgnoreCase) || type.Equals("reset", StringComparison.OrdinalIgnoreCase)))
+        {
+            return false;
+        }
+
+        MutableNode parent = n.Parent;
+        return n.HasAttribute("command") || n.HasAttribute("commandfor")
+            || (!parent.IsNull && parent.Kind == NodeKind.Element && parent.Namespace == ElementNamespace.Html && parent.LocalName == "select");
     }
 
     // The submit and reset requests of OneHtml's form buttons (EventBridge calls these when the events were not canceled).
@@ -766,6 +978,24 @@ public sealed partial class InteractivePage
         }
 
         _page.Form.ClearUnder(form);
+
+        // The text fields, date and time fields, colors and file lists were dropped with their state, so the page is built again from the
+        // attributes; the field being edited, if it is one of them, starts a fresh session on its default value.
+        bool editedInside = _edit is not null && !_editElement.IsNull && IsDescendantOf(_editElement, form);
+        if (editedInside)
+        {
+            _edit = null;
+            _page.Form.ActiveView = null;
+        }
+
+        _dcOutcome |= Rebuild(_dcToken);
+        if (editedInside && !_focused.IsNull)
+        {
+            Node again = Renode(_focused);
+            _editElement = default;
+            BeginEditing(again, FocusReason.Script, _lastTime);
+        }
+
         int count = 0;
         foreach (Node n in changed)
         {
@@ -777,6 +1007,19 @@ public sealed partial class InteractivePage
         }
 
         _dcOutcome |= ApplyFormChange(count, _dcToken);
+    }
+
+    private static bool IsDescendantOf(Node n, Node ancestor)
+    {
+        for (Node a = n; !a.IsNull; a = a.Parent)
+        {
+            if (a.Equals(ancestor))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     internal void SubmitRequestedFromDom() => _submitRequested = true;
@@ -850,12 +1093,26 @@ public sealed partial class InteractivePage
         return FocusRules.IsHtml(n, "button") || FocusRules.IsHtml(n, "select") || FocusRules.IsHtml(n, "textarea") || FocusRules.IsHtml(n, "meter") || FocusRules.IsHtml(n, "progress");
     }
 
+    // The input event and then the change event of one control. A listener of the first may flush the page, which numbers its nodes anew and
+    // leaves the handle the caller holds in an older snapshot, so the control is found again through its mutable node for the second.
+    private void FireInputThenChange(Node target)
+    {
+        PublishValue(target);
+        MutableNode key = _mutable is not null && !target.IsNull && ReferenceEquals(_snap!.Document, target.Document) ? _snap.ToMutable(target) : default;
+        FireSimple("input", true, false, target, _lastTime);
+        Node again = key.IsNull ? Renode(target) : SnapNode(key);
+        if (!again.IsNull)
+        {
+            FireSimple("change", true, false, again, _lastTime);
+        }
+    }
+
     private void FireSimple(string type, bool bubbles, bool cancelable, Node target, double time)
     {
         // Events the engine fires for the user's action (change after a commit or a pick) are trusted (DOM Standard §2.2 isTrusted; HTML §4.10.5.5).
         var e = new DomEvent(type, bubbles, cancelable);
         e.Reset(type, bubbles, cancelable, time);
-        _events.Dispatch(e, EventTarget.Of(target));
+        _events.Dispatch(e, TargetOf(target));
     }
 }
 
@@ -1091,19 +1348,148 @@ public sealed partial class InteractivePage
         return -1;
     }
 
-    private InputOutcome Rebuild(CancellationToken ct)
+    // Chrome's drop-down shows twenty rows and pages by one less.
+    private const int DropdownPage = 19;
+
+    // The option a page key goes to: so many options on, or the ends; past a disabled one in the same direction, else the last one before it.
+    private static int PagedOption(Node select, int from, int by)
     {
+        int count = OptionCount(select);
+        if (count == 0)
+        {
+            return -1;
+        }
+
+        int step = by > 0 ? 1 : -1;
+        int target = (int)Math.Clamp((long)from + by, 0, count - 1);
+        int next = NextEnabledOption(select, target - step, step);
+        return next >= 0 ? next : NextEnabledOption(select, target, -step);
+    }
+
+    private InputOutcome Rebuild(CancellationToken ct, [System.Runtime.CompilerServices.CallerMemberName] string reason = "")
+    {
+        FeedTemporalValues();
         _motionNow = Math.Max(_motionNow, _lastTime);
-        _page = _page.Rebuild(CurrentView(), ct, _motionNow);
+        _page = Rebuilt(_page, CurrentView(), reason, ct);
+        if (!_focused.IsNull)
+        {
+            // The rebuilt page's tree starts without the focus marks; put them back for readers of the tree's states.
+            MirrorFocusState(_focused, true, _focusVisible);
+        }
+
         _hits = NewHitTester(_page);
         _queries = new LayoutQueries(_page, _hits, this);
         _generation++;
         return InputOutcome.Relaid;
     }
 
+    // The host's own picker, when it takes the request (see IFormHost.RequestSelect).
+    private bool HostTakesSelect(Node select, bool multiple)
+    {
+        if (FormHost is not { } host)
+        {
+            return false;
+        }
+
+        var options = new List<SelectPickerOption>();
+        int first = GetSelectedIndex(select), i = 0;
+        for (Node o = FirstOption(select); !o.IsNull; o = NextOption(select, o), i++)
+        {
+            // A drop-down always shows an option (HTML §4.10.7 selectedness setting algorithm), even when none is marked selected.
+            bool on = multiple ? IsOptionSelectedCore(o) : i == first;
+
+            Node group = DocumentSnapshots.Current(o).Parent;
+            string? groupLabel = !group.IsNull && FocusRules.IsHtml(group, "optgroup") ? DocumentSnapshots.Attr(group, "label") ?? string.Empty : null;
+            string? valueAttr = DocumentSnapshots.Attr(o, "value");
+            string label = HtmlFrontEnd.OptionLabel(o);
+            options.Add(new SelectPickerOption(label, valueAttr ?? label, IsDisabledControl(o), groupLabel, on));
+        }
+
+        return host.RequestSelect(new SelectPickerRequest(select, multiple, [.. options], first, _queries.GetBoundingClientRect(select)));
+    }
+
+    /// <summary>
+    /// Gives a <c>select</c> the options the user chose (the answer to <see cref="IFormHost.RequestSelect"/>): exactly those become selected, and
+    /// <c>input</c> then <c>change</c> fire when the selection differs. A disabled option, a number out of range or a second number for a select
+    /// without <c>multiple</c> (only the first number counts) is ignored.
+    /// </summary>
+    /// <param name="select">A <c>select</c> element.</param>
+    /// <param name="indices">Positions in <see cref="SelectPickerRequest.Options"/> of the chosen options.</param>
+    /// <param name="cancellationToken">Cancels the restyle.</param>
+    /// <returns>What changed on the page.</returns>
+    public InputOutcome ChooseSelectOptions(Node select, ReadOnlySpan<int> indices, CancellationToken cancellationToken = default)
+    {
+        select = Renode(select);
+        if (select.IsNull || !FocusRules.IsHtml(select, "select") || IsDisabledControl(select))
+        {
+            return InputOutcome.None;
+        }
+
+        bool multiple = FocusRules.HasAttribute(select, "multiple");
+        int n = 0, i = 0;
+        bool changed = false;
+        if (!multiple)
+        {
+            // One option: the first number. An option that is missing or disabled changes nothing.
+            if (indices.Length == 0 || indices[0] < 0 || indices[0] >= OptionCount(select) || IsDisabledControl(OptionAt(select, indices[0])))
+            {
+                return InputOutcome.None;
+            }
+
+            if (!SelectCore(select, indices[0], ref n))
+            {
+                return InputOutcome.None;
+            }
+
+            InputOutcome one = ApplyFormChange(n, cancellationToken);
+            FireInputThenChange(select);
+            return one;
+        }
+
+        for (Node o = FirstOption(select); !o.IsNull; o = NextOption(select, o), i++)
+        {
+            // A disabled option keeps the state it has: the user could not have changed it.
+            bool want = IsOptionSelectedCore(o);
+            if (!IsDisabledControl(o))
+            {
+                want = false;
+                foreach (int k in indices)
+                {
+                    if (k == i)
+                    {
+                        want = true;
+                        break;
+                    }
+                }
+            }
+
+            if (IsOptionSelectedCore(o) != want)
+            {
+                _page.Form.SetSelected(o, want);
+                AddScratch(ref n, o);
+                changed = true;
+            }
+        }
+
+        if (!changed)
+        {
+            return InputOutcome.None;
+        }
+
+        AddScratch(ref n, select);
+        InputOutcome outcome = ApplyFormChange(n, cancellationToken);
+        FireInputThenChange(select);
+        return outcome;
+    }
+
     private InputOutcome OpenDropdown(Node select, CancellationToken ct)
     {
         if (_page.Form.IsOpen(select) || IsDisabledControl(select))
+        {
+            return InputOutcome.None;
+        }
+
+        if (HostTakesSelect(select, false))
         {
             return InputOutcome.None;
         }
@@ -1153,6 +1539,9 @@ public sealed partial class InteractivePage
     // Moves the highlight inside the open popup, restyling the two options involved.
     private InputOutcome Highlight(Node select, Node option, CancellationToken ct)
     {
+        // The option may come from before a listener committed (the `change` that choosing it fired): its node is of the numbering the
+        // page has left, and the cascade only takes nodes of the current one.
+        option = Renode(option);
         int old = _page.Form.HighlightIndex;
         if (option.IsNull || old == option.Index)
         {
@@ -1201,6 +1590,11 @@ public sealed partial class InteractivePage
         }
 
         bool multiple = FocusRules.HasAttribute(select, "multiple");
+        if (multiple && (_lastModifiers & (KeyModifiers.Shift | KeyModifiers.Control | KeyModifiers.Meta)) == 0 && HostTakesSelect(select, true))
+        {
+            return InputOutcome.None;
+        }
+
         int clicked = IndexOfOption(select, option);
         if (multiple && (_lastModifiers & KeyModifiers.Shift) != 0)
         {
@@ -1215,12 +1609,11 @@ public sealed partial class InteractivePage
         if (toggle)
         {
             int n = 0;
-            _page.Form.SetSelected(option, !IsOptionSelected(option));
+            _page.Form.SetSelected(option, !IsOptionSelectedCore(option));
             AddScratch(ref n, select);
             AddScratch(ref n, option);
             o |= ApplyFormChange(n, ct);
-            FireSimple("input", true, false, select, _lastTime);
-            FireSimple("change", true, false, select, _lastTime);
+            FireInputThenChange(select);
             return o;
         }
 
@@ -1234,8 +1627,8 @@ public sealed partial class InteractivePage
         bool changed = false;
         for (Node o = FirstOption(select); !o.IsNull; o = NextOption(select, o), i++)
         {
-            bool want = (i >= lo && i <= hi && !IsDisabledControl(o)) || (keep && IsOptionSelected(o));
-            if (IsOptionSelected(o) != want)
+            bool want = (i >= lo && i <= hi && !IsDisabledControl(o)) || (keep && IsOptionSelectedCore(o));
+            if (IsOptionSelectedCore(o) != want)
             {
                 _page.Form.SetSelected(o, want);
                 AddScratch(ref n, o);
@@ -1250,8 +1643,7 @@ public sealed partial class InteractivePage
 
         AddScratch(ref n, select);
         InputOutcome outcome = ApplyFormChange(n, ct);
-        FireSimple("input", true, false, select, _lastTime);
-        FireSimple("change", true, false, select, _lastTime);
+        FireInputThenChange(select);
         return outcome;
     }
 
@@ -1326,8 +1718,7 @@ public sealed partial class InteractivePage
         }
 
         InputOutcome o = ApplyFormChange(n, ct);
-        FireSimple("input", true, false, select, _lastTime);
-        FireSimple("change", true, false, select, _lastTime);
+        FireInputThenChange(select);
         return o;
     }
 
@@ -1359,7 +1750,7 @@ public sealed partial class InteractivePage
 
     // Keys on a focused select (HTML §4.10.7, and what Chrome does): arrows change the choice of a closed drop-down, Space and Alt+Down
     // open it; in the open list arrows move the highlight, Enter and Space choose it and Escape closes the list.
-    private bool TrySelectKey(string key, KeyModifiers mods, CancellationToken ct, out InputOutcome outcome)
+    private bool TrySelectKey(string key, string shortcutKey, KeyModifiers mods, CancellationToken ct, out InputOutcome outcome)
     {
         outcome = InputOutcome.None;
         Node select = _focused;
@@ -1373,7 +1764,7 @@ public sealed partial class InteractivePage
         bool command = (mods & (KeyModifiers.Control | KeyModifiers.Meta)) != 0;
         if (command || (mods & KeyModifiers.Alt) != 0 && !alt)
         {
-            if (command && key is "a" or "A" && FocusRules.HasAttribute(select, "multiple"))
+            if (command && shortcutKey is "a" or "A" && FocusRules.HasAttribute(select, "multiple"))
             {
                 outcome = RangeSelect(select, 0, OptionCount(select) - 1, false, ct);
                 return true;
@@ -1440,6 +1831,14 @@ public sealed partial class InteractivePage
                     return true;
                 }
 
+                case "PageDown":
+                case "PageUp":
+                {
+                    int next = PagedOption(select, hi, key == "PageDown" ? DropdownPage : -DropdownPage);
+                    outcome = next >= 0 ? MoveInOpenList(select, next, ct) : InputOutcome.None;
+                    return true;
+                }
+
                 case "Home":
                 {
                     int next = NextEnabledOption(select, -1, 1);
@@ -1490,6 +1889,16 @@ public sealed partial class InteractivePage
             {
                 int next = NextEnabledOption(select, sel < 0 ? count : sel, -1);
                 outcome = next >= 0 ? ChooseOption(select, next, ct) : InputOutcome.None;
+                return true;
+            }
+
+            case "PageDown":
+            case "PageUp":
+            {
+                // A list box pages by one row less than it shows, a closed drop-down by three options, as in Chrome.
+                int page = list && int.TryParse(DocumentSnapshots.Attr(select, "size"), out int size) && size > 1 ? size - 1 : 3;
+                int next = PagedOption(select, sel, key == "PageDown" ? page : -page);
+                outcome = next >= 0 && next != sel ? ChooseOption(select, next, ct) : InputOutcome.None;
                 return true;
             }
 

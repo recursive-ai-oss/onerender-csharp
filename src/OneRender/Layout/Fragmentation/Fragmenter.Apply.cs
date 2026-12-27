@@ -55,6 +55,7 @@ internal sealed partial class Fragmenter
     private double[] _accB = new double[64];
     private int _pieceBudget;
     private bool _pieceLimitHit;
+    private int _repeatBudget;
 
     // The row being applied.
     private int _rFk;
@@ -149,11 +150,12 @@ internal sealed partial class Fragmenter
     internal void Apply(FragmentTree tree, int planIndex, CancellationToken ct)
     {
         _t = tree;
-        _boxes = tree.Boxes;
+        UseBoxes(tree.Boxes);
         PlanRecord plan = _plans[planIndex];
         int root = plan.Frag;
         EnsureFragments(tree.Count + 16);
         _pieceBudget = MaxPieces;
+        _repeatBudget = _kind == FragmentationKind.Page ? RepeatAllowance(plan, ct) : RepeatedFragments;
         if (_kind == FragmentationKind.Column)
         {
             _heightDefinite = plan.DefiniteH;
@@ -269,12 +271,71 @@ internal sealed partial class Fragmenter
             bb = Math.Max(bb, r.Y + o.Bottom);
         }
 
-        tree.SetOverflowRaw(root, new Rect(l, t, rr - l, bb - t));
+        bool skipped = _boxes.Make(tree.BoxOf(root)).Values.SkipsContents;
+        tree.SetOverflowRaw(root, skipped ? new Rect(0, 0, tree.BorderBoxOf(root).Width, tree.BorderBoxOf(root).Height) : new Rect(l, t, rr - l, bb - t));
         RecordMulticolGaps(tree, plan, root);
         if (_repeats.Count > 0)
         {
             ApplyRepeats(tree);
         }
+
+        FitRowGroups(tree);
+    }
+
+    // CSS Tables 3 §9 with CSS Break 3 §5.4: on each page of a broken table the box of a row group goes from its first row there to its
+    // last. The cut gives it the whole height of the page's content, with the room below the last row and any kept for repeated groups.
+    private void FitRowGroups(FragmentTree tree)
+    {
+        foreach (int table in _pageTables)
+        {
+            Fragment first = tree.FragmentOf(_boxes.Make(table));
+            if (first.IsNull || first.NextOfBox.IsNull)
+            {
+                continue;
+            }
+
+            int pieces = 0;
+            for (Fragment f = first; !f.IsNull && pieces < MaxFragmentainers; f = f.NextOfBox, pieces++)
+            {
+                for (int g = tree.FirstChildOf(f.Index); g >= 0; g = tree.NextSiblingOf(g))
+                {
+                    FitRowGroup(tree, g);
+                }
+            }
+        }
+    }
+
+    private void FitRowGroup(FragmentTree tree, int group)
+    {
+        if ((FragmentKind)tree.KindOf(group) != FragmentKind.Box || (tree.TraitsOf(group) & (byte)FragmentTraits.Repeated) != 0
+            || _boxes.Make(tree.BoxOf(group)).Context is not (FormattingContext.TableRowGroup or FormattingContext.TableHeaderGroup or FormattingContext.TableFooterGroup))
+        {
+            return;
+        }
+
+        double top = double.PositiveInfinity, bottom = double.NegativeInfinity;
+        for (int row = tree.FirstChildOf(group); row >= 0; row = tree.NextSiblingOf(row))
+        {
+            Rect r = tree.BorderBoxOf(row);
+            top = Math.Min(top, r.Y);
+            bottom = Math.Max(bottom, r.Bottom);
+        }
+
+        Rect box = tree.BorderBoxOf(group);
+        top = Math.Max(0, top);
+        bottom = Math.Min(box.Height, bottom);
+        if (!(bottom > top) || (top <= Eps && bottom >= box.Height - Eps))
+        {
+            return;
+        }
+
+        for (int row = tree.FirstChildOf(group); row >= 0; row = tree.NextSiblingOf(row))
+        {
+            Rect r = tree.BorderBoxOf(row);
+            tree.SetBorderBox(new Fragment(tree, row), new Rect(r.X, r.Y - top, r.Width, r.Height));
+        }
+
+        tree.SetBorderBox(new Fragment(tree, group), new Rect(box.X, box.Y + top, box.Width, bottom - top));
     }
 
     /// <summary>
@@ -337,7 +398,10 @@ internal sealed partial class Fragmenter
                 int firstBody = -1, lastBody = -1;
                 for (int c = tree.FirstChildOf(piece); c >= 0; c = tree.NextSiblingOf(c))
                 {
-                    if ((FragmentKind)tree.KindOf(c) == FragmentKind.Box && _boxes.Make(tree.BoxOf(c)).Context == FormattingContext.TableRowGroup && (tree.TraitsOf(c) & (byte)FragmentTraits.Repeated) == 0)
+                    // Anonymous row groups wrap content that is not a row, so what is neither a repeated group, a caption nor a column counts.
+                    if ((FragmentKind)tree.KindOf(c) == FragmentKind.Box && (tree.TraitsOf(c) & (byte)FragmentTraits.Repeated) == 0
+                        && _boxes.Make(tree.BoxOf(c)).Context is not (FormattingContext.TableHeaderGroup or FormattingContext.TableFooterGroup
+                            or FormattingContext.TableCaption or FormattingContext.TableColumnGroup or FormattingContext.TableColumn))
                     {
                         if (firstBody < 0)
                         {
@@ -354,22 +418,18 @@ internal sealed partial class Fragmenter
                     // every fragment). The row group's own box starts at the top of the piece and holds that room, so measure from its first row.
                     int firstRow = tree.FirstChildOf(firstBody);
                     double rowTop = tree.BorderBoxOf(firstBody).Y + (firstRow >= 0 ? tree.BorderBoxOf(firstRow).Y : rec.HeaderReserve);
-                    tree.CloneSubtree(rec.Header, piece, new Rect(hr.X, rowTop - rec.HeaderReserve, hr.Width, hr.Height));
+                    // A row that was cut goes on at the top of the piece, the room for the header inside it.
+                    tree.CloneSubtree(rec.Header, piece, new Rect(hr.X, Math.Max(0, rowTop - rec.HeaderReserve), hr.Width, hr.Height), rec.Box);
                 }
 
                 if (k < pieces.Count - 1 && rec.Footer >= 0 && lastBody >= 0)
                 {
                     // The footer follows the last row of the piece, at the gap it had after the last row group in the table. The row
-                    // group's box runs to the end of the fragmentainer and includes the room reserved for the footer, so measure from its last row.
+                    // group's box runs on to where the footer's room begins, so measure from its last row.
                     Rect lb = tree.BorderBoxOf(lastBody);
                     int lastRow = tree.LastChildOf(lastBody);
                     double rowBottom = lastRow >= 0 ? lb.Y + tree.BorderBoxOf(lastRow).Bottom : lb.Bottom - rec.FooterReserve;
-                    if (lb.Bottom >= tree.BorderBoxOf(piece).Height - Eps)
-                    {
-                        // A row group cut inside a row runs to the end of the fragmentainer, rows included, and the footer's room is part of it.
-                        rowBottom = lb.Bottom - rec.FooterReserve;
-                    }
-                    tree.CloneSubtree(rec.Footer, piece, new Rect(fr.X, rowBottom + (rec.FooterReserve - fr.Height), fr.Width, fr.Height));
+                    tree.CloneSubtree(rec.Footer, piece, new Rect(fr.X, rowBottom + (rec.FooterReserve - fr.Height), fr.Width, fr.Height), rec.Box);
                 }
             }
         }
@@ -403,7 +463,7 @@ internal sealed partial class Fragmenter
             return;
         }
 
-        if (_kind == FragmentationKind.Column && (row == plan.RowCount - 1 && !plan.Balanced && (!plan.Wrap || plan.Nested)))
+        if (_kind == FragmentationKind.Column && (row == plan.RowCount - 1 && (!plan.Wrap || plan.Nested)))
         {
             AddOverflowColumns(root, plan, rec);
         }
@@ -519,6 +579,16 @@ internal sealed partial class Fragmenter
         }
 
         int extra = (int)Math.Min(1000, Math.Ceiling((_oofEnd - limit - Eps) / h));
+        if (plan.Balanced && !plan.Nested)
+        {
+            // Balancing made the columns tall enough for what it was told of; it opens columns up to the count, none beyond it.
+            extra = Math.Min(extra, plan.PerRow - _rCount);
+            if (extra <= 0)
+            {
+                return;
+            }
+        }
+
         int n = _rCount + extra;
         int baseIdx = Math.Max(_pN, _pYs.Length - 0);
         int need = _pN + n;
@@ -733,7 +803,7 @@ internal sealed partial class Fragmenter
                 cBot = cTop + r.Height;
             }
 
-            if (_kind == FragmentationKind.Page && !box.IsNull && box.Values.Position == PositionKind.Fixed && box.Kind == BoxKind.Container && !UnderTransform(pi))
+            if (_kind == FragmentationKind.Page && !box.IsNull && box.Values.Position == PositionKind.Fixed && box.Kind is BoxKind.Container or BoxKind.Replaced && !UnderFixedContainingBlock(pi))
             {
                 PlaceFixed(pi, c, r, cTop);
                 return;
@@ -774,6 +844,18 @@ internal sealed partial class Fragmenter
 
             int parentPiece = _pieces[p.PiecesBase + (k - p.KStart)];
             double colY = double.IsNaN(nominalStart) ? cTop - YsV(k, in p) + TV(k, in p) : cTop - nominalStart;
+            double nestedXShift = 0;
+            if (pi > 0 && _kind == FragmentationKind.Column && (FragmentKind)_t.KindOf(c) == FragmentKind.Column
+                && cTop >= YsV(p.KEnd, in p) + _rH - TV(p.KEnd, in p) - Eps && FindK(cTop, _af[0].KStart, _af[0].KEnd, in p) is int later && later > p.KEnd)
+            {
+                // CSS Break 3 section 5.1: rows of a nested container's columns that its positioned content adds past its end continue in
+                // the outer columns that follow.
+                k = later;
+                parentPiece = AncestorPiece(pi, k, out double fromAncestor);
+                nestedXShift = fromAncestor - p.XShift;
+                colY = cTop - YsV(k, in p) + TV(k, in p);
+            }
+
             // CSS Position 3 §4.1 / Break 3 §5.1: an absolutely positioned box whose containing block is the fragmented container
             // itself and whose offset is not given is positioned where it would sit in the flow: after the previous in-flow sibling,
             // which is in the fragmentainer where that sibling ends, even when the next content was pushed to a later one.
@@ -819,7 +901,7 @@ internal sealed partial class Fragmenter
             }
 
             double newY = colY - _pcTop[parentPiece];
-            double newX = r.X + p.XShift;
+            double newX = r.X + p.XShift + nestedXShift;
             if (physical && HasInlineOffset(box))
             {
                 // The offset is measured from the container's edge, so inside a column it is taken from that column's own left edge.
@@ -840,12 +922,17 @@ internal sealed partial class Fragmenter
             if (!box.IsNull)
             {
                 ref readonly ComputedValues v = ref box.Values;
-                if (v.OverflowX != OverflowKind.Visible)
+                if (v.ContainsOverflow && box.Index != _viewportSource)
+                {
+                    ov = new Rect(0, 0, r.Width, r.Height);
+                }
+
+                if (v.OverflowX != OverflowKind.Visible && box.Index != _viewportSource)
                 {
                     ov = new Rect(0, ov.Y, r.Width, ov.Height);
                 }
 
-                if (v.OverflowY != OverflowKind.Visible)
+                if (v.OverflowY != OverflowKind.Visible && box.Index != _viewportSource)
                 {
                     ov = new Rect(ov.X, 0, ov.Width, r.Height);
                 }
@@ -886,7 +973,7 @@ internal sealed partial class Fragmenter
             reachBot = Math.Max(cBot, floatReach);
         }
 
-        if (_kind == FragmentationKind.Column && !oof && box.Values.OverflowX != OverflowKind.Visible && box.Values.OverflowY == OverflowKind.Visible)
+        if (_kind == FragmentationKind.Column && !oof && box.Values.OverflowX != OverflowKind.Visible && !ClipsBlockOverflow(box))
         {
             // CSS Overflow 3 section 3: a box that clips one axis keeps clipping what overflows it on the other, in the fragmentainers
             // that overflow reaches, so it has a (possibly empty) fragment in each of them for its descendants to hang from.
@@ -911,11 +998,15 @@ internal sealed partial class Fragmenter
         if (oof)
         {
             int kOv = kE;
-            if (box.Values.OverflowY == OverflowKind.Visible && !staticFits)
+            if (!ClipsBlockOverflow(box) && !staticFits)
             {
                 kOv = Math.Max(kE, FindKEnd(cTop + Math.Max(r.Height, _t.OverflowOf(c).Bottom), rs, re));
             }
 
+            int seen = LastUnclipped(pi, in box);
+            kS = Math.Min(kS, seen);
+            kE = Math.Min(kE, seen);
+            kOv = Math.Min(kOv, seen);
             PlaceOutOfFlow(pi, c, in box, r, cTop, cBot, kS, kE, kOv, default);
             return;
         }
@@ -944,8 +1035,15 @@ internal sealed partial class Fragmenter
                     kE2 = Math.Max(kS2, FindKEnd(cBot, a0, a1, in pv));
                 }
 
-                PlaceOutOfFlow(pi, c, in box, r, cTop, cBot, kS2, kE2, kE2, in pv);
-                return;
+                // A clipping ancestor with no piece that far hides all of it there, so it stays where that ancestor can clip it.
+                int seen = LastUnclipped(pi, in box);
+                kS2 = Math.Min(kS2, seen);
+                kE2 = Math.Min(kE2, seen);
+                if (kE2 > p.KEnd)
+                {
+                    PlaceOutOfFlow(pi, c, in box, r, cTop, cBot, kS2, kE2, kE2, in pv);
+                    return;
+                }
             }
         }
 
@@ -987,6 +1085,10 @@ internal sealed partial class Fragmenter
             bordersAtTopOfPiece = gridStart <= 0 || cTop + gridStart <= YsV(kTop, in p) + Eps;
         }
 
+        // What a table holds starts below the room for its repeated header and ends above the room for its repeated footer on the pages
+        // that repeat them (CSS Tables 3 §9.1), so a row cut by the break has no piece in that room.
+        RepeatRoom(box, out double headerRoom, out double footerRoom);
+
         int firstChild = _t.DetachChildren(c);
         int prev = c;
         for (int j = 0; j < count; j++)
@@ -994,6 +1096,14 @@ internal sealed partial class Fragmenter
             int k = kS + j;
             int parentPiece = _pieces[p.PiecesBase + (k - p.KStart)];
             double topCol = j == 0 ? cTop - YsV(k, in p) + TV(k, in p) : _pcContent[parentPiece];
+            if (j == 0 && topCol < TV(k, in p) - Eps && !box.IsNull && box.Level == BoxLevel.Block && _t.BorderBoxOf(c).Height > Eps
+                && BlockMargin(box.Values.MarginTop, 0) >= 0 && (box.Values.Ext.TextBoxTrim & 3) == 0 && cBot > YsV(k, in p) + Eps)
+            {
+                // Break 3 section 5.2: the margin at an unforced break is truncated. When that margin belongs to a descendant (a table
+                // caption's margin lies inside the table's wrapper), the boxes that hold it start where the fragmentainer does, not above it.
+                topCol = TV(k, in p);
+            }
+
             double botCol = k == kE ? cBot - YsV(k, in p) + TV(k, in p) : ColumnHeightOf(k) - p.AccBottom;
             double runsTo = botCol;
             if (k != kE && !clone && box.Context == FormattingContext.Grid && _kind == FragmentationKind.Column && GridBreakBottom(firstChild, cTop, YeV(k, in p), out double rowsEnd))
@@ -1001,6 +1111,13 @@ internal sealed partial class Fragmenter
                 // CSS Grid 2 §12: a grid container broken between rows ends with the last row before the break; the space the pushed row
                 // leaves below it is not part of the fragment.
                 botCol = Math.Min(botCol, rowsEnd - YsV(k, in p) + TV(k, in p) - p.AccBottom);
+            }
+
+            else if (k != kE && !clone && _kind == FragmentationKind.Column && box.Context is FormattingContext.Block or FormattingContext.FlowRoot or FormattingContext.Grid
+                && border.Bottom + pad.Bottom > Eps && Math.Abs(cBot - border.Bottom - pad.Bottom - YeV(k, in p)) <= Eps)
+            {
+                // The break fell before the bottom padding and border, at the content's end, so the piece ends there too.
+                botCol = Math.Min(botCol, YeV(k, in p) - YsV(k, in p) + TV(k, in p) - p.AccBottom);
             }
 
             if (_gridCut.Length < count)
@@ -1032,7 +1149,14 @@ internal sealed partial class Fragmenter
             _t.AppendChild(parentPiece, piece);
             _t.SetFragmentainer(piece, _rColBase + k);
             _pcTop[piece] = topCol;
-            _pcContent[piece] = topCol + (hasTop && bordersAtTopOfPiece ? b2.Top + p2.Top : 0);
+            double contentTop = topCol + (hasTop && bordersAtTopOfPiece ? b2.Top + p2.Top : 0);
+            if (j > 0 && headerRoom > 0)
+            {
+                // Never below where the content of this fragmentainer begins.
+                contentTop = Math.Max(contentTop, Math.Min(contentTop + headerRoom, TV(k, in p)));
+            }
+
+            _pcContent[piece] = contentTop;
             _accL[piece] = 0;
             _accT[piece] = 0;
             _accR[piece] = r.Width;
@@ -1046,7 +1170,7 @@ internal sealed partial class Fragmenter
             MarkBlockPieces(pbase, count);
         }
 
-        SplitGapRules(c, pbase, count, kS, kE, cTop, cBot, in p);
+        SplitGapRules(c, firstChild, pbase, count, kS, kE, cTop, cBot, in p);
 
         PushFrame(new AFrame
         {
@@ -1058,12 +1182,31 @@ internal sealed partial class Fragmenter
             PiecesBase = pbase,
             SrcTop = cTop,
             XShift = 0,
-            AccBottom = p.AccBottom + (clone ? border.Bottom + pad.Bottom : 0),
+            AccBottom = p.AccBottom + footerRoom + (clone ? border.Bottom + pad.Bottom : 0),
             BoxX = r.X,
             PvOn = p.PvOn,
             PvK = p.PvK,
             PvY = p.PvY,
         });
+    }
+
+    private void RepeatRoom(Box box, out double header, out double footer)
+    {
+        header = footer = 0;
+        if (box.IsNull || box.Context != FormattingContext.Table)
+        {
+            return;
+        }
+
+        foreach (RepeatRecord rec in _repeats)
+        {
+            if (rec.Box == box.Index)
+            {
+                header = rec.HeaderReserve;
+                footer = rec.FooterReserve;
+                return;
+            }
+        }
     }
 
     // The block-axis span, from the top of a table box's border box, of the table's own box between its top and bottom captions
@@ -1100,7 +1243,9 @@ internal sealed partial class Fragmenter
     // coordinates mean nothing there.
     private bool SplitsHere(int c, int pi)
     {
-        if (ParentIsFlexOrGrid(c) && !HasBlockOffset(c))
+        // Under a flex or grid parent the strip cut does not know which column breaks the items' own flow made, so a box placed by its
+        // static position is cut only when no column can hold it whole (a positioned box is a flow of its own, CSS Break 3 section 5.1).
+        if (ParentIsFlexOrGrid(c) && !HasBlockOffset(c) && (ParentUnfolded(c) || !(_rH >= 1) || _t.BorderBoxOf(c).Height <= _rH + Eps))
         {
             return false;
         }
@@ -1170,6 +1315,10 @@ internal sealed partial class Fragmenter
         return IsAbsolute(b) && b.Values.Position == PositionKind.Absolute && HasTopOffset(b);
     }
 
+    // A flex or grid container the cut left as it was laid out has its positioned children where the strip has them, so they are cut like
+    // any others; only in an unfolded one do they stay whole. (The block flow's static-position rules never apply in either.)
+    private bool ParentUnfolded(int c) => ParentIsFlexOrGrid(c) && FlexUnfolded(_t.ParentOf(c), out _);
+
     // Static positions inside flex and grid containers depend on how the container fragments its items, which the strip cut does not
     // model; those boxes stay whole in the fragmentainer where they start.
     private bool ParentIsFlexOrGrid(int c)
@@ -1187,7 +1336,7 @@ internal sealed partial class Fragmenter
     // is given by `top`, not by its static position.
     private bool PhysicalAbsolute(Box box, int c, int pi)
     {
-        if (_kind != FragmentationKind.Column || box.IsNull || !IsAbsolute(box) || box.Values.Position != PositionKind.Absolute || ParentIsFlexOrGrid(c) || SplitsHere(c, pi))
+        if (_kind != FragmentationKind.Column || box.IsNull || !IsAbsolute(box) || box.Values.Position != PositionKind.Absolute || (ParentIsFlexOrGrid(c) && !HasBlockOffset(c)) || SplitsHere(c, pi))
         {
             return false;
         }
@@ -1221,17 +1370,129 @@ internal sealed partial class Fragmenter
         return an is not null && (an.Area.IsSet || (an.Exprs is { Length: > 0 } && an.Exprs[(int)AnchorSlot.Top] is not null));
     }
 
-    private bool UnderTransform(int pi)
+    // The last fragmentainer in which box, a child of frame pi, can still be seen: the last one of each ancestor that clips it. Past it
+    // the box gets no pieces that hang from further up, where nothing would clip them. Overflow clips what the box is the containing
+    // block of (CSS Overflow 3 section 3); paint containment, clip paths and masks clip every descendant.
+    private int LastUnclipped(int pi, in Box box)
+    {
+        int last = int.MaxValue;
+        PositionKind escaping = box.IsNull ? PositionKind.Static : box.Values.Position;
+        if (escaping is not (PositionKind.Absolute or PositionKind.Fixed))
+        {
+            escaping = PositionKind.Static;
+        }
+
+        for (int i = pi; i >= 1; i--)
+        {
+            int index = _af[i].Src >= 0 ? _t.BoxOf(_af[i].Src) : -1;
+            if (index < 0)
+            {
+                continue;
+            }
+
+            Box a = _boxes.Make(index);
+            ref readonly ComputedValues v = ref a.Values;
+            if (escaping != PositionKind.Static && (v.CreatesTransformContext || v.CreatesFilterContainingBlock
+                || (escaping == PositionKind.Absolute && (v.Position != PositionKind.Static || v.WillChangePosition))))
+            {
+                escaping = PositionKind.Static;
+            }
+
+            if (v.ClipsDescendantPaint
+                || (escaping == PositionKind.Static && index != _viewportSource && v.OverflowY != OverflowKind.Visible && a.Context != FormattingContext.Table))
+            {
+                last = Math.Min(last, _af[i].KEnd);
+            }
+
+            if (escaping == PositionKind.Static && v.Position is PositionKind.Absolute or PositionKind.Fixed)
+            {
+                escaping = v.Position;
+            }
+        }
+
+        return last;
+    }
+
+    // CSS Transforms 1 §3, Filter Effects 1 §5 and Containment 2 §3.3: under such an ancestor a fixed box is placed against that ancestor
+    // like an absolute one, so it is neither repeated on every page nor free of the ancestor's clip. Filters on the root are excepted.
+    private bool UnderFixedContainingBlock(int pi)
     {
         for (int fi = pi; fi >= 1; fi--)
         {
-            if (_af[fi].Src >= 0 && _boxes.Make(_t.BoxOf(_af[fi].Src)).Values.CreatesTransformContext)
+            if (_af[fi].Src >= 0)
             {
-                return true;
+                ref readonly ComputedValues v = ref _boxes.Make(_t.BoxOf(_af[fi].Src)).Values;
+                if (v.CreatesTransformContext || (fi > 1 && v.CreatesFilterContainingBlock))
+                {
+                    return true;
+                }
             }
         }
 
         return false;
+    }
+
+    /// <summary>The pages on which content of the document's own starts, counted by the last page fragmentation of two pages or more.</summary>
+    internal int ContentPages { get; private set; }
+
+    // Counts the pages on which a leaf of the flow starts (text, a picture, a box with nothing in it), leaving fixed boxes out.
+    private int RepeatAllowance(in PlanRecord plan, CancellationToken ct)
+    {
+        RowRecord row = _rows[plan.RowStart];
+        _rFk = row.FkStart;
+        int pages = row.FkCount;
+        if (pages < 2)
+        {
+            return RepeatedFragments;
+        }
+
+        var seen = new bool[pages];
+        int found = 0, steps = 0, root = plan.Frag;
+        double off = -plan.ContentTop;
+        for (int c = _t.FirstChildOf(root); c >= 0;)
+        {
+            if ((++steps & 4095) == 0)
+            {
+                ct.ThrowIfCancellationRequested();
+            }
+
+            double top = off + _t.BorderBoxOf(c).Y;
+            bool fixedBox = (FragmentKind)_t.KindOf(c) == FragmentKind.Box && _t.BoxOf(c) >= 0 && _boxes.Make(_t.BoxOf(c)).Values.Position == PositionKind.Fixed;
+            if (!fixedBox)
+            {
+                if (_t.FirstChildOf(c) >= 0)
+                {
+                    off = top;
+                    c = _t.FirstChildOf(c);
+                    continue;
+                }
+
+                int k = FindK(top, 0, pages - 1);
+                if (!seen[k])
+                {
+                    seen[k] = true;
+                    found++;
+                }
+            }
+
+            while (c >= 0 && _t.NextSiblingOf(c) < 0)
+            {
+                c = _t.ParentOf(c);
+                if (c == root)
+                {
+                    c = -1;
+                }
+                else
+                {
+                    off -= _t.BorderBoxOf(c).Y;
+                }
+            }
+
+            c = c >= 0 ? _t.NextSiblingOf(c) : -1;
+        }
+
+        ContentPages = found;
+        return (int)Math.Min(MaxRepeatedFragments, RepeatedFragments + ((long)RepeatedFragmentsPerPage * found));
     }
 
     // CSS2 §9.6.1: in paged media a fixed box is positioned against the page area and repeats on every page. Its fragment was laid out
@@ -1244,7 +1505,10 @@ internal sealed partial class Fragmenter
             x += _af[i].BoxX;
         }
 
-        int count = _af[0].KEnd - _af[0].KStart + 1;
+        // A clip path, mask or clip property around the box clips its copies too (Masking 1), so they hang from that ancestor's pieces
+        // and stop where it ends.
+        int seen = LastUnclipped(pi, _boxes.Make(_t.BoxOf(c)));
+        int count = Math.Max(1, Math.Min(_af[0].KEnd, seen) - _af[0].KStart + 1);
         if (count > 1 && _pieceBudget < count)
         {
             _pieceLimitHit = true;
@@ -1256,7 +1520,14 @@ internal sealed partial class Fragmenter
         {
             int k = _af[0].KStart + j;
             int parentPiece = _pieces[_af[0].PiecesBase + j];
-            var rect = new Rect(x, cTop + _pT[_rFk + k] - _pcTop[parentPiece], r.Width, r.Height);
+            double atX = x;
+            if (seen != int.MaxValue)
+            {
+                parentPiece = AncestorPiece(pi, k, out double xOff);
+                atX = r.X + xOff;
+            }
+
+            var rect = new Rect(atX, cTop + _pT[_rFk + k] - _pcTop[parentPiece], r.Width, r.Height);
             int piece;
             if (j == 0)
             {
@@ -1264,9 +1535,17 @@ internal sealed partial class Fragmenter
                 _t.SetBorderBox(new Fragment(_t, c), rect);
                 _t.AppendChild(parentPiece, c);
             }
+            else if (_repeatBudget <= 0)
+            {
+                // Every copy costs memory on every page: a few thousand fixed boxes on a long document would exhaust it.
+                _pieceLimitHit = true;
+                return;
+            }
             else
             {
+                int before = _t.Count;
                 piece = _t.CloneSubtree(c, parentPiece, rect);
+                _repeatBudget -= _t.Count - before + RepeatedBoxCost;
                 EnsureFragments(_t.Count + 16);
             }
 
@@ -1391,13 +1670,18 @@ internal sealed partial class Fragmenter
         bool anchored = _kind == FragmentationKind.Page && !box.IsNull && IsAbsolute(box) && box.Values.Position == PositionKind.Absolute
             && !ParentIsFlexOrGrid(c) && !HasPositionedAncestor(pi);
         double reachBot = cBot;
-        if (_kind == FragmentationKind.Page && IsAbsolute(box) && box.Values.OverflowY == OverflowKind.Visible)
+        if (_kind == FragmentationKind.Page && IsAbsolute(box) && !ClipsBlockOverflow(box))
         {
             // CSS Break 4 section 4.1: what a monolithic box holds past its own end is drawn on the pages it reaches.
             reachBot = Math.Max(cBot, cBot - r.Height + _t.OverflowOf(c).Bottom);
         }
 
         int kE = Math.Max(k, FindKEnd(reachBot, k, rootEnd));
+        if (kE > k)
+        {
+            kE = Math.Max(k, Math.Min(kE, LastUnclipped(pi, in box)));
+        }
+
         double nominalNext = 0;
         if (anchored)
         {

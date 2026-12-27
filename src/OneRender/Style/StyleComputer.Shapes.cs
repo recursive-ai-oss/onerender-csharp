@@ -200,8 +200,7 @@ internal sealed partial class StyleComputer
         return true;
     }
 
-    private static string PositionText(PositionSpec p) =>
-        (p.X.FromEnd ? "end " : string.Empty) + p.X.Offset.ToCss() + " " + (p.Y.FromEnd ? "end " : string.Empty) + p.Y.Offset.ToCss();
+    private static string PositionText(PositionSpec p) => ShapeText.Position(p);
 
     // CSS Shapes 2 §3.2: <shape-command>. The one parser of shape(), for clip-path and offset-path alike.
     private bool ParseShapeCommand(ComponentValue[] s, out ShapeCommand cmd, StringBuilder text)
@@ -537,7 +536,12 @@ internal sealed partial class StyleComputer
             return false;
         }
 
-        text.Append(' ').Append(PositionText(pos)).Append(" from ").Append(from);
+        text.Append(' ').Append(PositionText(pos));
+        if (from != (by ? 1 : 0))
+        {
+            text.Append(from == 1 ? " from start" : from == 2 ? " from end" : " from origin");
+        }
+
         i = j;
         return true;
     }
@@ -577,21 +581,17 @@ internal sealed partial class StyleComputer
                     radiusPair = true;
                     i++;
                 }
-
-                text.Append(" of ").Append(rx.ToCss()).Append(' ').Append(ry.ToCss());
             }
             else if ((w.Equals("cw", StringComparison.OrdinalIgnoreCase) || w.Equals("ccw", StringComparison.OrdinalIgnoreCase)) && !haveSweep)
             {
                 haveSweep = true;
                 cw = w.Equals("cw", StringComparison.OrdinalIgnoreCase);
-                text.Append(cw ? " cw" : " ccw");
                 i++;
             }
             else if ((w.Equals("large", StringComparison.OrdinalIgnoreCase) || w.Equals("small", StringComparison.OrdinalIgnoreCase)) && !haveSize)
             {
                 haveSize = true;
                 large = w.Equals("large", StringComparison.OrdinalIgnoreCase);
-                text.Append(large ? " large" : " small");
                 i++;
             }
             else if (w.Equals("rotate", StringComparison.OrdinalIgnoreCase) && !haveRotate)
@@ -604,13 +604,25 @@ internal sealed partial class StyleComputer
                 }
 
                 rotate = rad * 180 / Math.PI;
-                text.Append(" rotate ").Append(rotate.ToString("R", System.Globalization.CultureInfo.InvariantCulture));
                 i++;
             }
             else
             {
                 return false;
             }
+        }
+
+        // The defaults (ccw, small, no rotation, equal radii) are left out, the rest written in the grammar's order.
+        text.Append(" of ").Append(rx.ToCss());
+        if (radiusPair && !rx.Equals(ry))
+        {
+            text.Append(' ').Append(ry.ToCss());
+        }
+
+        text.Append(cw ? " cw" : string.Empty).Append(large ? " large" : string.Empty);
+        if (rotate != 0)
+        {
+            text.Append(" rotate ").Append(CssText.Number(rotate)).Append("deg");
         }
 
         return haveOf; // `of` is required: without a radius the arc has no size

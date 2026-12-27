@@ -1,4 +1,5 @@
 using System.Text;
+using OneRender.Tree;
 using RecursiveAI.OneHtml;
 using RecursiveAI.OneHtml.Mutation;
 
@@ -24,14 +25,18 @@ public enum SelectionType : byte
 /// </summary>
 public readonly struct PageSelection
 {
-    internal PageSelection(Node anchorNode, int anchorOffset, Node focusNode, int focusOffset, bool backward)
+    internal PageSelection(Node anchorNode, int anchorOffset, Node focusNode, int focusOffset, bool backward, bool controlRange = false)
     {
+        _controlRange = controlRange;
         AnchorNode = anchorNode;
         AnchorOffset = anchorOffset;
         FocusNode = focusNode;
         FocusOffset = focusOffset;
         IsBackward = backward;
     }
+
+    // A selection inside a text control is reported at the control's position in its parent, and is a range when text of the control is selected.
+    private readonly bool _controlRange;
 
     /// <summary><c>anchorNode</c>: where the selection started; the null node when there is none.</summary>
     public Node AnchorNode { get; }
@@ -45,7 +50,10 @@ public readonly struct PageSelection
     /// <summary><c>focusOffset</c>.</summary>
     public int FocusOffset { get; }
 
-    /// <summary>True when the focus comes before the anchor in tree order (a backward selection).</summary>
+    /// <summary>
+    /// True when the focus comes before the anchor in tree order (a backward selection). For the selection of a focused text control, whose
+    /// anchor and focus are the same point of its parent, true when the selection inside the control is backward.
+    /// </summary>
     public bool IsBackward { get; }
 
     /// <summary><c>rangeCount</c>: 0 or 1; the engine keeps one range, as browsers other than Firefox do.</summary>
@@ -55,7 +63,7 @@ public readonly struct PageSelection
     public bool IsCollapsed => AnchorNode.IsNull || (AnchorNode.Equals(FocusNode) && AnchorOffset == FocusOffset);
 
     /// <summary><c>type</c>.</summary>
-    public SelectionType Type => AnchorNode.IsNull ? SelectionType.None : (IsCollapsed ? SelectionType.Caret : SelectionType.Range);
+    public SelectionType Type => AnchorNode.IsNull ? SelectionType.None : (IsCollapsed && !_controlRange ? SelectionType.Caret : SelectionType.Range);
 }
 
 /// <summary>Receives a change of the document selection, after the change is made.</summary>
@@ -84,11 +92,27 @@ public sealed partial class InteractivePage
         }
     }
 
-    private PageSelection CurrentSelection() =>
-        _selAnchor.IsNull ? default : new PageSelection(_selAnchor, _selAnchorOffset, _selFocus, _selFocusOffset, ComparePoints(_selFocus, _selFocusOffset, _selAnchor, _selAnchorOffset) < 0);
+    private PageSelection CurrentSelection()
+    {
+        // As Chrome reports it, the selection of a focused text control is the point of the control in its parent (a range when some of the text is
+        // selected); its text is what GetDocumentSelectionText returns.
+        if (Active() is { } session && !_editElement.Parent.IsNull)
+        {
+            Node parent = _editElement.Parent;
+            int index = 0;
+            for (Node c = parent.FirstChild; !c.IsNull && !c.Equals(_editElement); c = c.NextSibling)
+            {
+                index++;
+            }
+
+            return new PageSelection(parent, index, parent, index, session.Editor.Focus < session.Editor.Anchor, controlRange: !session.Editor.IsCollapsed);
+        }
+
+        return _selAnchor.IsNull ? default : new PageSelection(_selAnchor, _selAnchorOffset, _selFocus, _selFocusOffset, ComparePoints(_selFocus, _selFocusOffset, _selAnchor, _selAnchorOffset) < 0);
+    }
 
     /// <summary><c>selection.collapse(node, offset)</c>: puts the caret at a point. A null node removes the selection (<c>collapse(null)</c>).</summary>
-    /// <param name="node">A node of the page's document (not a shadow tree), not a DOCTYPE.</param>
+    /// <param name="node">A node of the page's document or of a shadow tree in it, not a DOCTYPE.</param>
     /// <param name="offset">UTF-16 offset into character data, or a child index, no larger than the node's length.</param>
     /// <returns>False, changing nothing, for a node of another tree or an offset beyond the node's length (the DOM <c>IndexSizeError</c>).</returns>
     public bool CollapseSelection(Node node, int offset)
@@ -114,14 +138,23 @@ public sealed partial class InteractivePage
         return IsValidPoint(anchorNode, anchorOffset) && IsValidPoint(focusNode, focusOffset) && SetSelectionPoints(anchorNode, anchorOffset, focusNode, focusOffset);
     }
 
-    /// <summary><c>selection.extend(node, offset)</c>: moves the focus, keeping the anchor.</summary>
+    /// <summary>
+    /// <c>selection.extend(node, offset)</c>: moves the focus, keeping the anchor. A node of another tree (the document's or a shadow tree) than the
+    /// anchor's puts the caret at the point.
+    /// </summary>
     /// <param name="node">The new focus node.</param>
     /// <param name="offset">The offset in it.</param>
     /// <returns>False when there is no selection (<c>InvalidStateError</c>), or the point is invalid.</returns>
     public bool ExtendSelection(Node node, int offset)
     {
         FlushPending();
-        return !_selAnchor.IsNull && IsValidPoint(node, offset) && SetSelectionPoints(_selAnchor, _selAnchorOffset, node, offset);
+        if (_selAnchor.IsNull || !IsValidPoint(node, offset))
+        {
+            return false;
+        }
+
+        // Selection API, extend(): when the new focus is in another tree than the range, both ends of the range go to it.
+        return SameTree(_selAnchor, node) ? SetSelectionPoints(_selAnchor, _selAnchorOffset, node, offset) : SetSelectionPoints(node, offset, node, offset);
     }
 
     /// <summary><c>selection.selectAllChildren(node)</c>: selects the node's contents.</summary>
@@ -220,7 +253,7 @@ public sealed partial class InteractivePage
     /// <returns>True when contained.</returns>
     public bool SelectionContainsNode(Node node, bool allowPartial)
     {
-        if (node.IsNull || !TryGetSelectionRange(out Node sn, out int so, out Node en, out int eo) || !IsInDocument(node))
+        if (node.IsNull || !TryGetSelectionRange(out Node sn, out int so, out Node en, out int eo) || !IsInDocument(node) || !SameTree(node, sn))
         {
             return false;
         }
@@ -236,24 +269,51 @@ public sealed partial class InteractivePage
         return ComparePoints(node, 0, sn, so) >= 0 && ComparePoints(node, len, en, eo) <= 0;
     }
 
+    private static bool InSelect(Node n)
+    {
+        for (Node a = n.Parent; !a.IsNull; a = a.Parent)
+        {
+            if (a.IsElement && FocusRules.IsHtml(a, "select"))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     /// <summary>
-    /// The text of the selection (<c>selection.toString()</c> reduced to the data of the selected text nodes, cut at the range's ends, in tree order). It does
-    /// not apply CSS white-space collapsing or line breaks between blocks.
+    /// The text of the selection (<c>selection.toString()</c>): the data of the selected text nodes, cut at the range's ends, in tree order, with a
+    /// line feed where a <c>br</c> or the end of a block lies between two pieces and two where the block is a paragraph (<c>p</c>), as browsers
+    /// copy it. A <c>select</c>'s options are left out. It does not apply CSS white-space collapsing.
     /// </summary>
     /// <returns>The text; empty for no selection or a collapsed one.</returns>
     public string GetDocumentSelectionText()
     {
+        if (Active() is not null)
+        {
+            return GetSelectedText();
+        }
+
         if (!TryGetSelectionRange(out Node sn, out int so, out Node en, out int eo) || (sn.Equals(en) && so == eo))
         {
             return string.Empty;
         }
 
         var sb = new StringBuilder();
-        Node root = _page.Document.Root;
-        // Walk the tree in order; a text node contributes the part of its data inside the range.
-        for (Node n = root; !n.IsNull; n = NextInTree(n))
+        Node prev = default;
+        // Walk the range's tree (the document's or a shadow tree) in order from its start; a text node contributes the part of its data inside the range.
+        for (Node n = sn; !n.IsNull; n = NextInTree(n))
         {
-            if (n.Kind != NodeKind.Text)
+            if (n.IsElement && n.LocalName == "br" && sb.Length > 0 && ComparePoints(n, 0, sn, so) >= 0 && ComparePoints(n, 0, en, eo) < 0)
+            {
+                sb.Append('\n');
+                continue;
+            }
+
+            // The options of a select are shown by the control, not as text of the page: a selection across it leaves them out, as
+            // browsers' selection.toString() does.
+            if (n.Kind != NodeKind.Text || InSelect(n))
             {
                 continue;
             }
@@ -281,11 +341,73 @@ public sealed partial class InteractivePage
 
             if (to > from)
             {
+                if (!prev.IsNull)
+                {
+                    int want = BlockBreaks(prev, n), have = 0;
+                    while (have < sb.Length && sb[sb.Length - 1 - have] == '\n')
+                    {
+                        have++;
+                    }
+
+                    sb.Append('\n', Math.Max(0, want - have));
+                }
+
                 sb.Append(n.Data.Slice(from, to - from));
+                prev = n;
             }
         }
 
         return sb.ToString();
+    }
+
+    // The line feeds between two pieces of text in different blocks: one for the end of a block, two when a paragraph (p) ends or starts.
+    private int BlockBreaks(Node a, Node b)
+    {
+        int need = 0;
+        var chain = new HashSet<int>();
+        for (Node e = a.Parent; !e.IsNull; e = e.Parent)
+        {
+            chain.Add(e.Index);
+        }
+
+        for (Node e = b.Parent; !e.IsNull && !chain.Contains(e.Index); e = e.Parent)
+        {
+            need = Math.Max(need, BreakOf(e));
+        }
+
+        for (Node e = a.Parent; !e.IsNull; e = e.Parent)
+        {
+            bool shared = false;
+            for (Node f = b.Parent; !f.IsNull; f = f.Parent)
+            {
+                if (f.Equals(e))
+                {
+                    shared = true;
+                    break;
+                }
+            }
+
+            if (shared)
+            {
+                break;
+            }
+
+            need = Math.Max(need, BreakOf(e));
+        }
+
+        return need;
+    }
+
+    private int BreakOf(Node e)
+    {
+        if (!e.IsElement)
+        {
+            return 0;
+        }
+
+        StyledNode s = _page.Styled.FindBySource(e.Index);
+        bool block = !s.IsNull ? !s.Values.Display.IsInlineLevel && !s.Values.Display.IsNone && !s.Values.Display.IsContents : IsBlockTag(e.LocalName);
+        return !block ? 0 : e.LocalName == "p" ? 2 : 1;
     }
 
     /// <summary><see cref="DocumentSelection"/> as nodes of the mutable document; false when there is no selection or the page follows no mutable document.</summary>
@@ -365,9 +487,13 @@ public sealed partial class InteractivePage
         return true;
     }
 
+    // Selection API: the event is a task queued on the user interaction source, and changes made before it runs share one event. It runs with
+    // the other queued events (DispatchQueuedEvents, which Advance calls).
+    private bool _selectionEventQueued;
+
     private void NotifySelectionChanged()
     {
-        FireSimple("selectionchange", false, false, _page.Document.Root, _lastTime);
+        _selectionEventQueued = true;
         SelectionChanged?.Invoke(this);
         RefreshHostView(_lastTime, restart: true);
     }
@@ -379,13 +505,22 @@ public sealed partial class InteractivePage
             return false;
         }
 
+        // DOM "connected": the shadow-including root is the document, so a shadow tree counts through its host.
         Node top = node;
-        while (!top.Parent.IsNull)
+        while (true)
         {
-            top = top.Parent;
-        }
+            while (!top.Parent.IsNull)
+            {
+                top = top.Parent;
+            }
 
-        return top.Kind == NodeKind.Document;
+            if (!top.IsShadowRoot)
+            {
+                return top.Kind == NodeKind.Document;
+            }
+
+            top = top.Host;
+        }
     }
 
     // A tree of the document: the document itself, or the one both nodes share (a shadow tree is its own).

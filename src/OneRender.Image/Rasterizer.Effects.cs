@@ -2,6 +2,7 @@ using System.IO;
 using System.Globalization;
 using System.Text;
 using System.Numerics;
+using System.Runtime.Intrinsics;
 using OneRender.Painting;
 using AlphaComposition = OneImage.AlphaComposition;
 using Brush = OneImage.Drawing.Brush;
@@ -20,19 +21,28 @@ namespace OneRender.Image;
 internal sealed partial class Rasterizer
 {
     private const long MaxProjectedPixels = 1L << 24;
+    
+    private enum LayerStart
+    {
+        Opened,
+        Nothing,
+        TooMuchWork,
+    }
 
-    // Fills in the layer part of the saved frame and swaps in a fresh canvas. Returns false when the content has no pixels to show.
-    private bool BeginLayer(int index, in DisplayItem it, ItemKind kind, bool projection, out int skipTo, float planeDpr = 0f, in Matrix3x2 toPlane = default)
+    // Fills in the layer part of the saved frame and swaps in a fresh canvas. Nothing: the content has no pixels to show.
+    // TooMuchWork: the render's effect budget cannot pay the layer's pixels at the given weight; no frame is saved.
+    private LayerStart BeginLayer(int index, in DisplayItem it, ItemKind kind, bool projection, long weight, out int skipTo, float planeDpr = 0f, in Matrix3x2 toPlane = default)
     {
         skipTo = it.MatchIndex;
-        if (_clip.IsEmpty || _groups >= MaxOpenGroups)
+        if (_clip.IsEmpty)
         {
-            if (_groups >= MaxOpenGroups && !_clip.IsEmpty)
-            {
-                throw new RasterizationException("Groups, filters and masks are nested more than " + MaxOpenGroups + " deep.");
-            }
+            return LayerStart.Nothing;
+        }
 
-            return false;
+        if (_groups >= MaxOpenGroups)
+        {
+            _diagnostics?.Add(DiagnosticKind.LimitExceeded, "groups, filters and masks nested more than " + MaxOpenGroups + " deep are not applied");
+            return LayerStart.TooMuchWork;
         }
 
         float outerDpr = _dpr;
@@ -45,13 +55,19 @@ internal sealed partial class Rasterizer
         _dpr = outerDpr;
         if (region.IsEmpty)
         {
-            return false;
+            return LayerStart.Nothing;
         }
 
         long px = (long)region.Width * region.Height;
+        if (!_budget.TryCharge(px, weight, _diagnostics))
+        {
+            return LayerStart.TooMuchWork;
+        }
+
         if (_layerPixels + px > MaxLayerPixels)
         {
-            throw new RasterizationException("Layers would use more than " + MaxLayerPixels + " pixels.");
+            _diagnostics?.Add(DiagnosticKind.LimitExceeded, "layers that would use more than " + MaxLayerPixels + " pixels are not applied");
+            return LayerStart.TooMuchWork;
         }
 
         Save(kind);
@@ -87,6 +103,20 @@ internal sealed partial class Rasterizer
 
         // The enclosing clip applies once, when the finished layer is composited; inside only new clips count.
         _clip = default;
+        return LayerStart.Opened;
+    }
+
+    // A scope whose effect is not paid for is drawn straight into the layer around it. The frame only gives its pop something to restore.
+    private void DrawWithoutLayer() => Save(ItemKind.PushClipRect);
+
+    private bool EndWithoutLayer()
+    {
+        if (_sp == 0 || _stack[_sp - 1].Kind != ItemKind.PushClipRect)
+        {
+            return false;
+        }
+
+        Restore();
         return true;
     }
 
@@ -96,14 +126,21 @@ internal sealed partial class Rasterizer
         float x0 = float.MaxValue, y0 = float.MaxValue, x1 = float.MinValue, y1 = float.MinValue;
 
         // Filter Effects 1 §15.1: an SVG filter paints inside its filter region, which can lie outside (or without) any content.
+        // A filter nested in a group draws in its region too, though the group holds nothing else.
         DisplayItem head = _list[index];
-        if (head.Kind == ItemKind.PushFilter)
+        for (int j = index; j < match; j++)
         {
-            for (int k = 0; k < head.FilterOpCount; k++)
+            DisplayItem item = _list[j];
+            if (item.Kind != ItemKind.PushFilter)
             {
-                if (head.GetFilterReference(k, out RectF fr, out _, out _, out _, out _) is not null && !fr.IsEmpty)
+                continue;
+            }
+
+            for (int k = 0; k < item.FilterOpCount; k++)
+            {
+                if (item.GetFilterReference(k, out RectF fr, out _, out _, out _, out _) is not null && !fr.IsEmpty)
                 {
-                    fr = InPlane(fr, newPlane, in toPlane);
+                    fr = InPlane(Moved(j, fr), newPlane, in toPlane);
                     x0 = Math.Min(x0, fr.X);
                     y0 = Math.Min(y0, fr.Y);
                     x1 = Math.Max(x1, fr.Right);
@@ -114,7 +151,7 @@ internal sealed partial class Rasterizer
 
         for (int j = index + 1; j < match; j++)
         {
-            RectF b = InPlane(_list[j].LayerBounds, newPlane, in toPlane);
+            RectF b = InPlane(Moved(j, _list[j].LayerBounds), newPlane, in toPlane);
             if (b.IsEmpty)
             {
                 continue;
@@ -158,6 +195,10 @@ internal sealed partial class Rasterizer
         return dx1 <= dx0 || dy1 <= dy0 ? default : new RectI((int)dx0, (int)dy0, (int)(dx1 - dx0), (int)(dy1 - dy0));
     }
 
+    private RectF Moved(int index, in RectF bounds) => _overrides is not null && _overrides.TryMove(index, bounds, out RectF moved) ? moved : bounds;
+
+    private Matrix3x2 MatrixOf(in DisplayItem push) => _overrides is null ? push.Matrix : _overrides.MatrixOf(push);
+
     // Bounds are recorded in root space; inside a local plane they are mapped into the plane's own CSS px (a conservative box).
     private RectF InPlane(in RectF r, bool newPlane, in Matrix3x2 toPlane) =>
         newPlane ? r.Transform(toPlane) : _plane ? r.Transform(_planeInv) : r;
@@ -191,17 +232,27 @@ internal sealed partial class Rasterizer
             return;
         }
 
-        OneImage.Image snapshot = layer.Snapshot();
-        Brush brush = Brush.FromImage(snapshot, OneImage.Drawing.ImageSampling.Nearest, null, region.X, region.Y, null, false);
-        Path area = Path.Rectangle(region.X, region.Y, region.Width, region.Height);
+        // A view, not a snapshot: the layer is disposed after this, and its tiles go back to the pool at once.
+        Brush brush = Brush.FromImage(layer.AsImage(), OneImage.Drawing.ImageSampling.Nearest, null, region.X, region.Y, null, false);
+        Path area = RectPaths.Get(region.X, region.Y, region.Width, region.Height);
         _target.Fill(brush, area, false, IntersectionRule.NonZero, opacity, blend, plus ? AlphaComposition.Plus : AlphaComposition.SrcOver, false, null, _clip.Path, IntersectionRule.NonZero);
     }
 
     private void PushGroup(int index, in DisplayItem it)
     {
-        if (!BeginLayer(index, it, ItemKind.PushGroup, false, out _skip))
+        LayerStart start = BeginLayer(index, it, ItemKind.PushGroup, false, EffectBudget.Layer, out _skip);
+        if (start != LayerStart.Opened)
         {
-            _next = _skip;
+            // Without the layer a nearly clear group is better left out than drawn opaque over what is under it.
+            if (start == LayerStart.TooMuchWork && it.Opacity >= 0.5f)
+            {
+                DrawWithoutLayer();
+            }
+            else
+            {
+                _next = _skip;
+            }
+
             return;
         }
 
@@ -212,6 +263,11 @@ internal sealed partial class Rasterizer
 
     private void PopGroup()
     {
+        if (EndWithoutLayer())
+        {
+            return;
+        }
+
         Frame f = EndLayer(out Canvas layer);
         try
         {
@@ -227,9 +283,18 @@ internal sealed partial class Rasterizer
 
     private void PushFilter(int index, in DisplayItem it)
     {
-        if (!BeginLayer(index, it, ItemKind.PushFilter, false, out _skip))
+        LayerStart start = BeginLayer(index, it, ItemKind.PushFilter, false, EffectBudget.FilterWeight(it), out _skip);
+        if (start != LayerStart.Opened)
         {
-            _next = _skip;
+            if (start == LayerStart.TooMuchWork && !HidesContent(it))
+            {
+                DrawWithoutLayer();
+            }
+            else
+            {
+                _next = _skip;
+            }
+
             return;
         }
 
@@ -237,25 +302,50 @@ internal sealed partial class Rasterizer
         _stack[_sp - 1].Scale = ScaleOf(_stack[_sp - 1].Ctm);
     }
 
+    // filter: opacity(0) hides what it is on; that must stay hidden when the chain is left out.
+    private static bool HidesContent(in DisplayItem push)
+    {
+        for (int i = 0; i < push.FilterOpCount; i++)
+        {
+            FilterOp op = push.GetFilterOp(i);
+            if (op.Kind == FilterOpKind.Opacity && op.A < 0.5f)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private static float ScaleOf(in Matrix3x2 m) => MathF.Sqrt(MathF.Abs((m.M11 * m.M22) - (m.M12 * m.M21)));
 
     private void PopFilter()
     {
+        if (EndWithoutLayer())
+        {
+            return;
+        }
+
         Frame f = EndLayer(out Canvas layer);
         try
         {
             DisplayItem push = _list[f.Item];
             int n = push.FilterOpCount;
             float[] px = Read(layer, f.Region.Width, f.Region.Height);
-            for (int i = 0; i < n; i++)
+            if (!ApplyCropped(ref px, f.Region.Width, f.Region.Height, in push, n, f.Scale))
             {
-                FilterOp op = push.GetFilterOp(i);
-                px = op.Kind == FilterOpKind.Url
-                    ? ApplySvgFilter(px, in f, in push, i)
-                    : ApplyOp(px, f.Region.Width, f.Region.Height, op, f.Scale);
+                for (int i = 0; i < n; i++)
+                {
+                    _ct.ThrowIfCancellationRequested();
+                    FilterOp op = push.GetFilterOp(i);
+                    px = op.Kind == FilterOpKind.Url
+                        ? ApplySvgFilter(px, in f, in push, i)
+                        : ApplyOp(px, f.Region.Width, f.Region.Height, op, f.Scale);
+                }
             }
 
             Write(layer, px, f.Region.Width, f.Region.Height);
+            EffectArrays<float>.Give(px);
             Composite(layer, f.Region, 1f, OBlend.Normal, false);
         }
         finally
@@ -263,6 +353,87 @@ internal sealed partial class Rasterizer
             layer.Dispose();
         }
     }
+
+    // The filter functions of Filter Effects 1 section 5 leave a transparent pixel transparent and spread ink only as far as a blur or
+    // a shadow reaches. A layer that is mostly empty (a plane much larger than what it holds) is therefore filtered over the box of its
+    // ink grown by that reach, which gives the same pixels at a fraction of the cost. A chain with a url() step runs on the whole
+    // layer, because an SVG filter may draw into empty space. Returns false when the whole layer should be filtered.
+    private bool ApplyCropped(ref float[] px, int w, int h, in DisplayItem push, int n, float scale)
+    {
+        double reach = 0;
+        for (int i = 0; i < n; i++)
+        {
+            FilterOp op = push.GetFilterOp(i);
+            switch (op.Kind)
+            {
+                case FilterOpKind.Url:
+                    return false;
+                case FilterOpKind.Blur:
+                    reach += BlurReach(op.A * scale);
+                    break;
+                case FilterOpKind.DropShadow:
+                    reach += Math.Max(Math.Abs((double)op.A * scale), Math.Abs((double)op.B * scale)) + 1 + BlurReach(op.C * scale);
+                    break;
+            }
+        }
+
+        int x0 = w, y0 = h, x1 = -1, y1 = -1;
+        for (int y = 0; y < h; y++)
+        {
+            int row = y * w * 4;
+            for (int x = 0; x < w; x++)
+            {
+                if (px[row + (x * 4) + 3] != 0f)
+                {
+                    x0 = Math.Min(x0, x);
+                    x1 = Math.Max(x1, x);
+                    y0 = Math.Min(y0, y);
+                    y1 = Math.Max(y1, y);
+                }
+            }
+        }
+
+        if (x1 < 0)
+        {
+            return true; // nothing to filter: the result is as empty as the input
+        }
+
+        int pad = (int)Math.Min(Math.Ceiling(reach) + 1, int.MaxValue / 4);
+        x0 = Math.Max(x0 - pad, 0);
+        y0 = Math.Max(y0 - pad, 0);
+        x1 = Math.Min(x1 + pad, w - 1);
+        y1 = Math.Min(y1 + pad, h - 1);
+        int cw = x1 - x0 + 1, ch = y1 - y0 + 1;
+        if ((long)cw * ch * 2 > (long)w * h)
+        {
+            return false;
+        }
+
+        float[] part = EffectArrays<float>.Take(cw * ch * 4);
+        for (int y = 0; y < ch; y++)
+        {
+            Array.Copy(px, (((y0 + y) * w) + x0) * 4, part, y * cw * 4, cw * 4);
+        }
+
+        for (int i = 0; i < n; i++)
+        {
+            part = ApplyOp(part, cw, ch, push.GetFilterOp(i), scale);
+        }
+
+        Array.Clear(px);
+        for (int y = 0; y < ch; y++)
+        {
+            Array.Copy(part, y * cw * 4, px, (((y0 + y) * w) + x0) * 4, cw * 4);
+        }
+
+        EffectArrays<float>.Give(part);
+
+        return true;
+    }
+
+    // Pixels a blur of the given deviation can move ink: the Gaussian kernel's radius, or the three box passes of a large deviation.
+    private static double BlurReach(float sigma) => sigma > 0.05f ? (6d * Math.Min(sigma, MaxSigma)) + 8d : 0d;
+
 
     private void BackdropFilter(in DisplayItem it)
     {
@@ -273,58 +444,56 @@ internal sealed partial class Rasterizer
 
         int n = it.FilterOpCount;
         float scale = ScaleOf(_ctm);
-        float margin = 0f;
-        for (int i = 0; i < n; i++)
-        {
-            FilterOp op = it.GetFilterOp(i);
-            margin += op.Kind == FilterOpKind.Blur ? 3f * op.A * scale : op.Kind == FilterOpKind.DropShadow ? 3f * op.C * scale : 0f;
-        }
 
         // Filter Effects 2 §2: the input is the backdrop clipped to the border box; what a blur reaches beyond it is the mirrored edge
         // (see BlurMirrored), not the content around the box.
-        _ = margin;
         RectF dev = it.Rect.Transform(_ctm);
-        int m = 0;
-        long x0 = Math.Max((long)Math.Floor(dev.X) - m, 0), y0 = Math.Max((long)Math.Floor(dev.Y) - m, 0);
-        long x1 = Math.Min((long)Math.Ceiling(dev.Right) + m, _width), y1 = Math.Min((long)Math.Ceiling(dev.Bottom) + m, _height);
+        long x0 = Math.Max((long)Math.Floor(dev.X), 0), y0 = Math.Max((long)Math.Floor(dev.Y), 0);
+        long x1 = Math.Min((long)Math.Ceiling(dev.Right), _width), y1 = Math.Min((long)Math.Ceiling(dev.Bottom), _height);
         if (x1 <= x0 || y1 <= y0 || (x1 - x0) * (y1 - y0) > MaxLayerPixels)
         {
             return;
         }
 
         var region = new RectI((int)x0, (int)y0, (int)(x1 - x0), (int)(y1 - y0));
+        if (!_budget.TryCharge(BackdropWork(in it, region, scale), 1, _diagnostics))
+        {
+            return; // the box is painted over the backdrop as it is
+        }
+
         // The backdrop is what lies below the element's own group, filter and mask scopes (Filter Effects 2 §2), which are open here so
         // that they apply to the result: the layer below them with the layers of the ancestors that only isolate flattened over it.
         int through = it.BackdropThrough;
         float[] px;
-        if (through == 0)
+        Span<int> frames = stackalloc int[8];
+        int found = 0;
+        for (int k = _sp - 1; k >= 0 && found < through && found < frames.Length; k--)
         {
-            Rgba32[] cur = new Rgba32[region.Width * region.Height];
+            if (_stack[k].Kind is ItemKind.PushGroup or ItemKind.PushFilter or ItemKind.PushMask)
+            {
+                frames[found++] = k;
+            }
+        }
+
+        if (found == 0)
+        {
+            Rgba32[] cur = EffectArrays<Rgba32>.Take(region.Width * region.Height);
             _target.CopyTo<Rgba32>(cur, new ImageRect(region.X, region.Y, region.Width, region.Height));
             px = ToFloat(cur);
+            EffectArrays<Rgba32>.Give(cur);
         }
         else
         {
-            Span<int> frames = stackalloc int[8];
-            int found = 0;
-            for (int k = _sp - 1; k >= 0 && found < through; k--)
-            {
-                if (_stack[k].Kind is ItemKind.PushGroup or ItemKind.PushFilter or ItemKind.PushMask)
-                {
-                    frames[found++] = k;
-                }
-            }
-
             // frames[found - 1] is the outermost layer: its parent canvas is the bottom of the backdrop.
             Frame bottom = _stack[frames[found - 1]];
-            px = ToFloat(ReadPart(bottom.Target, bottom.Off, bottom.W, bottom.H, region));
+            px = PartToFloat(bottom.Target, bottom.Off, bottom.W, bottom.H, region);
             for (int j = found - 1; j >= 0; j--)
             {
                 // The canvas of the layer frames[j] is what the next frame inside it (or the current target) was saved on.
                 Canvas layer = j == 0 ? _target : _stack[frames[j - 1]].Target;
                 (int X, int Y) layerOff = j == 0 ? _off : _stack[frames[j - 1]].Off;
                 int lw = j == 0 ? _width : _stack[frames[j - 1]].W, lh = j == 0 ? _height : _stack[frames[j - 1]].H;
-                float[] over = ToFloat(ReadPart(layer, layerOff, lw, lh, region));
+                float[] over = PartToFloat(layer, layerOff, lw, lh, region);
                 for (int i = 0; i < px.Length; i += 4)
                 {
                     float inv = 1f - over[i + 3];
@@ -333,6 +502,8 @@ internal sealed partial class Rasterizer
                     px[i + 2] = over[i + 2] + (px[i + 2] * inv);
                     px[i + 3] = over[i + 3] + (px[i + 3] * inv);
                 }
+
+                EffectArrays<float>.Give(over);
             }
         }
 
@@ -343,23 +514,63 @@ internal sealed partial class Rasterizer
 
         using Canvas tmp = new(region.Width, region.Height, PixelFormat.Rgba8);
         Write(tmp, px, region.Width, region.Height);
-        Brush brush = Brush.FromImage(tmp.Snapshot(), OneImage.Drawing.ImageSampling.Nearest, null, region.X, region.Y, null, false);
+        EffectArrays<float>.Give(px);
+        Brush brush = Brush.FromImage(tmp.AsImage(), OneImage.Drawing.ImageSampling.Nearest, null, region.X, region.Y, null, false);
         Path shape = Shapes.RoundedRect(it.Rect, it.Radii);
         _target.Fill(brush, shape, true, IntersectionRule.NonZero, 1f, OBlend.Normal, AlphaComposition.Src, false, _ctm, _clip.Path, IntersectionRule.NonZero);
+    }
+
+    // Reading and writing the region, flattening the layers under it, and the chain; a blur runs over the region padded by its reach.
+    private static long BackdropWork(in DisplayItem it, in RectI region, float scale)
+    {
+        long area = (long)region.Width * region.Height;
+        long work = area * (EffectBudget.FilterLayer + (EffectBudget.MaskLayer * (long)Math.Min(it.BackdropThrough, 8)));
+        for (int i = 0; i < it.FilterOpCount; i++)
+        {
+            FilterOp op = it.GetFilterOp(i);
+            if (op.Kind == FilterOpKind.Blur)
+            {
+                long pad = 2 * (long)Math.Ceiling(3f * Math.Min(Math.Max(op.A * scale, 0f), MaxSigma));
+                work += (region.Width + pad) * (region.Height + pad) * EffectBudget.Blur;
+            }
+            else
+            {
+                work += area * (op.Kind == FilterOpKind.DropShadow ? EffectBudget.Blur : EffectBudget.ColorOp);
+            }
+        }
+
+        return work;
     }
 
     // ---------------------------------------------------------------- masks
 
     private void PushMask(int index, in DisplayItem it)
     {
-        if (!BeginLayer(index, it, ItemKind.PushMask, false, out _skip))
+        // The whole mask is paid for here, one weight for the content and one for each mask layer.
+        long weight = EffectBudget.MaskLayer;
+        for (int j = index + 1; j < it.MatchIndex && _list[j].Kind == ItemKind.PushMaskLayer; j = _list[j].MatchIndex + 1)
         {
-            _next = _skip;
+            weight += EffectBudget.MaskLayer;
+        }
+
+        LayerStart start = BeginLayer(index, it, ItemKind.PushMask, false, weight, out _skip);
+        if (start != LayerStart.Opened)
+        {
+            // The content is drawn unmasked; the mask layers find no mask open and are skipped.
+            if (start == LayerStart.TooMuchWork)
+            {
+                DrawWithoutLayer();
+            }
+            else
+            {
+                _next = _skip;
+            }
+
             return;
         }
 
         ref Frame f = ref _stack[_sp - 1];
-        f.Coverage = new float[f.Region.Width * f.Region.Height];
+        f.Coverage = EffectArrays<float>.Take(f.Region.Width * f.Region.Height);
     }
 
     private void PushMaskLayer(int index, in DisplayItem it)
@@ -419,6 +630,8 @@ internal sealed partial class Rasterizer
                     _ => s + (d * (1f - s)),
                 };
             }
+
+            EffectArrays<float>.Give(src);
         }
         finally
         {
@@ -428,6 +641,11 @@ internal sealed partial class Rasterizer
 
     private void PopMask()
     {
+        if (EndWithoutLayer())
+        {
+            return;
+        }
+
         Frame f = EndLayer(out Canvas layer);
         try
         {
@@ -443,6 +661,8 @@ internal sealed partial class Rasterizer
             }
 
             Write(layer, px, f.Region.Width, f.Region.Height);
+            EffectArrays<float>.Give(px);
+            EffectArrays<float>.Give(cov);
             Composite(layer, f.Region, 1f, OBlend.Normal, false);
         }
         finally
@@ -466,7 +686,7 @@ internal sealed partial class Rasterizer
             return false;
         }
 
-        Matrix3x2 m = it.Matrix;
+        Matrix3x2 m = MatrixOf(it);
         if ((Math.Abs(m.M12) < 1e-5f && Math.Abs(m.M21) < 1e-5f) || (Math.Abs(m.M11) < 1e-5f && Math.Abs(m.M22) < 1e-5f))
         {
             // Axis-aligned (a scale, a translation or a quarter turn): edges stay on the pixel grid the painter chose.
@@ -499,9 +719,10 @@ internal sealed partial class Rasterizer
 
     private void PushLocalPlane(int index, in DisplayItem it)
     {
+        Matrix3x2 own = MatrixOf(it);
         // Plane CSS px -> device pixels of the current target, and the scale the plane is drawn at so the warp does not magnify it.
-        Matrix3x2 device = it.Matrix * _ctm;
-        if (!Matrix3x2.Invert(it.Matrix, out _) || IsFlattening(device))
+        Matrix3x2 device = own * _ctm;
+        if (!Matrix3x2.Invert(own, out _) || IsFlattening(device))
         {
             Save(ItemKind.PushTransform);
             _ctm = device;
@@ -538,18 +759,29 @@ internal sealed partial class Rasterizer
             return;
         }
 
-        if (!BeginLayer(index, it, ItemKind.PushTransform3D, true, out _skip, planeDpr, in toPlane))
+        LayerStart start = BeginLayer(index, it, ItemKind.PushTransform3D, true, EffectBudget.Projection, out _skip, planeDpr, in toPlane);
+        if (start != LayerStart.Opened)
         {
-            _next = _skip;
+            if (start == LayerStart.TooMuchWork)
+            {
+                // Drawn directly through the matrix, without the plane of its own.
+                Save(ItemKind.PushTransform);
+                _ctm = device;
+            }
+            else
+            {
+                _next = _skip;
+            }
+
             return;
         }
 
-        _stack[_sp - 1].Proj = it.Matrix4;
+        _stack[_sp - 1].Proj = new Matrix4x4(own);
     }
 
     private void PushProjection(int index, in DisplayItem it)
     {
-        if (!BeginLayer(index, it, ItemKind.PushTransform3D, true, out _skip))
+        if (BeginLayer(index, it, ItemKind.PushTransform3D, true, EffectBudget.Projection, out _skip) != LayerStart.Opened)
         {
             _next = _skip;
             return;
@@ -613,9 +845,9 @@ internal sealed partial class Rasterizer
             }
 
             int w = (int)(x1 - x0), h = (int)(y1 - y0);
-            Rgba32[] src = new Rgba32[f.Region.Width * f.Region.Height];
+            Rgba32[] src = EffectArrays<Rgba32>.Take(f.Region.Width * f.Region.Height);
             layer.CopyTo<Rgba32>(src, new ImageRect(0, 0, f.Region.Width, f.Region.Height));
-            Rgba32[] dst = new Rgba32[w * h];
+            Rgba32[] dst = EffectArrays<Rgba32>.Take(w * h);
             for (int y = 0; y < h; y++)
             {
                 for (int x = 0; x < w; x++)
@@ -633,6 +865,8 @@ internal sealed partial class Rasterizer
 
             using Canvas warped = new(w, h, PixelFormat.Rgba8);
             warped.CopyFrom<Rgba32>(dst, new ImageRect(0, 0, w, h));
+            EffectArrays<Rgba32>.Give(src);
+            EffectArrays<Rgba32>.Give(dst);
             Composite(warped, new RectI((int)x0, (int)y0, w, h), 1f, OBlend.Normal, false);
         }
         finally
@@ -678,16 +912,27 @@ internal sealed partial class Rasterizer
 
     // ---------------------------------------------------------------- pixel buffers (premultiplied float RGBA)
 
+    // The arrays these give are the caller's to hand back to EffectArrays once nothing reads them.
     private static float[] Read(Canvas c, int w, int h)
     {
-        Rgba32[] px = new Rgba32[w * h];
+        Rgba32[] px = EffectArrays<Rgba32>.Take(w * h);
         c.CopyTo<Rgba32>(px, new ImageRect(0, 0, w, h));
-        return ToFloat(px);
+        float[] f = ToFloat(px);
+        EffectArrays<Rgba32>.Give(px);
+        return f;
+    }
+
+    private float[] PartToFloat(Canvas source, (int X, int Y) off, int sourceW, int sourceH, RectI region)
+    {
+        Rgba32[] px = ReadPart(source, off, sourceW, sourceH, region);
+        float[] f = ToFloat(px);
+        EffectArrays<Rgba32>.Give(px);
+        return f;
     }
 
     private static float[] ToFloat(Rgba32[] px)
     {
-        float[] f = new float[px.Length * 4];
+        float[] f = EffectArrays<float>.Take(px.Length * 4);
         for (int i = 0; i < px.Length; i++)
         {
             float a = px[i].A / 255f;
@@ -702,7 +947,7 @@ internal sealed partial class Rasterizer
 
     private static void Write(Canvas c, float[] f, int w, int h)
     {
-        Rgba32[] px = new Rgba32[w * h];
+        Rgba32[] px = EffectArrays<Rgba32>.Take(w * h);
         for (int i = 0; i < px.Length; i++)
         {
             float a = Math.Clamp(f[(i * 4) + 3], 0f, 1f);
@@ -719,11 +964,12 @@ internal sealed partial class Rasterizer
         }
 
         c.CopyFrom<Rgba32>(px, new ImageRect(0, 0, w, h));
+        EffectArrays<Rgba32>.Give(px);
     }
 
     // ---------------------------------------------------------------- filter functions (Filter Effects 1 §5; sRGB)
 
-    private static float[] ApplyOp(float[] px, int w, int h, in FilterOp op, float scale, bool mirror = false)
+    private float[] ApplyOp(float[] px, int w, int h, in FilterOp op, float scale, bool mirror = false)
     {
         switch (op.Kind)
         {
@@ -816,6 +1062,11 @@ internal sealed partial class Rasterizer
             return px;
         }
 
+        if (_options.Images is ImageStore store)
+        {
+            filter = store.EmbedSvgImages(filter);
+        }
+
         int idAt = filter.IndexOf(" id=\"", StringComparison.Ordinal);
         int idEnd = idAt < 0 ? -1 : filter.IndexOf('"', idAt + 5);
         Matrix3x2 userToLayer = Matrix3x2.CreateTranslation(ox, oy) * f.Ctm * Matrix3x2.CreateTranslation(-f.Region.X, -f.Region.Y);
@@ -837,20 +1088,21 @@ internal sealed partial class Rasterizer
             {
                 Write(tmp, px, w, h);
                 using var ms = new MemoryStream();
-                tmp.Snapshot().Save(ms, OneImage.PngFormat.Instance);
+                tmp.AsImage().Save(ms, OneImage.PngFormat.Instance);
                 png = Convert.ToBase64String(ms.GetBuffer(), 0, (int)ms.Length);
             }
 
             // The layer, as the user-space rectangle it covers.
             Vector2 u0 = Vector2.Transform(Vector2.Zero, inv), u1 = Vector2.Transform(new Vector2(w, h), inv);
             string doc = SvgFilterDocument(filter, id, png, userToLayer, u0.X, u0.Y, u1.X - u0.X, u1.Y - u0.Y, w, h, bw, bh);
-            OneImage.Image image = OneImage.Image.Load(Encoding.UTF8.GetBytes(doc), SvgLoadOptions);
+            byte[] bytes = Encoding.UTF8.GetBytes(doc);
+            OneImage.Image image = OneImage.Image.Load(bytes, LoadOptionsFor(bytes));
             if (image.Width != w || image.Height != h)
             {
                 image = image.Resize(w, h, OneImage.Fit.Stretch);
             }
 
-            return ToFloat(image.ToArray<Rgba32>());
+            return ToFloat(image.ToArray<Rgba32>(0, _ct));
         }
         catch (Exception ex) when (ex is OneImage.ImageException or ArgumentException or InvalidOperationException or FormatException)
         {
@@ -917,12 +1169,13 @@ internal sealed partial class Rasterizer
         return px;
     }
 
-    private static float[] DropShadow(float[] px, int w, int h, in FilterOp op, float scale)
+    private float[] DropShadow(float[] px, int w, int h, in FilterOp op, float scale)
     {
         int dx = (int)MathF.Round(op.A * scale), dy = (int)MathF.Round(op.B * scale);
-        float[] sh = new float[px.Length];
+        float[] sh = EffectArrays<float>.Take(px.Length);
         for (int y = 0; y < h; y++)
         {
+            _ct.ThrowIfCancellationRequested();
             int sy = y - dy;
             if (sy < 0 || sy >= h)
             {
@@ -956,12 +1209,13 @@ internal sealed partial class Rasterizer
             sh[i + 3] = px[i + 3] + (sh[i + 3] * inv);
         }
 
+        EffectArrays<float>.Give(px);
         return sh;
     }
 
     // Gaussian blur of premultiplied data (Filter Effects 1 §5.1: standard deviation sigma; Gaussian for small sigma, three box blurs
     // of the size the SVG filter spec gives for large ones). Pixels outside the layer count as transparent.
-    private static float[] Blur(float[] px, int w, int h, float sigma)
+    private float[] Blur(float[] px, int w, int h, float sigma)
     {
         sigma = Math.Min(sigma, MaxSigma);
         if (!(sigma > 0.05f))
@@ -969,7 +1223,7 @@ internal sealed partial class Rasterizer
             return px;
         }
 
-        float[] tmp = new float[px.Length];
+        float[] tmp = EffectArrays<float>.Take(px.Length);
         if (sigma <= 8f)
         {
             int r = (int)MathF.Ceiling(sigma * 3f);
@@ -986,17 +1240,20 @@ internal sealed partial class Rasterizer
                 k[i] /= sum;
             }
 
-            Convolve(px, tmp, w, h, k, r, true);
-            Convolve(tmp, px, w, h, k, r, false);
+            ConvolveRows(px, tmp, w, h, k, r);
+            ConvolveColumns(tmp, px, w, h, k, r);
+            EffectArrays<float>.Give(tmp);
             return px;
         }
 
         int d = (int)MathF.Floor((sigma * 3f * MathF.Sqrt(2f * MathF.PI) / 4f) + 0.5f);
         for (int pass = 0; pass < 3; pass++)
         {
-            Box(px, tmp, w, h, d, true);
-            Box(tmp, px, w, h, d, false);
+            BoxRows(px, tmp, w, h, d);
+            BoxColumns(tmp, px, w, h, d);
         }
+
+        EffectArrays<float>.Give(tmp);
 
         return px;
     }
@@ -1005,19 +1262,21 @@ internal sealed partial class Rasterizer
     // that layer has none.
     private Rgba32[] ReadPart(Canvas source, (int X, int Y) off, int sourceW, int sourceH, RectI region)
     {
-        var result = new Rgba32[region.Width * region.Height];
+        Rgba32[] result = EffectArrays<Rgba32>.Take(region.Width * region.Height);
         int dx = _off.X - off.X, dy = _off.Y - off.Y;
         long sx0 = Math.Max((long)region.X + dx, 0), sy0 = Math.Max((long)region.Y + dy, 0);
         long sx1 = Math.Min((long)region.X + dx + region.Width, sourceW), sy1 = Math.Min((long)region.Y + dy + region.Height, sourceH);
         if (sx1 > sx0 && sy1 > sy0)
         {
             int pw = (int)(sx1 - sx0);
-            var part = new Rgba32[pw * (int)(sy1 - sy0)];
+            Rgba32[] part = EffectArrays<Rgba32>.Take(pw * (int)(sy1 - sy0));
             source.CopyTo<Rgba32>(part, new ImageRect((int)sx0, (int)sy0, pw, (int)(sy1 - sy0)));
             for (int row = 0; row < sy1 - sy0; row++)
             {
                 Array.Copy(part, row * pw, result, (((int)(sy0 - dy - region.Y) + row) * region.Width) + (int)(sx0 - dx - region.X), pw);
             }
+
+            EffectArrays<Rgba32>.Give(part);
         }
 
         return result;
@@ -1025,7 +1284,7 @@ internal sealed partial class Rasterizer
 
     // A blur whose edges mirror the image (the edge mode of backdrop filters): the image is padded with its reflection (period 2n) by
     // three deviations, blurred, and cropped. A deviation that covers the whole image averages it.
-    private static float[] BlurMirrored(float[] px, int w, int h, float sigma)
+    private float[] BlurMirrored(float[] px, int w, int h, float sigma)
     {
         if (!(sigma > 0.05f) || w < 1 || h < 1)
         {
@@ -1058,7 +1317,7 @@ internal sealed partial class Rasterizer
         sigma = Math.Min(sigma, MaxSigma);
         int pad = (int)Math.Ceiling(sigma * 3f);
         int pw = w + (2 * pad), ph = h + (2 * pad);
-        float[] big = new float[pw * ph * 4];
+        float[] big = EffectArrays<float>.Take(pw * ph * 4);
         static int Reflect(int i, int n)
         {
             int period = 2 * n, m = ((i % period) + period) % period;
@@ -1080,41 +1339,63 @@ internal sealed partial class Rasterizer
             Array.Copy(big, (((y + pad) * pw) + pad) * 4, px, y * w * 4, w * 4);
         }
 
+        EffectArrays<float>.Give(big);
+
         return px;
     }
 
-    private static void Convolve(float[] src, float[] dst, int w, int h, float[] k, int r, bool horizontal)
+    // The blur passes treat the four channels of a pixel as one vector, and the vertical passes walk whole rows, which keeps memory
+    // access sequential. Each lane does the same additions in the same order as one channel of one column would on its own, so the
+    // result does not depend on the vector width.
+    private void ConvolveRows(float[] src, float[] dst, int w, int h, float[] k, int r)
     {
-        int len = horizontal ? w : h, lines = horizontal ? h : w;
-        int step = horizontal ? 4 : w * 4, lineStep = horizontal ? w * 4 : 4;
-        for (int l = 0; l < lines; l++)
+        for (int y = 0; y < h; y++)
         {
-            int baseOff = l * lineStep;
-            for (int p = 0; p < len; p++)
+            _ct.ThrowIfCancellationRequested();
+            int row = y * w * 4;
+            for (int p = 0; p < w; p++)
             {
-                float a0 = 0, a1 = 0, a2 = 0, a3 = 0;
-                int from = Math.Max(0, p - r), to = Math.Min(len - 1, p + r);
+                Vector128<float> acc = Vector128<float>.Zero;
+                int from = Math.Max(0, p - r), to = Math.Min(w - 1, p + r);
                 for (int q = from; q <= to; q++)
                 {
-                    float wgt = k[q - p + r];
-                    int o = baseOff + (q * step);
-                    a0 += src[o] * wgt;
-                    a1 += src[o + 1] * wgt;
-                    a2 += src[o + 2] * wgt;
-                    a3 += src[o + 3] * wgt;
+                    acc += Vector128.Create(src, row + (q * 4)) * k[q - p + r];
                 }
 
-                int od = baseOff + (p * step);
-                dst[od] = a0;
-                dst[od + 1] = a1;
-                dst[od + 2] = a2;
-                dst[od + 3] = a3;
+                acc.CopyTo(dst, row + (p * 4));
+            }
+        }
+    }
+
+    private void ConvolveColumns(float[] src, float[] dst, int w, int h, float[] k, int r)
+    {
+        int stride = w * 4;
+        for (int p = 0; p < h; p++)
+        {
+            _ct.ThrowIfCancellationRequested();
+            Span<float> into = dst.AsSpan(p * stride, stride);
+            into.Clear();
+            int from = Math.Max(0, p - r), to = Math.Min(h - 1, p + r);
+            for (int q = from; q <= to; q++)
+            {
+                float wgt = k[q - p + r];
+                ReadOnlySpan<float> row = src.AsSpan(q * stride, stride);
+                int i = 0;
+                for (; i <= stride - Vector<float>.Count; i += Vector<float>.Count)
+                {
+                    (new Vector<float>(into[i..]) + (new Vector<float>(row[i..]) * wgt)).CopyTo(into[i..]);
+                }
+
+                for (; i < stride; i++)
+                {
+                    into[i] += row[i] * wgt;
+                }
             }
         }
     }
 
     // A box blur of width d centered on the pixel (for even d, the SVG rule's offset alternation is not applied: the box is centered at a half pixel).
-    private static void Box(float[] src, float[] dst, int w, int h, int d, bool horizontal)
+    private void BoxRows(float[] src, float[] dst, int w, int h, int d)
     {
         if (d <= 1)
         {
@@ -1122,36 +1403,95 @@ internal sealed partial class Rasterizer
             return;
         }
 
-        int len = horizontal ? w : h, lines = horizontal ? h : w;
-        int step = horizontal ? 4 : w * 4, lineStep = horizontal ? w * 4 : 4;
         int left = d / 2, right = d - left - 1;
         float inv = 1f / d;
-        for (int l = 0; l < lines; l++)
+        for (int y = 0; y < h; y++)
         {
-            int baseOff = l * lineStep;
-            for (int c = 0; c < 4; c++)
+            _ct.ThrowIfCancellationRequested();
+            int row = y * w * 4;
+            Vector128<float> sum = Vector128<float>.Zero;
+            for (int q = 0; q <= Math.Min(right, w - 1); q++)
             {
-                float sum = 0f;
-                for (int q = 0; q <= Math.Min(right, len - 1); q++)
+                sum += Vector128.Create(src, row + (q * 4));
+            }
+
+            for (int p = 0; p < w; p++)
+            {
+                (sum * inv).CopyTo(dst, row + (p * 4));
+                int add = p + right + 1, sub = p - left;
+                if (add < w)
                 {
-                    sum += src[baseOff + (q * step) + c];
+                    sum += Vector128.Create(src, row + (add * 4));
                 }
 
-                for (int p = 0; p < len; p++)
+                if (sub >= 0)
                 {
-                    dst[baseOff + (p * step) + c] = sum * inv;
-                    int add = p + right + 1, sub = p - left;
-                    if (add < len)
-                    {
-                        sum += src[baseOff + (add * step) + c];
-                    }
-
-                    if (sub >= 0)
-                    {
-                        sum -= src[baseOff + (sub * step) + c];
-                    }
+                    sum -= Vector128.Create(src, row + (sub * 4));
                 }
             }
+        }
+    }
+
+    private void BoxColumns(float[] src, float[] dst, int w, int h, int d)
+    {
+        if (d <= 1)
+        {
+            Array.Copy(src, dst, src.Length);
+            return;
+        }
+
+        int left = d / 2, right = d - left - 1;
+        float inv = 1f / d;
+        int stride = w * 4;
+        float[] sums = EffectArrays<float>.Take(stride);
+        for (int q = 0; q <= Math.Min(right, h - 1); q++)
+        {
+            Accumulate(sums, src.AsSpan(q * stride, stride), 1f);
+        }
+
+        for (int p = 0; p < h; p++)
+        {
+            _ct.ThrowIfCancellationRequested();
+            Span<float> into = dst.AsSpan(p * stride, stride);
+            int i = 0;
+            for (; i <= stride - Vector<float>.Count; i += Vector<float>.Count)
+            {
+                (new Vector<float>(sums, i) * inv).CopyTo(into[i..]);
+            }
+
+            for (; i < stride; i++)
+            {
+                into[i] = sums[i] * inv;
+            }
+
+            int add = p + right + 1, sub = p - left;
+            if (add < h)
+            {
+                Accumulate(sums, src.AsSpan(add * stride, stride), 1f);
+            }
+
+            if (sub >= 0)
+            {
+                Accumulate(sums, src.AsSpan(sub * stride, stride), -1f);
+            }
+        }
+
+        EffectArrays<float>.Give(sums);
+    }
+
+    // sums += row, or sums -= row.
+    private static void Accumulate(float[] sums, ReadOnlySpan<float> row, float sign)
+    {
+        int i = 0;
+        for (; i <= sums.Length - Vector<float>.Count; i += Vector<float>.Count)
+        {
+            Vector<float> s = new(sums, i), v = new(row[i..]);
+            (sign > 0f ? s + v : s - v).CopyTo(sums, i);
+        }
+
+        for (; i < sums.Length; i++)
+        {
+            sums[i] = sign > 0f ? sums[i] + row[i] : sums[i] - row[i];
         }
     }
 }

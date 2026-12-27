@@ -26,7 +26,7 @@ internal sealed partial class StyleComputer
     private static readonly string[] OverflowWords = ["visible", "hidden", "clip", "scroll", "auto", "overlay"];
     private static readonly string[] VisibilityWords = ["visible", "hidden", "collapse"];
     private static readonly string[] VerticalAlignWords = ["baseline", "sub", "super", "text-top", "text-bottom", "middle", "top", "bottom"];
-    private static readonly string[] CollapseWords = ["collapse", "preserve", "preserve-breaks", "preserve-spaces", "break-spaces"];
+    private static readonly string[] CollapseWords = ["collapse", "preserve", "preserve-breaks", "preserve-spaces", "break-spaces", "discard"];
     private static readonly string[] WrapModeWords = ["wrap", "nowrap"];
     private static readonly string[] TextAlignWords = ["start", "end", "left", "right", "center", "justify", "match-parent", "justify-all"];
     private static readonly string[] TextTransformWords = ["none", "capitalize", "uppercase", "lowercase"];
@@ -36,14 +36,76 @@ internal sealed partial class StyleComputer
     private static readonly string[] HyphensWords = ["manual", "none", "auto"];
     private static readonly string[] AlignLastWords = ["auto", "start", "end", "left", "right", "center", "justify", "match-parent"];
     private static readonly string[] JustifyWords = ["auto", "none", "inter-word", "inter-character"];
+    private static readonly string[] DistributeWord = ["distribute"];
     private static readonly string[] DirectionWords = ["ltr", "rtl"];
     private static readonly string[] BidiWords = ["normal", "embed", "isolate", "bidi-override", "isolate-override", "plaintext"];
     private static readonly string[] ListPositionWords = ["outside", "inside"];
     private static readonly string[] StretchWords = ["ultra-condensed", "extra-condensed", "condensed", "semi-condensed", "normal", "semi-expanded", "expanded", "extra-expanded", "ultra-expanded"];
     private static readonly double[] StretchPercents = [50, 62.5, 75, 87.5, 100, 112.5, 125, 150, 200];
 
+    // CSS Values 4 appendix C: in quirks mode these properties read a number without a unit as pixels.
+    internal bool QuirkyLengths { get; set; }
+
+    private static bool TakesQuirkyLength(PropertyId id) => id is PropertyId.Width or PropertyId.Height or PropertyId.MinWidth or PropertyId.MinHeight
+        or PropertyId.MaxWidth or PropertyId.MaxHeight or PropertyId.MarginTop or PropertyId.MarginRight or PropertyId.MarginBottom or PropertyId.MarginLeft
+        or PropertyId.PaddingTop or PropertyId.PaddingRight or PropertyId.PaddingBottom or PropertyId.PaddingLeft or PropertyId.Top or PropertyId.Right
+        or PropertyId.Bottom or PropertyId.Left or PropertyId.BorderTopWidth or PropertyId.BorderRightWidth or PropertyId.BorderBottomWidth
+        or PropertyId.BorderLeftWidth or PropertyId.FontSize or PropertyId.LetterSpacing or PropertyId.WordSpacing or PropertyId.TextIndent
+        or PropertyId.VerticalAlign;
+
+    // Whether a value names one of ex, ch, cap, ic and lh, or their root forms: a digit or point followed by the unit and no further letter.
+    // Read from the text, so it holds inside calc() and its like as well; a string that looks the same only costs a recomputation.
+    private static bool NamesFontUnit(ComponentValueList v)
+    {
+        foreach (ComponentValue part in v)
+        {
+            ReadOnlySpan<char> text = part.Raw;
+            for (int i = 1; i < text.Length; i++)
+            {
+                if (!char.IsAsciiLetter(text[i]) || !(char.IsAsciiDigit(text[i - 1]) || text[i - 1] == '.'))
+                {
+                    continue;
+                }
+
+                int end = i + 1;
+                while (end < text.Length && char.IsAsciiLetter(text[end]))
+                {
+                    end++;
+                }
+
+                ReadOnlySpan<char> unit = text[i..end];
+                if (unit.Length is >= 2 and <= 4 && (unit[0] | 0x20) == 'r')
+                {
+                    unit = unit[1..];
+                }
+
+                if (unit.Equals("ex", StringComparison.OrdinalIgnoreCase) || unit.Equals("ch", StringComparison.OrdinalIgnoreCase)
+                    || unit.Equals("ic", StringComparison.OrdinalIgnoreCase) || unit.Equals("lh", StringComparison.OrdinalIgnoreCase)
+                    || unit.Equals("cap", StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+
+                i = end - 1;
+            }
+        }
+
+        return false;
+    }
+
     private bool Apply(PropertyId id, ComponentValueList v)
     {
+        if (!_r.ReadsFontMetrics && NamesFontUnit(v))
+        {
+            _r.ReadsFontMetrics = true;
+        }
+
+        if (QuirkyLengths && TakesQuirkyLength(id) && SinglePart(v, out ComponentValue number) && !number.Raw.Contains('(')
+            && CssQuantity.TryParse(v, QuantityKinds.Number, out CssQuantity unitless) && unitless.Value != 0)
+        {
+            v = CssTree.ParseComponentValueList(unitless.Value.ToString("R", System.Globalization.CultureInfo.InvariantCulture) + "px").Values;
+        }
+
         if (TryApplyAnchorLength(id, v, out bool anchorValid))
         {
             return anchorValid;
@@ -246,6 +308,7 @@ internal sealed partial class StyleComputer
                 if (IsWord(v, "-webkit-center") || IsWord(v, "-webkit-left") || IsWord(v, "-webkit-right"))
                 {
                     _r.TextAlign = IsWord(v, "-webkit-center") ? TextAlignKind.Center : IsWord(v, "-webkit-left") ? TextAlignKind.Left : TextAlignKind.Right;
+                    _r.TextAlignBlocks = true;
                     return true;
                 }
 
@@ -253,6 +316,15 @@ internal sealed partial class StyleComputer
                 if (IsWord(v, "-internal-center"))
                 {
                     _r.TextAlign = _hasParent && _parent.TextAlign != TextAlignKind.Start ? _parent.TextAlign : TextAlignKind.Center;
+                    _r.TextAlignBlocks = _hasParent && _parent.TextAlign != TextAlignKind.Start && _parent.TextAlignBlocks;
+                    return true;
+                }
+
+                // The spelling browsers take for match-parent.
+                if (IsWord(v, "-webkit-match-parent"))
+                {
+                    _r.TextAlign = TextAlignKind.MatchParent;
+                    _r.TextAlignBlocks = false;
                     return true;
                 }
 
@@ -262,6 +334,7 @@ internal sealed partial class StyleComputer
                 }
 
                 _r.TextAlign = (TextAlignKind)k;
+                _r.TextAlignBlocks = false;
                 return true;
             }
 
@@ -307,6 +380,13 @@ internal sealed partial class StyleComputer
 
             case PropertyId.TextJustify:
             {
+                // CSS Text 3 section 7.3: distribute is a legacy spelling of inter-character.
+                if (Word(v, DistributeWord, out _))
+                {
+                    _r.TextJustify = TextJustifyKind.InterCharacter;
+                    return true;
+                }
+
                 if (!Word(v, JustifyWords, out int k)) { return false; }
                 _r.TextJustify = (TextJustifyKind)k;
                 return true;
@@ -323,6 +403,7 @@ internal sealed partial class StyleComputer
                     return false;
                 }
 
+                _r.Ext.LetterSpacingRelative = ls.Kind == LengthKind.Percent;
                 if (ls.Kind is LengthKind.Percent or LengthKind.Calc)
                 {
                     ls = new Length(LengthKind.Px, ls.Resolve(_r.FontSize));
@@ -497,7 +578,36 @@ internal sealed partial class StyleComputer
         return n;
     }
 
-    private static ComponentValueList ListOf(ComponentValue part) => CssTree.ParseComponentValueList(part.Raw.ToString()).Values;
+    // One part of a value as a list of its own, which is what the value parsers take. Making one tokenizes the part again, and the same short
+    // parts ("0px", "50%") come back for every element and every point of a shape, so those are kept. A parsed list never changes.
+    private const int MaxKeptPartLength = 32;
+    private const int MaxKeptParts = 1024;
+    private Dictionary<string, ComponentValueList>? _keptParts;
+
+    private ComponentValueList ListOf(ComponentValue part)
+    {
+        ReadOnlySpan<char> raw = part.Raw;
+        if (raw.Length > MaxKeptPartLength)
+        {
+            return CssTree.ParseComponentValueList(raw.ToString()).Values;
+        }
+
+        _keptParts ??= new Dictionary<string, ComponentValueList>(StringComparer.Ordinal);
+        Dictionary<string, ComponentValueList>.AlternateLookup<ReadOnlySpan<char>> kept = _keptParts.GetAlternateLookup<ReadOnlySpan<char>>();
+        if (!kept.TryGetValue(raw, out ComponentValueList list))
+        {
+            string text = raw.ToString();
+            list = CssTree.ParseComponentValueList(text).Values;
+            if (_keptParts.Count >= MaxKeptParts)
+            {
+                _keptParts.Clear();
+            }
+
+            _keptParts[text] = list;
+        }
+
+        return list;
+    }
 
     private static bool IsSlash(ComponentValue part) => part.Kind == ComponentValueKind.Token && part.Token.Kind == CssTokenKind.Delim && part.Raw.Length == 1 && part.Raw[0] == '/';
 
@@ -718,7 +828,7 @@ internal sealed partial class StyleComputer
     private double Px(CssQuantity q, in LengthContext ctx)
     {
         double px = q.Resolve(in ctx, 0);
-        return double.IsNaN(px) ? 0 : px * _zoom;
+        return Length.Clamp(px * _zoom);
     }
 
     private Length ToLength(CssQuantity q, in LengthContext ctx, bool nonNegative, bool numberAllowed)
@@ -742,7 +852,7 @@ internal sealed partial class StyleComputer
 
         if (q.Unit == CssUnit.Percent)
         {
-            return new Length(LengthKind.Percent, q.Value);
+            return new Length(LengthKind.Percent, Length.Clamp(q.Value));
         }
 
         if (q.Unit == CssUnit.None && numberAllowed)
@@ -921,7 +1031,9 @@ internal sealed partial class StyleComputer
         }
 
         // Absolute-size keywords of a generic-monospace list scale from the smaller monospace medium (see MonospaceScale).
-        double px = fs.ResolvePx(in _parentCtx, IsMonospaceOnly(_r.FontFamily) ? 16 * MonospaceScale : 16);
+        double rebase = MonospaceRebase();
+        var basis = rebase == 1 ? _parentCtx : _parentCtx with { FontSize = _parentCtx.FontSize * rebase };
+        double px = fs.ResolvePx(in basis, IsMonospaceOnly(_r.FontFamily) ? 16 * MonospaceScale : 16);
         if (double.IsNaN(px))
         {
             return false;
@@ -1250,9 +1362,14 @@ internal sealed partial class StyleComputer
         return value >= 0 && double.IsFinite(value);
     }
 
-    private static bool PartNumber(ComponentValue part, out double value)
+    private bool PartNumber(ComponentValue part, out double value)
     {
         value = 0;
+        if (part.Kind == ComponentValueKind.Function)
+        {
+            return TryMathNumber(part, out value) && value >= 0 && !double.IsInfinity(value);
+        }
+
         if (part.Kind != ComponentValueKind.Token || part.Token.Kind != CssTokenKind.Number)
         {
             return false;
@@ -1313,7 +1430,7 @@ internal sealed partial class StyleComputer
             // CSS Color 4 §4.5: for the `color` property itself currentcolor means inherit.
             if (id == PropertyId.Color)
             {
-                value = _hasParent ? _parent.Color : SystemColors.CanvasText(_r.DarkScheme);
+                value = _hasParent ? _parent.Color : SystemColors.CanvasText(_r.DarkScheme, _env.Palette);
             }
             else
             {
@@ -1325,6 +1442,11 @@ internal sealed partial class StyleComputer
             _legacyFunction = SinglePart(v, out ComponentValue only) && IsLegacyFunction(only);
             value = ToColorValue(in c);
             _legacyFunction = false;
+            if (id == PropertyId.Color && value.IsFunctionOfCurrentColor)
+            {
+                // For `color` itself currentcolor is the inherited color (CSS Color 4 section 4.5), inside a function too.
+                value = value.Resolve(_hasParent ? _parent.Color : SystemColors.CanvasText(_r.DarkScheme, _env.Palette));
+            }
         }
 
         switch (id)
@@ -1423,19 +1545,27 @@ internal sealed partial class StyleComputer
             return true;
         }
 
+        if (!TryInteger(v, out int index))
+        {
+            return false;
+        }
+
+        _r.ZIndexAuto = false;
+        _r.ZIndex = index;
+        return true;
+    }
+
+    // Values 4 §10.9: an <integer> may come from a math function, rounded to the nearest, halves toward positive infinity.
+    private bool TryInteger(ComponentValueList v, out int value)
+    {
+        value = 0;
         if (!CssQuantity.TryParse(v, QuantityKinds.Number | QuantityKinds.IntegerOnly, out CssQuantity q))
         {
             return false;
         }
 
         double n = q.Calc is not null ? q.Calc.Resolve(in _ctx, 0) : q.Value;
-        if (double.IsNaN(n))
-        {
-            n = 0;
-        }
-
-        _r.ZIndexAuto = false;
-        _r.ZIndex = (int)Math.Clamp(Math.Round(n), int.MinValue, int.MaxValue);
+        value = double.IsNaN(n) ? 0 : (int)Math.Clamp(Math.Floor(n + 0.5), int.MinValue, int.MaxValue);
         return true;
     }
 

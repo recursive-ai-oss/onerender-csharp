@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text;
 using OneFont;
 using OneRender.Style;
 using OneRender.Text;
@@ -11,6 +12,7 @@ internal sealed partial class InlineWorker
     private const byte OppNone = 0;
     private const byte OppAllowed = 1;
     private const byte OppMandatory = 2;
+    private const byte OppAcross = 3; // allowed although the text after the break does not wrap: the box around the boundary does
 
     // ------------------------------------------------------------------ opportunities
 
@@ -36,6 +38,9 @@ internal sealed partial class InlineWorker
     private static bool OpensBidiScope(char c) => c is >= '\u2066' and <= '\u2068' or >= '\u202A' and <= '\u202B' or '\u202D' or '\u202E';
 
     private static bool ClosesBidiScope(char c) => c is '\u2069' or '\u202C';
+
+    // Whether the break at pos follows the zero width space of a wbr element (not a space that word-space-transform made of one).
+    private bool IsWbrBreak(int pos) => pos > 0 && (_cf[pos - 1] & CfWbr) != 0 && (_t[pos - 1] == '\u200B' || (_cf[pos - 1] & CfCollapsible) != 0);
 
     // UAX 14 glue (GL) characters, and the combining ones (U+034F, U+180E), that stay attached to the atomic inline beside them (CSS Text 3 section 5.1).
     private static bool NoBreakNeighbour(char c) => c is '\u2060' or '\u200D' or '\uFEFF' or '\u202F' or '\u2007' or '\u2011' or '\u034F' or '\u180E' or '\u0F08' or '\u0F0C' or '\u0F12';
@@ -93,7 +98,7 @@ internal sealed partial class InlineWorker
 
     private void MarkWords(int start, int end, string lang)
     {
-        IHyphenator hyphenator = (_fonts as TextFontProvider)?.Hyphenator ?? PatternHyphenator.English;
+        IHyphenator hyphenator = (_fonts as TextFontProvider)?.Hyphenator ?? PatternHyphenator.BuiltIn;
         end = Math.Min(end, _n);
         Span<bool> points = stackalloc bool[PatternHyphenator.MaxWordLength];
         int i = start;
@@ -139,6 +144,13 @@ internal sealed partial class InlineWorker
     private static bool IsWordCharacter(char c) =>
         char.IsLetter(c) || System.Globalization.CharUnicodeInfo.GetUnicodeCategory(c) is System.Globalization.UnicodeCategory.NonSpacingMark or System.Globalization.UnicodeCategory.SpacingCombiningMark;
 
+    private static bool BreaksBetweenAscii(char a, char b) => a switch
+    {
+        '-' => char.IsAsciiLetter(b) || b is '"' or '#' or '%' or '&' or '\'' or '(' or '*' or '+' or '-' or '<' or '=' or '>' or '@' or '[' or '\\' or '^' or '_' or '`' or '{' or '|' or '~',
+        '?' => char.IsAsciiLetterOrDigit(b) || b is '#' or '$' or '%' or '&' or '(' or '*' or '+' or '-' or '<' or '=' or '>' or '@' or '[' or '\\' or '^' or '_' or '`' or '{' or '|' or '~',
+        _ => b is '(' or '<' or '[' or '{' && a is '!' or '"' or '#' or '%' or '&' or ')' or '*' or '+' or ',' or '.' or ':' or ';' or '=' or '>' or '\\' or ']' or '|' or '}' or '~',
+    };
+
     private void AdjustOpportunities()
     {
         int n = _n;
@@ -172,11 +184,45 @@ internal sealed partial class InlineWorker
                         }
                     }
 
+                    // Whether the boundary with the next text may be broken at, and whether that text wraps itself: where only one of the two
+                    // holds, the boundary is not this element's to decide.
+                    int next = end < n ? NextText(r) : -1;
+                    int across = next >= 0 && _raw[next].Box != e.Box && (_cf[end - 1] & (CfCollapsible | CfPreserved)) == 0 && _t[end - 1] != '\u200B'
+                        ? CommonBox(e.Box, _raw[next].Box)
+                        : -1;
+                    bool governs = across < 0 ? wrap : V(across).TextWrapMode == TextWrapModeKind.Wrap;
+                    bool nextWraps = next < 0 ? wrap : V(_raw[next].Box).TextWrapMode == TextWrapModeKind.Wrap;
+
                     for (int p = e.Start + 1; p <= end && p <= n; p++)
                     {
+                        if (p == end && (governs != wrap || governs && !nextWraps))
+                        {
+                            if (!governs && _opp[p] == OppAllowed && !IsWbrBreak(p))
+                            {
+                                _opp[p] = OppNone;
+                            }
+                            else if (governs)
+                            {
+                                if (_opp[p] == OppNone && across >= 0 && _gs[p] != 0 && V(across).WordBreak == WordBreakKind.BreakAll
+                                    && IsLetterOrNumber(_t[p - 1]) && IsLetterOrNumber(_t[p]))
+                                {
+                                    _opp[p] = OppAllowed;
+                                }
+
+                                if (_opp[p] == OppAllowed && !nextWraps)
+                                {
+                                    _opp[p] = OppAcross;
+                                }
+                            }
+
+                            continue;
+                        }
+
                         if (!wrap)
                         {
-                            if (_opp[p] == OppAllowed)
+                            // A wbr element is a break opportunity whatever white-space says: the reference browser wraps at it under
+                            // nowrap and pre as well, where a literal U+200B stays put.
+                            if (_opp[p] == OppAllowed && !IsWbrBreak(p))
                             {
                                 _opp[p] = OppNone;
                             }
@@ -198,11 +244,14 @@ internal sealed partial class InlineWorker
                             _opp[p] = OppAllowed;
                         }
 
-                        if (v.WordBreak != WordBreakKind.BreakAll && _opp[p] == OppAllowed && p < n && _t[p - 1] is '/' or '|' or '!' && _t[p] < '\u2E80' && (char.IsLetterOrDigit(_t[p]) || _t[p] == '/'))
+                        if (v.WordBreak != WordBreakKind.BreakAll && p < n && _opp[p] != OppMandatory && _t[p - 1] is > ' ' and < '\u007F' && _t[p] is > ' ' and < '\u007F'
+                            && !(char.IsAsciiLetterOrDigit(_t[p - 1]) && char.IsAsciiLetterOrDigit(_t[p])) && !(_t[p - 1] == '-' && char.IsAsciiDigit(_t[p]))
+                            && (prev & CfShy) == 0 && !IsWbrBreak(p))
                         {
-                            // UAX #14 allows a break after "/" (SY), "|" (BA) and "!" (EX) before a letter. The reference browser does
-                            // not, which keeps paths, URLs and "and/or" in one piece (word-break: break-all keeps the UAX #14 break after "/"); "?" and "-" still break (evidence: docs/layout-conventions.md).
-                            _opp[p] = OppNone;
+                            // Between two printable ASCII characters the reference browser does not follow UAX #14 but a table of its own,
+                            // which keeps paths, URLs, "c++" and "and/or" in one piece (evidence: docs/layout-conventions.md). A hyphen
+                            // before a digit is decided above, and word-break: break-all keeps the UAX #14 breaks.
+                            _opp[p] = BreaksBetweenAscii(_t[p - 1], _t[p]) ? OppAllowed : OppNone;
                         }
 
                         if ((prev & CfBreakSpace) != 0 && p < n)
@@ -321,6 +370,16 @@ internal sealed partial class InlineWorker
                 case EK.Newline:
                     _opp[e.Start + 1] = OppMandatory;
                     break;
+                case EK.Tab:
+                    // CSS Text 3 section 5.1: break-spaces gives a break after every preserved space, and a tab is one; UAX #14 alone
+                    // forbids the break between two tabs (LB21 keeps a tab, class BA, with what precedes it).
+                    if (V(e.Box).WhiteSpaceCollapse == WhiteSpaceCollapseKind.BreakSpaces && V(e.Box).TextWrapMode == TextWrapModeKind.Wrap
+                        && e.Start + 1 < n && _opp[e.Start + 1] == OppNone)
+                    {
+                        _opp[e.Start + 1] = OppAllowed;
+                    }
+
+                    break;
                 default:
                     break;
             }
@@ -357,6 +416,26 @@ internal sealed partial class InlineWorker
         // No break at the very start of the paragraph; the end is always a break.
         _opp[0] = OppNone;
         _opp[n] = OppMandatory;
+    }
+
+    // The text that follows the raw element on the same line, with nothing between that decides the break itself; -1 when there is none.
+    private int NextText(int r)
+    {
+        for (int q = r + 1; q < _rawN; q++)
+        {
+            EK kind = _raw[q].Kind;
+            if (kind == EK.Text)
+            {
+                return q;
+            }
+
+            if (kind is EK.Atomic or EK.Newline or EK.Tab)
+            {
+                break;
+            }
+        }
+
+        return -1;
     }
 
     // The nearest box that contains both boxes (the one whose white-space governs a boundary between their contents).
@@ -403,7 +482,9 @@ internal sealed partial class InlineWorker
     // CSS Text 3 section 5.3 line-break: the strictness of Japanese line breaking. The segmenter gives the strict rules (small kana, the
     // prolonged sound mark, iteration marks and the like stay with the character before them); an explicit normal allows a break before the
     // small kana, the prolonged sound mark, the wave dash and the double hyphen, and loose also before iteration marks, centered
-    // punctuation, postfixes and hyphens, after prefixes, and between inseparable characters.
+    // punctuation, postfixes and hyphens, after prefixes, and between inseparable characters. The wave dash, the double hyphen, the
+    // centered punctuation, the postfixes and the prefixes are so only where the writing system is Chinese or Japanese, and the last two
+    // only for characters whose East Asian width is ambiguous, full or wide.
     private void TailorLineBreaks()
     {
         for (int r = 0; r < _rawN; r++)
@@ -415,12 +496,18 @@ internal sealed partial class InlineWorker
             }
 
             ref readonly ComputedValues v = ref V(e.Box);
-            if (v.TextWrapMode != TextWrapModeKind.Wrap || v.LineBreak is LineBreakKind.Strict or LineBreakKind.Anywhere or LineBreakKind.Auto)
+            if (v.TextWrapMode == TextWrapModeKind.Wrap && v.LineBreak != LineBreakKind.Anywhere && IsChinese(e.Box))
+            {
+                AllowChineseQuoteBreaks(e.Start, e.Start + e.Len);
+            }
+
+            if (v.TextWrapMode != TextWrapModeKind.Wrap || v.LineBreak is LineBreakKind.Strict or LineBreakKind.Anywhere)
             {
                 continue;
             }
 
             bool loose = v.LineBreak == LineBreakKind.Loose;
+            bool chineseOrJapanese = v.LineBreak == LineBreakKind.Auto ? IsChinese(e.Box) : IsChineseOrJapanese(e.Box);
             int end = e.Start + e.Len;
             for (int p = Math.Max(1, e.Start); p < end; p++)
             {
@@ -435,15 +522,21 @@ internal sealed partial class InlineWorker
                     continue;
                 }
 
-                bool allow = IsSmallKana(b) || b is '\u30FC' or '\uFF70' or '\u301C' or '\u30A0';
+                bool allow = IsSmallKana(b) || b is '\u30FC' or '\uFF70';
+                if (!allow && b is '\u301C' or '\u30A0')
+                {
+                    // Under auto the reference browser breaks before these two in Chinese text only.
+                    allow = chineseOrJapanese;
+                }
                 if (!allow && loose)
                 {
                     allow = b is '\u3005' or '\u303B' or '\u309D' or '\u309E' or '\u30FD' or '\u30FE'
-                        || b is '\u30FB' or '\uFF1A' or '\uFF1B' or '\uFF65' or '\u203C' or '\u2047' or '\u2048' or '\u2049' or '\uFF01' or '\uFF1F'
-                        || b is '\u00B0' or '\u2030' or '\u2031' or '\u2032' or '\u2033' or '\u2103' or '\uFF05' or '\uFFE0' or '\u00A2'
-                        || a is '\u20AC' or '\u2116' or '\uFF04' or '\uFFE1' or '\uFFE5' or '\u00A3' or '\u00A5'
                         || (a == b && a is '\u2025' or '\u2026')
-                        || (b is '\u2010' or '\u2013' && IsCjk(a) && IsLetterOrNumber(a));
+                        || (b is '\u2010' or '\u2013' && (IsCjk(a) && IsLetterOrNumber(a) || v.WordBreak == WordBreakKind.BreakAll && IsLetterOrNumber(a)))
+                        || chineseOrJapanese
+                        && (b is '\u30FB' or '\uFF1A' or '\uFF1B' or '\uFF65' or '\u203C' or '\u2047' or '\u2048' or '\u2049' or '\uFF01' or '\uFF1F'
+                            || b is '\u00B0' or '\u2030' or '\u2032' or '\u2033' or '\u2035' or '\u2103' or '\u2109' or '\uFE6A' or '\uFF05' or '\uFFE0'
+                            || a is '\u00B1' or '\u20AC' or '\u2116' or '\uFE69' or '\uFF04' or '\uFFE1' or '\uFFE5' or '\uFFE6');
                 }
 
                 if (allow)
@@ -452,6 +545,65 @@ internal sealed partial class InlineWorker
                 }
             }
         }
+    }
+
+    // Chinese sets the curly quotation marks full width and writes no space around them, so a line may break before an opening one and
+    // after a closing one between ideographs, where UAX #14 (class QU) otherwise holds them to both neighbours.
+    private void AllowChineseQuoteBreaks(int start, int end)
+    {
+        for (int p = Math.Max(1, start); p < end; p++)
+        {
+            if (_opp[p] == OppNone && _gs[p] != 0
+                && ((_t[p] is '\u2018' or '\u201C' && IsCjk(_t[p - 1])) || (_t[p - 1] is '\u2019' or '\u201D' && IsCjk(_t[p]))))
+            {
+                _opp[p] = OppAllowed;
+            }
+        }
+    }
+
+    private bool IsChinese(int box)
+    {
+        StyledNode node = _boxes.Make(box).Node;
+        return !node.IsNull && node.Tree!.LanguageOf(node.Index).StartsWith("zh", StringComparison.OrdinalIgnoreCase);
+    }
+
+    // The writing system a language tag names (CSS Text 3 section 1.4): its script subtag where it has one, else the language's usual one.
+    private bool IsChineseOrJapanese(int box)
+    {
+        StyledNode node = _boxes.Make(box).Node;
+        if (node.IsNull)
+        {
+            return false;
+        }
+
+        ReadOnlySpan<char> tag = node.Tree!.LanguageOf(node.Index);
+        int dash = tag.IndexOf('-');
+        ReadOnlySpan<char> language = dash < 0 ? tag : tag[..dash];
+        if (dash >= 0)
+        {
+            ReadOnlySpan<char> script = tag[(dash + 1)..];
+            int next = script.IndexOf('-');
+            script = next < 0 ? script : script[..next];
+            if (script.Length == 4)
+            {
+                return IsOneOf(script, "Hans", "Hant", "Hani", "Jpan", "Hira", "Kana", "Hrkt", "Bopo");
+            }
+        }
+
+        return IsOneOf(language, "zh", "ja", "yue");
+    }
+
+    private static bool IsOneOf(ReadOnlySpan<char> value, params ReadOnlySpan<string> names)
+    {
+        foreach (string name in names)
+        {
+            if (value.Equals(name, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static bool IsBidiControl(char c) => c is >= '\u202A' and <= '\u202E' or >= '\u2066' and <= '\u2069';
@@ -511,6 +663,7 @@ internal sealed partial class InlineWorker
 
         AdjustOpportunities();
         ComputeAutospace(n);
+        ComputeSpacingTrim(n);
         MoveBreaksPastClosers(n);
         if (_hasMarkerEnd)
         {
@@ -539,8 +692,8 @@ internal sealed partial class InlineWorker
         {
             if (!rtl && dir == TextDirection.LeftToRight && IsPlainLeftToRight(text))
             {
-                // UAX #9: with a left-to-right base and no character that is right-to-left, Arabic, or a format control (all are at
-                // U+0590 and above), every rule resolves to level 0. Skipping the algorithm keeps the common case allocation-free.
+                // UAX #9: with a left-to-right base and no right-to-left character or direction control, every rule resolves to level 0.
+                // Skipping the algorithm keeps the common case cheap.
                 _lv.AsSpan(0, n).Clear();
                 _paraLevel = 0;
             }
@@ -581,6 +734,8 @@ internal sealed partial class InlineWorker
                 // base direction (UAX #9 rule P1: a paragraph separator closes the paragraph; CSS Writing Modes 3 section 2.4).
                 int from = 0;
                 bool first = true;
+                bool overrideContainer = cv.UnicodeBidi is UnicodeBidiKind.BidiOverride or UnicodeBidiKind.IsolateOverride;
+                int overrideLevel = -1;
                 while (from < n)
                 {
                     // The end-of-text newline closes the last paragraph anyway: leave it to the one resolution so it keeps the level of its run.
@@ -591,6 +746,23 @@ internal sealed partial class InlineWorker
                     {
                         _paraLevel = level;
                         first = false;
+                        if (overrideContainer && n > 1)
+                        {
+                            overrideLevel = _lv[1];
+                        }
+                    }
+                    else if (overrideContainer && overrideLevel >= 0)
+                    {
+                        // CSS Writing Modes 3 section 2.4: the override covers every line of the container, but the one directional
+                        // override character at its start ends with the first paragraph (UAX #9 rule P1), so the lines after a forced
+                        // break take the level the override gave the first.
+                        for (int q = from; q < to; q++)
+                        {
+                            if (!IsBidiControl(text[q]))
+                            {
+                                _lv[q] = (byte)overrideLevel;
+                            }
+                        }
                     }
 
                     // The break itself is not drawn: it stays with the text before it, so the box it ends keeps one level across the line.
@@ -608,11 +780,24 @@ internal sealed partial class InlineWorker
     }
 
     /// <summary>True when UAX #9 resolves every character to level 0 under a left-to-right base: nothing at U+0590 or above except the object replacement character (neutral).</summary>
-    private static bool IsPlainLeftToRight(ReadOnlySpan<char> text)
+    // True when the text holds nothing of bidi class R, AL or AN and no explicit direction formatting character, so that with a
+    // left-to-right base every level is 0 (UAX #9 rules W7 and I1). The ranges are the right-to-left blocks of DerivedBidiClass.txt:
+    // Latin text with typographic punctuation, symbols or CJK stays on the fast path.
+    internal static bool IsPlainLeftToRight(ReadOnlySpan<char> text)
     {
+        // Not IndexOfAnyExceptInRange: its precompiled code for char boxes its bounds on every call, until the runtime has compiled it again
+        // (and for good with tiered compilation off), so a warm page would allocate with each change of its text.
+        if (Ascii.IsValid(text))
+        {
+            return true;
+        }
+
         foreach (char c in text)
         {
-            if (c >= '\u0590' && c != '\uFFFC')
+            if (c >= '\u0590' && (c <= '\u08FF'
+                || c is '\u200F' or (>= '\u202A' and <= '\u202E') or (>= '\u2066' and <= '\u2069')
+                || c is '\uD802' or '\uD803' or '\uD83A' or '\uD83B'
+                || c is (>= '\uFB1D' and <= '\uFDFF') or (>= '\uFE70' and <= '\uFEFE')))
             {
                 return false;
             }
@@ -639,6 +824,7 @@ internal sealed partial class InlineWorker
 
     private void BuildElements()
     {
+        PlaceAutospaceInBidi();
         for (int r = 0; r < _rawN; r++)
         {
             if ((r & 255) == 0)
@@ -678,8 +864,11 @@ internal sealed partial class InlineWorker
                     ref readonly ComputedValues v = ref V(e.Box);
                     e.Level = (byte)_paraLevel;
                     e.Ls = v.LetterSpacing.Kind == LengthKind.Px ? v.LetterSpacing.Value : v.LetterSpacing.Kind == LengthKind.Percent ? v.LetterSpacing.Value / 100 * v.FontSize : 0; // CSS Text 4 §8.2: a percentage is of the font size
-                    e.Ws = v.WordSpacing.Kind == LengthKind.Px ? v.WordSpacing.Value : 0;
-                    e.W2 = _fonts.GetMetrics(in v).ZeroAdvance * 0.5; // the shortest a tab may be (0.5ch)
+                    e.Ws = v.WordSpacing.Kind is LengthKind.Px or LengthKind.Percent or LengthKind.Calc ? v.WordSpacing.Resolve(v.FontSize) : 0;
+                    // CSS Text 3 section 7.3: the unit of a tab stop is the space of the block container, with its spacing, whatever inline box
+                    // the tab is in.
+                    ref readonly ComputedValues bv = ref _container.Values;
+                    e.W2 = _fonts.GetMetrics(in bv).ZeroAdvance * 0.5; // the shortest a tab may be (0.5ch)
                     Length ts = v.TabSize;
                     if (ts.Kind == LengthKind.Px)
                     {
@@ -687,9 +876,10 @@ internal sealed partial class InlineWorker
                     }
                     else
                     {
-                        // CSS Text 3 §7.3: a number is a multiple of the advance of a space, plus the spacing it carries.
-                        ShapedText space = _fonts.Shape(" ", in v);
-                        e.W = Math.Max(0, ts.Value) * (space.Width + e.Ls + e.Ws);
+                        // A number is a multiple of the advance of a space, plus the spacing it carries.
+                        double ls = bv.LetterSpacing.Kind == LengthKind.Px ? bv.LetterSpacing.Value : bv.LetterSpacing.Kind == LengthKind.Percent ? bv.LetterSpacing.Value / 100 * bv.FontSize : 0;
+                        double ws = bv.WordSpacing.Kind is LengthKind.Px or LengthKind.Percent or LengthKind.Calc ? bv.WordSpacing.Resolve(bv.FontSize) : 0;
+                        e.W = Math.Max(0, ts.Value) * (_fonts.Shape(" ", in bv).Width + ls + ws);
                     }
 
                     AddElem(in e, null);
@@ -704,88 +894,8 @@ internal sealed partial class InlineWorker
             }
         }
 
-        // CSS Text 4 letter-spacing: no spacing after the last character of an element's text; continuations of one text (split by
-        // direction or length) keep it, and so do neighbouring elements that carry the same spacing (a text split by an inline box
-        // with no style change must lay out like one text).
-        for (int i = 0; i < _elN; i++)
-        {
-            if (_el[i].Kind != EK.Text)
-            {
-                continue;
-            }
-
-            // A marker is spaced on its own: it is a separate box from the item's text.
-            bool marker = false;
-            for (Box tbx = _boxes.Make(_el[i].Box); !tbx.IsNull && !marker && tbx.Index != _container.Index; tbx = tbx.Parent)
-            {
-                marker = tbx.Kind == BoxKind.Marker || (tbx.Flags & (BoxTraits.RichMarker | BoxTraits.OutsideRichMarker)) != 0;
-            }
-            int j = i + 1;
-            while (j < _elN && _el[j].Kind is EK.Open or EK.Close)
-            {
-                j++;
-            }
-
-            _el[i].LsT = 0;
-            if (marker || j >= _elN || _el[j].Kind != EK.Text)
-            {
-                _el[i].Flags |= EF.LsEnd;
-            }
-            else if (_el[j].Box != _el[i].Box)
-            {
-                // CSS Text 4 section 8.2: the spacing between two characters comes from their closest common ancestor.
-                double t = CommonAncestorSpacing(_el[i].Box, _el[j].Box);
-                if (t != _el[i].Ls)
-                {
-                    _el[i].Flags |= EF.LsEnd;
-                    _el[i].LsT = t;
-                }
-            }
-        }
-
         ComputeTails(0);
         ApplyOutsideMarkers();
-    }
-
-    private double CommonAncestorSpacing(int a, int b)
-    {
-        int da = 0, db = 0;
-        for (Box x = _boxes.Make(a); !x.IsNull && da < 100000; x = x.Parent)
-        {
-            da++;
-        }
-
-        for (Box x = _boxes.Make(b); !x.IsNull && db < 100000; x = x.Parent)
-        {
-            db++;
-        }
-
-        Box ba = _boxes.Make(a), bb = _boxes.Make(b);
-        while (da > db && !ba.IsNull)
-        {
-            ba = ba.Parent;
-            da--;
-        }
-
-        while (db > da && !bb.IsNull)
-        {
-            bb = bb.Parent;
-            db--;
-        }
-
-        while (!ba.IsNull && !bb.IsNull && ba.Index != bb.Index)
-        {
-            ba = ba.Parent;
-            bb = bb.Parent;
-        }
-
-        if (ba.IsNull)
-        {
-            return 0;
-        }
-
-        ref readonly ComputedValues v = ref ba.Values;
-        return v.LetterSpacing.Kind == LengthKind.Px ? v.LetterSpacing.Value : v.LetterSpacing.Kind == LengthKind.Percent ? v.LetterSpacing.Value / 100 * v.FontSize : 0;
     }
 
     // CSS Lists 3 section 3.1: an outside marker sits before the start of the list item's first line, so its box takes no room there:
@@ -861,6 +971,66 @@ internal sealed partial class InlineWorker
         && a.FontOpticalSizingNone == b.FontOpticalSizingNone && a.FontSynthesisOff == b.FontSynthesisOff && a.FontKerningNone == b.FontKerningNone && Equals(a.FontVariationSettings, b.FontVariationSettings) && Equals(a.Ext.Features, b.Ext.Features) && TextFontProvider.Spaced(in a) == TextFontProvider.Spaced(in b) && string.Equals(a.Ext.LanguageOverride, b.Ext.LanguageOverride, StringComparison.Ordinal) && a.Ext.FontSizeAdjust.Equals(b.Ext.FontSizeAdjust) && a.Ext.FontSizeAdjustMetric == b.Ext.FontSizeAdjustMetric && a.Ext.NoPositionSynthesis == b.Ext.NoPositionSynthesis
         && (ReferenceEquals(a.FontFamily, b.FontFamily) || (a.FontFamily is not null && a.FontFamily.Equals(b.FontFamily)));
 
+    private bool HasEdge(EK kind, int box, int from, int to)
+    {
+        for (int k = from; k < to; k++)
+        {
+            if (_el[k].Kind == kind && _el[k].Box == box)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    // The margin, border and padding that lie between the letters of text elements `p` and `e` on the line (CSS Text 3 section 4.4: shaping is
+    // broken there). Logical order is not enough once the text runs against its boxes: an ltr box around Arabic has its right padding between
+    // two letters that follow each other leftwards, though that is the box's end edge, and its start edge, at the other side of the
+    // text, is not between them at all. A box running the way the text does has its edges between the letters when they are between the
+    // elements; a box running against it when it wraps just one of the texts and the edge on the side facing the other text, or lies wholly between.
+    private double FacingEdges(int p, int e)
+    {
+        if (e == p + 1)
+        {
+            return 0;
+        }
+
+        bool rtlText = (_el[e].Flags & EF.Rtl) != 0;
+        double sum = 0;
+        for (int k = p + 1; k < e; k++)
+        {
+            ref Elem x = ref _el[k];
+            double edge = Math.Abs(x.W) + Math.Abs(x.Outer);
+            if ((V(x.Box).Direction == DirectionKind.Rtl) == rtlText || HasEdge(x.Kind == EK.Open ? EK.Close : EK.Open, x.Box, p + 1, e))
+            {
+                sum += edge;
+            }
+        }
+
+        int limit = 32; // bounds the look past the texts for deeply nested boxes
+        for (int k = p - 1; k >= 0 && limit-- > 0 && _el[k].Kind is EK.Open or EK.Close; k--)
+        {
+            ref Elem x = ref _el[k];
+            if (x.Kind == EK.Open && (V(x.Box).Direction == DirectionKind.Rtl) != rtlText && HasEdge(EK.Close, x.Box, p + 1, e))
+            {
+                sum += Math.Abs(x.W) + Math.Abs(x.Outer);
+            }
+        }
+
+        limit = 32;
+        for (int k = e + 1; k < _elN && limit-- > 0 && _el[k].Kind is EK.Open or EK.Close; k++)
+        {
+            ref Elem x = ref _el[k];
+            if (x.Kind == EK.Close && (V(x.Box).Direction == DirectionKind.Rtl) != rtlText && HasEdge(EK.Open, x.Box, p + 1, e))
+            {
+                sum += Math.Abs(x.W) + Math.Abs(x.Outer);
+            }
+        }
+
+        return sum;
+    }
+
     // CSS Text 3 section 4.4 / CSS Fonts 4 section 6.4: text in adjacent inline boxes that use the same font XX
     private void ComputeTails(int from)
     {
@@ -883,11 +1053,21 @@ internal sealed partial class InlineWorker
                 continue;
             }
 
+            if (e.Kind == EK.Float)
+            {
+                continue; // a float or absolutely positioned box is out of the line: the texts on both sides still shape as one
+            }
+
             if (e.Kind == EK.Text && e.Len > 0 && !e.Leader)
             {
                 if (prev >= 0)
                 {
                     ref Elem p = ref _el[prev];
+                    if (((p.Flags ^ e.Flags) & EF.Rtl) == 0)
+                    {
+                        between = FacingEdges(prev, i);
+                    }
+
                     if (between == 0 && p.Start + p.Len == e.Start && (_opp[e.Start] == OppNone || _t[e.Start - 1] == ' ') && e.Box != p.Box && ((p.Flags ^ e.Flags) & EF.Rtl) == 0)
                     {
                         ref readonly ComputedValues pv = ref V(p.Box);
@@ -1060,6 +1240,24 @@ internal sealed partial class InlineWorker
             }
         }
 
+        // Cursive attachment raises or lowers a glyph to meet its neighbour without changing which glyph it is (dots and marks follow).
+        ReadOnlySpan<float> jy = joined.Y, xy = first.Y, yy = second.Y;
+        for (int i = 0; i < x.Length; i++)
+        {
+            if (Math.Abs(jy[i] - xy[i]) > 1e-3f)
+            {
+                return true;
+            }
+        }
+
+        for (int i = 0; i < y.Length; i++)
+        {
+            if (Math.Abs(jy[x.Length + i] - yy[i]) > 1e-3f)
+            {
+                return true;
+            }
+        }
+
         return false;
     }
 
@@ -1183,10 +1381,11 @@ internal sealed partial class InlineWorker
         {
             ws = v.WordSpacing.Value;
         }
-        else if (v.WordSpacing.Kind == LengthKind.Percent)
+        else if (v.WordSpacing.Kind is LengthKind.Percent or LengthKind.Calc)
         {
-            ws = v.WordSpacing.Value / 100;
-            baseFlags |= EF.WsPercent;
+            // CSS Text 3 section 8.2 (word-spacing): a percentage is of the font size, like letter-spacing's; it stays a percentage
+            // through inheritance, so each box resolves it against its own font.
+            ws = v.WordSpacing.Resolve(v.FontSize);
         }
     }
 
@@ -1210,9 +1409,11 @@ internal sealed partial class InlineWorker
             {
                 // Cut a long run at a break opportunity if one is near, otherwise at a grapheme boundary; each piece is shaped alone, so
                 // shaping cost is linear and every piece fits the shaped-run cache.
-                int cut = -1;
+                // The cut is chosen by the text around it, not by the distance from the start of the run: after an edit the cuts beyond it
+                // fall at the same words again, so their shaped runs are found in the cache instead of being shaped over.
+                int cut = AnchoredCut(pos, runEnd);
                 int low = Math.Max(pos + 1, runEnd - 256);
-                for (int q = runEnd; q >= low; q--)
+                for (int q = runEnd; cut < 0 && q >= low; q--)
                 {
                     if (_opp[q] != OppNone && _gs[q] != 0)
                     {
@@ -1248,9 +1449,63 @@ internal sealed partial class InlineWorker
             bool rtl = (lvl & 1) != 0;
             e.Flags = baseFlags | (rtl ? EF.Rtl : EF.None);
             ShapedText st = ShapeIn(_t.AsSpan(pos, runEnd - pos), in v, rtl, e.Box);
+            if ((_container.Flags & BoxTraits.CombinedText) != 0 && st.Width > v.FontSize && pos == raw.Start && runEnd == end)
+            {
+                st = ShapeNarrow(_t.AsSpan(pos, runEnd - pos), in v, rtl, e.Box) ?? st;
+            }
+
             AddElem(in e, st);
             pos = runEnd;
         }
+    }
+
+    // CSS Writing Modes 4 §9.1.3: combined text wider than its one-em cell is first set with the font's half, third or quarter width forms,
+    // by the number of characters; what is still too wide is squeezed when painted.
+    private ShapedText? ShapeNarrow(ReadOnlySpan<char> text, in ComputedValues v, bool rtl, int box)
+    {
+        int characters = 0;
+        for (int at = 0; at < text.Length && characters < 4; characters++)
+        {
+            at += StringInfo.GetNextTextElementLength(text[at..]);
+        }
+
+        string? feature = characters switch { 2 => "\"hwid\"", 3 => "\"twid\"", 4 => "\"qwid\"", _ => null };
+        if (feature is null)
+        {
+            return null;
+        }
+
+        ComputedValues narrow = v;
+        FontFeatureSet set = narrow.Ext.Features ?? FontFeatureSet.Empty;
+        narrow.Ext.Features = set.With(FontFeatureSet.Settings, set.Get(FontFeatureSet.Settings) is { } own ? own + ", " + feature : feature);
+        return ShapeIn(text, in narrow, rtl, box);
+    }
+
+    // The first break opportunity (or, where white space is preserved and nothing breaks, the first place after a space) in the second half of
+    // a long run's next chunk whose preceding eight characters hash to a multiple of 16
+    // (about one in sixteen opportunities); -1 when there is none, and the caller falls back to cutting by distance.
+    private int AnchoredCut(int pos, int runEnd)
+    {
+        for (int q = pos + (MaxChunk / 2); q <= runEnd; q++)
+        {
+            if (_gs[q] == 0 || (_opp[q] == OppNone && _t[q - 1] != ' '))
+            {
+                continue;
+            }
+
+            uint h = 0;
+            for (int k = 1; k <= 8; k++)
+            {
+                h = (h * 131) + _t[q - k];
+            }
+
+            if ((h & 15) == 0)
+            {
+                return q;
+            }
+        }
+
+        return -1;
     }
 
     private void PrepareAtomic(ref Elem e)
@@ -1261,6 +1516,16 @@ internal sealed partial class InlineWorker
             ref readonly ComputedValues mv = ref V(e.Box);
             // Chrome 156, measured at 10 to 48 px in Liberation Sans (inside disc, circle and square give 14, 17, 19, 22, 27, 32, 43, 63 px at
             // 10, 12, 14, 16, 20, 24, 32, 48 px): the bullet is a third of the ascent rounded, and the gap after it is the font size plus 1.
+            if (!mv.ListStyleTypeIsString && CounterStyles.IsDisclosure(mv.ListStyleType) && _boxes.Styled.AuthorCounterStyles?.Map.ContainsKey(mv.ListStyleType) != true)
+            {
+                // A disclosure triangle, measured in Chrome 156 from 16 to 128 px: the text after it starts 1.02 to 1.06 em from the start edge.
+                e.W = e.W2 = OneRender.Painting.Painter.DisclosureInsideAdvance(mv.FontSize);
+                e.H = 0;
+                e.Base = 0;
+                e.Frag = -1;
+                return;
+            }
+
             double ascent = _fonts.GetMetrics(in mv).Ascent;
             e.W = e.W2 = Math.Max(1.0, Math.Round(ascent / 3, MidpointRounding.AwayFromZero)) + mv.FontSize + 1;
             e.H = 0;
@@ -1388,36 +1653,46 @@ internal sealed partial class InlineWorker
             return;
         }
 
+        if (b.Kind == BoxKind.Replaced && bv.BrokenImage == 1)
+        {
+            // A broken image drawn as a frame of its given size sits on the bottom of its content box, not of its margin box (probed
+            // against the reference browser).
+            e.Base = m.Top + bb.Height - f.Border.Bottom - f.Padding.Bottom;
+            return;
+        }
+
         if (bv.IsFlowRoot)
         {
             // The lines of a flow root were turned into the page's axes; the baseline is the margin box's own edge (CSS Writing Modes 4 §4.1).
             return;
         }
-        if (b.Kind == BoxKind.Container && b.Context is FormattingContext.Flex or FormattingContext.Grid && !double.IsNaN(f.Baseline) && (bv.Contain & ContainParts.Layout) == 0)
+        if (bv.Control == OneRender.Forms.ControlKind.Range)
+        {
+            // A slider sits on its bottom border edge (set above) wherever its thumb is: the parts inside it give it no baseline.
+            return;
+        }
+
+        if (b.Kind == BoxKind.Container && b.Context is FormattingContext.Flex or FormattingContext.Grid && !double.IsNaN(f.Baseline) && !bv.HidesBaseline)
         {
             // Flexbox §8.5 and Grid §11.6: an inline flex or grid container sits on the first baseline set it computed, whatever its
             // overflow. Reading it from the container keeps it right when the container was only measured, with no line boxes of its
             // items to look at (evidence: docs/layout-conventions.md, inline flex baseline).
             e.Base = m.Top + f.Baseline;
         }
-        else if (b.Kind == BoxKind.Container && !b.Values.IsScrollContainer && ((bv.Contain & ContainParts.Layout) == 0 || bv.Control is not (OneRender.Forms.ControlKind.None or OneRender.Forms.ControlKind.TextField or OneRender.Forms.ControlKind.Password or OneRender.Forms.ControlKind.Fieldset)))
+        else if (b.Kind == BoxKind.Container && (!b.Values.IsScrollContainer || bv.Control == OneRender.Forms.ControlKind.Button) && (!bv.HidesBaseline || bv.Control is not (OneRender.Forms.ControlKind.None or OneRender.Forms.ControlKind.TextField or OneRender.Forms.ControlKind.Password or OneRender.Forms.ControlKind.Fieldset)))
         {
             // CSS Containment 2 §3.2: a layout containment box has no baseline of its own, so it sits on its bottom margin edge (the default above); a button, a menu and the
             // other widgets keep the baseline they have (an empty button and a contained one align alike), but a text field and a fieldset do not.
             // CSS2 §10.8.1: the baseline of an inline-block is that of its last line box in normal flow; with none, or with a
             // scrolling overflow, it is the bottom margin edge. overflow: clip does not scroll (CSS Overflow 3 §3.1), so the baseline stays
             // on the text; a text field depends on it (probe: the baseline of an input is its text's, not its bottom edge).
-            // An inline-table sits on the bottom of its first row's content box; any other inline-block on its last line box.
-            double last = b.Context == FormattingContext.Table ? FirstRowContentBottom(f) : LastLineBaseline(f);
+            // A button keeps the baseline of its text whatever its overflow, as browsers do for widgets that scroll nothing.
+            // An inline-table sits on its first row's baseline, which the table layout worked out (CSS2 section 17.5.3 and 10.8.1); any other
+            // inline-block on its last line box.
+            double last = b.Context == FormattingContext.Table ? f.Baseline : LastLineBaseline(f);
             if (double.IsNaN(last) && b.Context == FormattingContext.Table)
             {
                 last = LastLineBaseline(f, true);
-                if (double.IsNaN(last) && !double.IsNaN(f.Baseline))
-                {
-                    // CSS2 section 17.5.3 and 10.8.1: the first row of the table gives it its baseline even when its cells are empty (the
-                    // bottom of their content, which the table layout worked out).
-                    last = f.Baseline;
-                }
             }
 
             if (bv.Control == OneRender.Forms.ControlKind.Button && (bv.Contain & ContainParts.Layout) != 0)
@@ -1497,7 +1772,8 @@ internal sealed partial class InlineWorker
     // How far a ruby may reach over the text starting at paragraph index `at` and going in direction `step`, at most `limit`.
     private double OverhangAllowance(byte mode, int at, int step, double noteSize, double limit)
     {
-        if (at < 0 || at >= _n)
+        // The legacy value none overlaps nothing.
+        if (mode == 1 || at < 0 || at >= _n)
         {
             return 0;
         }
@@ -1520,7 +1796,8 @@ internal sealed partial class InlineWorker
         }
 
         double sum = 0;
-        for (int i = at; i >= 0 && i < _n && sum < limit; i += step)
+        // The bound keeps a long run of spaces without width from being walked for every ruby beside it.
+        for (int i = at, seen = 0; i >= 0 && i < _n && sum < limit && seen < 256; i += step, seen++)
         {
             char c = _t[i];
             if (c is >= '\u2066' and <= '\u2069' or >= '\u202A' and <= '\u202E' or '\u200E' or '\u200F' or '\u061C')
@@ -1528,13 +1805,19 @@ internal sealed partial class InlineWorker
                 continue;
             }
 
-            double w;
             int owner = -1;
+            double tab = 0;
             for (int r = 0; r < _rawN; r++)
             {
-                if (_raw[r].Kind == EK.Text && i >= _raw[r].Start && i < _raw[r].Start + _raw[r].Len)
+                if (_raw[r].Kind is EK.Text or EK.Tab && i >= _raw[r].Start && i < _raw[r].Start + _raw[r].Len)
                 {
                     owner = _raw[r].Box;
+                    if (_raw[r].Kind == EK.Tab)
+                    {
+                        ref readonly ComputedValues bv = ref V(owner);
+                        tab = bv.TabSize.Kind == LengthKind.Px ? bv.TabSize.Value : bv.TabSize.Value * _fonts.Shape(" ", in _container.Values).Width;
+                    }
+
                     break;
                 }
             }
@@ -1545,26 +1828,30 @@ internal sealed partial class InlineWorker
             }
 
             ref readonly ComputedValues tv = ref V(owner);
-            bool space = c == '\u00A0' || c == '\u3000' || (c == ' ' && (_cf[i] & CfPreserved) != 0)
-                || (char.GetUnicodeCategory(c) == System.Globalization.UnicodeCategory.SpaceSeparator && c != ' ');
-            if (space)
+            if (tab > 0)
             {
-                w = c == '\u3000' ? tv.FontSize : _fonts.Shape(c.ToString(), in tv).Width;
-                sum += w;
+                sum += tab;
                 continue;
             }
 
-            bool wide = c >= '\u3000' && c <= '\u30FF' || c >= '\uFF00' && c <= '\uFFEF';
-            if (wide)
+            // Spaces of every kind, collapsible ones included, may be covered whole.
+            if (char.GetUnicodeCategory(c) == System.Globalization.UnicodeCategory.SpaceSeparator)
             {
-                var cat = char.GetUnicodeCategory(c);
-                // The blank half of a fullwidth bracket lies away from its text: the opening one on its start side, the closing one on its end side.
-                // A ruby before the character meets its start side, a ruby after meets its end side.
-                if (step > 0 && cat == System.Globalization.UnicodeCategory.OpenPunctuation || step < 0 && cat == System.Globalization.UnicodeCategory.ClosePunctuation)
+                sum += c == '\u3000' ? tv.FontSize : _fonts.Shape(c.ToString(), in tv).Width;
+                continue;
+            }
+
+            // So may the blank part of a fullwidth mark that text-spacing-trim has left in place. It lies away from the mark's text: half
+            // on the start side of an opening mark, half on the end side of a closing one, a quarter on each side of a centred one.
+            byte t = _hasTrim ? _tr[i] : (byte)0;
+            if ((t & TrCollapsed) == 0)
+            {
+                int cls = t & TrClassMask;
+                if ((step > 0 && cls == TrOpen) || (step < 0 && cls == TrClose))
                 {
                     sum += tv.FontSize / 2;
                 }
-                else if (c == '\u30FB')
+                else if (cls == TrMiddle)
                 {
                     sum += tv.FontSize / 4;
                 }
@@ -1596,7 +1883,9 @@ internal sealed partial class InlineWorker
         double hl = halfLeading + inset;
         double up = Math.Min(hl, rowsH);
         double down = Math.Max(0, hl - rowsH);
-        double bottom = halfBottom;
+        // The under rows hang from the content area's bottom edge, which a line shorter than its text leaves below the line: then the
+        // half-leading is negative and the rows start below the base row. Without under rows there is nothing to place.
+        double bottom = underH > 0 ? halfBottom : Math.Max(0, halfBottom);
         double above = baseTop - up;
         double lift = Math.Min(above, roomAbove);
         FragmentTree tree = table.Tree!;
@@ -1609,6 +1898,78 @@ internal sealed partial class InlineWorker
         e.H -= tb.Height - newH;
         e.Over = 0;
         e.Under = Math.Max(0, e.Under - underH);
+    }
+
+    // An under annotation's box is its content area, not its line (CSS Ruby 1 section 4: the annotation is an inline box of the ruby container,
+    // and an inline box is as tall as its font's ascent plus descent whatever its line-height). With the default line-height of 1 that area is
+    // taller than the row, and browsers let it reach up into the base row by the difference while its glyphs stay where the row put them.
+    // The rows keep their size, so the lines around the column are unchanged; only the annotation's own box grows upward.
+    private void FitUnderAnnotationBoxes(Fragment table)
+    {
+        bool passedBase = false;
+        FitUnderRows(table, ref passedBase);
+    }
+
+    private void FitUnderRows(Fragment parent, ref bool passedBase)
+    {
+        FragmentTree tree = parent.Tree!;
+        for (Fragment row = parent.FirstChild; !row.IsNull; row = row.NextSibling)
+        {
+            if (row.Kind != FragmentKind.Box)
+            {
+                continue;
+            }
+
+            FormattingContext ctx = row.Box.Context;
+            if (ctx is FormattingContext.TableRowGroup or FormattingContext.TableHeaderGroup or FormattingContext.TableFooterGroup)
+            {
+                FitUnderRows(row, ref passedBase);
+                continue;
+            }
+
+            if (ctx != FormattingContext.TableRow)
+            {
+                continue;
+            }
+
+            if ((row.Box.Flags & BoxTraits.RubyBaseRow) != 0)
+            {
+                passedBase = true;
+                continue;
+            }
+
+            if (!passedBase)
+            {
+                continue;
+            }
+
+            for (Fragment cell = row.FirstChild; !cell.IsNull; cell = cell.NextSibling)
+            {
+                if (cell.Kind != FragmentKind.Box)
+                {
+                    continue;
+                }
+
+                ref readonly ComputedValues cv = ref cell.Box.Values;
+                FontBox(in cv, cell.Box.Style, out double asc, out double desc, out _, out _);
+                Rect r = cell.BorderBox;
+                double grow = asc + desc - r.Height;
+                if (grow <= 0.001)
+                {
+                    continue;
+                }
+
+                double up = grow;
+
+                for (Fragment c = cell.FirstChild; !c.IsNull; c = c.NextSibling)
+                {
+                    Rect cr = c.BorderBox;
+                    tree.SetBorderBox(c, new Rect(cr.X, cr.Y + up, cr.Width, cr.Height));
+                }
+
+                tree.SetBorderBox(cell, new Rect(r.X, r.Y - up, r.Width, r.Height + grow));
+            }
+        }
     }
 
     private static void MoveRubyRows(FragmentTree tree, Fragment parent, double baseTop, double baseH, double up, double down, double bottom, double lift)
@@ -1779,63 +2140,6 @@ internal sealed partial class InlineWorker
         return double.NaN;
     }
 
-    // Where an inline-table sits among text: the bottom edge of the first row's cells' content boxes, below their padding and border, measured
-    // from the table's border edge (a table with a top caption has the caption above it). Browsers set a table on that edge, not on the
-    // text baseline inside its first cell (the user agent sheet makes a row's cells vertical-align: middle). NaN when the table has no row or
-    // the row has a cell on the baseline; the first line's baseline serves then.
-    private static double FirstRowContentBottom(Fragment table)
-    {
-        double off = 0;
-        Fragment cur = table.FirstChild;
-        for (int guard = 0; !cur.IsNull && guard < 64; guard++)
-        {
-            Rect r = cur.BorderBox;
-            if (cur.Kind != FragmentKind.Box)
-            {
-                cur = cur.NextSibling;
-                continue;
-            }
-
-            FormattingContext c = cur.Box.Context;
-            if (c == FormattingContext.TableRow)
-            {
-                double bottom = double.NaN;
-                for (Fragment cell = cur.FirstChild; !cell.IsNull; cell = cell.NextSibling)
-                {
-                    if (cell.Kind != FragmentKind.Box || cell.Box.Context != FormattingContext.TableCell)
-                    {
-                        continue;
-                    }
-
-                    if (cell.Box.Values.VerticalAlign is not (VerticalAlignKind.Top or VerticalAlignKind.Bottom or VerticalAlignKind.Middle))
-                    {
-                        // A cell on the baseline gives the row a baseline of its own: the first line's.
-                        return double.NaN;
-                    }
-
-                    if (double.IsNaN(bottom))
-                    {
-                        Rect cb = cell.BorderBox;
-                        bottom = off + r.Y + cb.Y + cb.Height - cell.Border.Bottom - cell.Padding.Bottom;
-                    }
-                }
-
-                return bottom;
-            }
-
-            if (c is FormattingContext.TableRowGroup or FormattingContext.TableHeaderGroup or FormattingContext.TableFooterGroup)
-            {
-                off += r.Y;
-                cur = cur.FirstChild;
-                continue;
-            }
-
-            cur = cur.NextSibling;
-        }
-
-        return double.NaN;
-    }
-
     // The middle of the first table row inside a table fragment, measured on the block axis from the table's border edge; NaN when it has none.
     private static double FirstRowCentre(Fragment table, bool pageTerms)
     {
@@ -1909,11 +2213,39 @@ internal sealed partial class InlineWorker
                 }
 
                 ref readonly ComputedValues v = ref cur.Box.Values;
+                // A block-level field or menu has the baseline of its text although it clips, as an inline one does (observed in Chrome).
+                if (!v.IsOutOfFlow && cur.Box.Level == BoxLevel.Block && !double.IsNaN(v.InnerBaseline) && v.Control is OneRender.Forms.ControlKind.TextField
+                    or OneRender.Forms.ControlKind.Password or OneRender.Forms.ControlKind.Temporal or OneRender.Forms.ControlKind.SelectMenu or OneRender.Forms.ControlKind.ButtonInput)
+                {
+                    best = off + r.Y + cur.Border.Top + cur.Padding.Top + v.InnerBaseline;
+                    if (first)
+                    {
+                        return best;
+                    }
+
+                    inColumnsDone = true;
+                }
+
+                // Box Alignment 3 §9.1: a flex or grid container has the baseline it computed from its items, with or without a line in them.
+                // Browsers give an enclosing inline-block its first baseline, not that of the lines inside, so the walk goes no deeper.
+                if (!inColumnsDone && !v.IsOutOfFlow && cur.Box.Level == BoxLevel.Block && cur.Box.Context is FormattingContext.Flex or FormattingContext.Grid
+                    && v.OwnFrame == FlowFrame.HorizontalTb && !v.HidesBaseline && !double.IsNaN(cur.Baseline))
+                {
+                    // CSS Align 3 §9.1: a scroll container's baseline is that of its content, held inside its border box.
+                    best = off + r.Y + (v.IsScrollContainer ? Math.Clamp(cur.Baseline, 0, Math.Max(0, r.Height)) : cur.Baseline);
+                    if (first)
+                    {
+                        return best;
+                    }
+
+                    inColumnsDone = true;
+                }
+
                 // The rows and cells of a table are searched too: a table's baseline comes from its rows (CSS2 §17.4, §10.8.1).
                 // CSS Align 3 §9.1: an orthogonal flow contributes no baseline to its parent, so the walk skips over it.
                 // CSS Containment 2 §3.2: a box with layout containment has no baseline, so no line inside it is looked at.
                 descend = !inColumnsDone && !v.IsOutOfFlow && v.OverflowX == OverflowKind.Visible && v.OverflowY == OverflowKind.Visible
-                    && !((v.Contain & ContainParts.Layout) != 0 && v.HasLayoutOrPaintContainment)
+                    && !v.HidesBaseline
                     && cur.Box.Kind == BoxKind.Container && cur.Box.Context != FormattingContext.Table && (cur.Box.Level == BoxLevel.Block || cur.Box.Context is FormattingContext.Table or FormattingContext.TableRowGroup
                         or FormattingContext.TableHeaderGroup or FormattingContext.TableFooterGroup or FormattingContext.TableRow or FormattingContext.TableCell)
                     && !(_boxes.IsFlowRootBox(cur.Box.Index) && cur.Box.Context is not (FormattingContext.TableCell));

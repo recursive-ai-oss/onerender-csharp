@@ -19,7 +19,7 @@ public sealed partial class HtmlFrontEnd
 {
     // The styled-node indices of range inputs that were built, so that a state change which only moves the parts' styles (the input's
     // :hover with a ::slider-thumb rule) can find them. Entries of removed or reused slots are checked on use.
-    private readonly List<int> _ranges = [];
+    private readonly HashSet<int> _ranges = [];
 
     private void AddRangeParts(int input)
     {
@@ -74,13 +74,11 @@ public sealed partial class HtmlFrontEnd
     /// </summary>
     internal void MarkRangePartsDirty()
     {
-        for (int i = _ranges.Count - 1; i >= 0; i--)
+        foreach (int input in _ranges)
         {
-            int input = _ranges[i];
             if (!IsLiveRange(input))
             {
-                _ranges[i] = _ranges[^1];
-                _ranges.RemoveAt(_ranges.Count - 1);
+                _ranges.Remove(input); // the enumerator of a set goes on past a removal
                 continue;
             }
 
@@ -193,8 +191,9 @@ public sealed partial class HtmlFrontEnd
             // Probe (Chrome 156): while the input is native the thumb's own appearance and size are ignored, and so is its paint.
             v.Control = ControlKind.RangeThumb;
             v.Appearance = AppearanceKind.Auto;
-            v.Width = Length.FromPx(16);
-            v.Height = Length.FromPx(16);
+            // Safari on iOS draws a pill 24 px wide.
+            v.Width = Length.FromPx((FormTheme == FormTheme.Ios ? 24 : 16) * v.Zoom);
+            v.Height = Length.FromPx(16 * v.Zoom);
             v.MinWidth = Length.Auto;
             v.MinHeight = Length.Auto;
             v.MaxWidth = Length.None;
@@ -211,8 +210,8 @@ public sealed partial class HtmlFrontEnd
         {
             // Painted by the rule but never given appearance: none: the thumb keeps the native 16 px square whatever size the rule asks for
             // (Chrome 156 probe: a 30 px thumb with a background under an appearance: none input is 16 px).
-            v.Width = Length.FromPx(16);
-            v.Height = Length.FromPx(16);
+            v.Width = Length.FromPx(16 * v.Zoom);
+            v.Height = Length.FromPx(16 * v.Zoom);
             v.MinWidth = Length.Auto;
             v.MinHeight = Length.Auto;
             v.MaxWidth = Length.None;
@@ -222,12 +221,12 @@ public sealed partial class HtmlFrontEnd
 
         if (v.Width.IsAuto)
         {
-            v.Width = Length.FromPx(16); // the user-agent size of the thumb, which an author box keeps unless the rule sets its own
+            v.Width = Length.FromPx(16 * v.Zoom); // the user-agent size of the thumb, which an author box keeps unless the rule sets its own
         }
 
         if (v.Height.IsAuto)
         {
-            v.Height = Length.FromPx(16);
+            v.Height = Length.FromPx(16 * v.Zoom);
         }
 
         return table.Derive(resolved, in v);

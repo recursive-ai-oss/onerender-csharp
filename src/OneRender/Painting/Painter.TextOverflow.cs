@@ -345,7 +345,8 @@ public sealed partial class Painter
         _elVert = bframe != FlowFrame.HorizontalTb;
         _elFlip = bframe == FlowFrame.SidewaysLr;
         OverflowKind inlineOverflow = _elVert ? v.OverflowY : v.OverflowX;
-        if (v.TextOverflow == TextOverflowKind.Clip || inlineOverflow == OverflowKind.Visible || blk.Kind == BoxKind.Inline)
+        // A field being edited shows its text as it is, scrolled to the caret, with no ellipsis, as browsers do.
+        if (v.TextOverflow == TextOverflowKind.Clip || inlineOverflow == OverflowKind.Visible || blk.Kind == BoxKind.Inline || (_edit is not null && blk.Index == _editControlBox))
         {
             return;
         }
@@ -684,7 +685,7 @@ public sealed partial class Painter
         int twin = _elFirstLine ? _boxes.TwinOf(_tree.BoxOf(_elBlock)) : -1;
         Box twinBox = _boxes.Make(twin >= 0 ? twin : _tree.BoxOf(_elBlock));
         ref readonly ComputedValues cv = ref twinBox.Values;
-        PaintColor color = new(cv.Color.R, cv.Color.G, cv.Color.B, cv.Color.A);
+        PaintColor color = _maskText ? PaintColor.Black : new(cv.Color.R, cv.Color.G, cv.Color.B, cv.Color.A);
         OneFont.FontFace? face = null;
         // Vertical lines: the ellipsis is drawn in the frame the line's text is drawn in (turned onto the page by a transform), at the
         // text's own x offset along the axis. Inside a text run's frame already, that frame is used; otherwise one is set up from a text
@@ -751,6 +752,11 @@ public sealed partial class Painter
                 }
 
                 face ??= seg.Face.Face;
+                if (seg.Face.Wait is { Blocked: true })
+                {
+                    continue;
+                }
+
                 if (_gx.Length < count)
                 {
                     int size = Math.Max(count, _gx.Length * 2);

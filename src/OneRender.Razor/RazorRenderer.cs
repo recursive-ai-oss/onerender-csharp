@@ -182,6 +182,7 @@ public sealed class RazorRenderer
             ScriptingEnabled = options.ScriptingEnabled,
             PageColor = options.PageColor,
             AnimationTime = options.AnimationTime,
+            MaxDecodedImageBytes = options.MaxDecodedImageBytes,
             BaseUrl = _options.BaseUrl,
             Resources = Chain(options.Resources, misses),
         };

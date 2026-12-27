@@ -9,9 +9,10 @@ namespace OneRender.Tests;
 /// Random edit sequences on random pages: after every edit the incrementally updated page must equal a page built from scratch
 /// from the same content (styles, boxes, fragments, display list with ids).
 /// </summary>
+[Collection("ContainedLayoutSwitch")]
 public class IncrementalEqualityTests
 {
-    private static string Run(int firstSeed, int sessions, int steps, int size, bool calm = false, bool churn = false, bool fresh = false)
+    internal static string Run(int firstSeed, int sessions, int steps, int size, bool calm = false, bool churn = false, bool fresh = false)
     {
         long nothing = 0, paint = 0, patched = 0, rebuilt = 0, reused = 0, repainted = 0;
         var fonts = FontProviders.CreateDefault();
@@ -51,11 +52,26 @@ public class IncrementalEqualityTests
         Assert.DoesNotContain("in-place paints 0", stats);
     }
 
+    // As many more sessions as ONERENDER_EDIT_SEEDS asks for: calm pages, churn and fresh style values by the seed's bits.
+    [Theory]
+    [MemberData(nameof(EditSeeds.More), MemberType = typeof(EditSeeds))]
+    public void MoreRandomEditSessionsEqualAFreshBuild(int seed) => _ = Run(40000 + seed, 1, 220, 36, calm: (seed & 1) != 0, churn: (seed & 2) != 0, fresh: (seed & 4) != 0);
+
     [Fact]
     public void LargerPagesWithFewerEdits()
     {
         string stats = Run(5000, 8, 120, 120);
         Console.WriteLine("STATS " + stats);
+    }
+
+    // The mutation path of an interactive page (inserts, removals, moves, display toggles, details, ordered lists) in longer batches.
+    [Fact]
+    public void MutationPathBatchesEqualAFreshPage()
+    {
+        for (int seed = 100; seed < 116; seed++)
+        {
+            StructuralEditEqualityTests.RunRandom(seed, 60);
+        }
     }
 
     [Fact]
@@ -109,7 +125,7 @@ public class IncrementalEqualityTests
         foreach (string file in files)
         {
             byte[] bytes = File.ReadAllBytes(file);
-            var session = new EditSession(FontProviders.CreateDefault(), new Chooser(bytes[2..]), 8 + (bytes[1] % 40), (bytes[0] & 1) != 0, (bytes[0] & 2) != 0);
+            var session = new EditSession(FontProviders.CreateDefault(), new Chooser(bytes[2..]), 8 + (bytes[1] % 40), (bytes[0] & 1) != 0, (bytes[0] & 2) != 0, (bytes[0] & 4) != 0);
             for (int i = 0; i < 48 && !session.Exhausted; i++)
             {
                 session.Step();

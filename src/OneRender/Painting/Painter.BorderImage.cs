@@ -6,6 +6,9 @@ namespace OneRender.Painting;
 // border-image (CSS Backgrounds 3 §6): nine slices of the source drawn into the border area.
 public sealed partial class Painter
 {
+    // Image units of one unit of the size the slices are measured on.
+    private Vector2 _sliceUnit;
+
     private bool PaintBorderImage(int f, in ComputedValues v, in BoxGeometry g, double top, double right, double bottom, double left, PaintColor cur)
     {
         BorderImageSpec bi = v.BorderImage;
@@ -36,8 +39,30 @@ public sealed partial class Painter
             return false;
         }
 
+        bool isPaint = image.Kind == ImageSourceKind.Paint;
+        if (isPaint && !TryPaintImage(f, image, aw, ah, in v, out info))
+        {
+            return false;
+        }
+
         // The image's own size: a gradient has none and takes the border image area (Images 3 §5.3).
         double iw = isUrl && info.Width > 0 ? info.Width : aw, ih = isUrl && info.Height > 0 ? info.Height : ah;
+
+        // An image with a ratio and no size of its own is as large as fits the area; slices are measured on that, and
+        // source rectangles go back to the units the host reported.
+        _sliceUnit = new Vector2(1, 1);
+        if (isUrl && _images is not null && _images.TryGetImageRatio(image.Url!, out double ratio) && ratio > 0 && info.Width > 0 && info.Height > 0)
+        {
+            double fit = Math.Min(aw / ratio, ah);
+            (iw, ih) = (fit * ratio, fit);
+            _sliceUnit = new Vector2((float)(info.Width / iw), (float)(info.Height / ih));
+        }
+
+        if (isPaint)
+        {
+            // Slices are measured on the concrete object size; the bitmap may have another resolution.
+            _sliceUnit = new Vector2((float)(info.Width / aw), (float)(info.Height / ah));
+        }
 
         // §6.1 border-image-slice
         double st = Slice(bi.Slice[0], ih), sr = Slice(bi.Slice[1], iw), sb = Slice(bi.Slice[2], ih), sl = Slice(bi.Slice[3], iw);
@@ -53,6 +78,14 @@ public sealed partial class Painter
             wb *= fac;
             wl *= fac;
         }
+
+        // Pieces that meet inside a pixel would let the page show along the seam, so the widths are whole device pixels.
+        // A pair that fills its axis keeps filling it.
+        bool fullX = wl + wr >= aw - 1e-6, fullY = wt + wb >= ah - 1e-6;
+        wt = WholePixels(wt);
+        wl = WholePixels(wl);
+        wr = fullX ? aw - wl : WholePixels(wr);
+        wb = fullY ? ah - wt : WholePixels(wb);
 
         ImageSampling sampling = SamplingOf(in v);
         int n = 0;
@@ -73,7 +106,10 @@ public sealed partial class Painter
 
         if (bi.Fill)
         {
-            Piece(f, n, image, info, iw, ih, cur, sampling, sl, st, smw, smh, ax + wl, ay + wt, mw, mh);
+            // §6.5: the middle is scaled as the top (else bottom) image across and as the left (else right) image down, then tiled.
+            double kx = st > 0 && wt > 0 ? wt / st : sb > 0 && wb > 0 ? wb / sb : 1;
+            double ky = sl > 0 && wl > 0 ? wl / sl : sr > 0 && wr > 0 ? wr / sr : 1;
+            Middle(f, n, image, info, iw, ih, cur, sampling, sl, st, smw, smh, ax + wl, ay + wt, mw, mh, smw * kx, smh * ky, bi.RepeatX, bi.RepeatY);
         }
 
         return true;
@@ -105,9 +141,9 @@ public sealed partial class Painter
     private void PieceTile(int f, int idx, ImageSpec image, ImageInfo info, double iw, double ih, PaintColor cur, ImageSampling sampling, double sx, double sy, double sw, double sh, double dx, double dy, double dw, double dh)
     {
         var dest = new RectF(C(dx), C(dy), C(dw), C(dh));
-        if (image.Kind == ImageSourceKind.Url)
+        if (image.Kind is ImageSourceKind.Url or ImageSourceKind.Paint)
         {
-            _list.DrawImage(Id2(f, 12, idx), info.Handle, new RectF(C(sx), C(sy), C(sw), C(sh)), dest, sampling);
+            _list.DrawImage(Id2(f, 12, idx), info.Handle, new RectF(C(sx * _sliceUnit.X), C(sy * _sliceUnit.Y), C(sw * _sliceUnit.X), C(sh * _sliceUnit.Y)), dest, sampling);
             return;
         }
 
@@ -148,34 +184,22 @@ public sealed partial class Painter
             return;
         }
 
-        double start = 0, step = tile, size = tile;
-        int count;
-        switch (mode)
+        if (!Tiles(mode, len, tile, out double start, out double step, out double size, out int count))
         {
-            case BorderImageRepeatKind.Round:
-                count = (int)Math.Max(1, Math.Round(len / tile));
-                size = step = len / count;
-                break;
-            case BorderImageRepeatKind.Space:
-                count = (int)Math.Floor((len / tile) + 1e-9);
-                if (count < 1)
-                {
-                    return;
-                }
-
-                step = tile + ((len - (count * tile)) / (count + 1));
-                start = (step - tile);
-                break;
-            default:
-                // repeat: one tile centered, the others around it, clipped at the ends.
-                double first = (len - tile) / 2;
-                first -= Math.Ceiling(first / tile) * tile;
-                start = first;
-                count = (int)Math.Min(MaxEdgeTiles, Math.Ceiling((len - first) / tile));
-                break;
+            return;
         }
 
-        count = Math.Min(count, MaxEdgeTiles);
+        // A gradient piece has a transform, a clip and a gradient of its own, and hundreds of them along one edge are far more expensive to
+        // write than as many tiles, so those count as thirty-two fills each.
+        long cost = (long)Math.Max(0, count) * (image.Kind == ImageSourceKind.Gradient && count > 128 ? 32 : 1);
+        if (count > 1 && _tileFills + cost > DisplayListLimits.MaxTileFills)
+        {
+            Diagnostics.Add(DiagnosticKind.LimitExceeded, "too many border-image tiles; an edge is stretched");
+            PieceTile(f, (index << 10), image, info, iw, ih, cur, sampling, sx, sy, sw, sh, dx, dy, dw, dh);
+            return;
+        }
+
+        _tileFills += (int)cost;
         bool clip = mode == BorderImageRepeatKind.Repeat && _scopes < MaxScopes;
         if (clip)
         {
@@ -193,6 +217,91 @@ public sealed partial class Painter
             else
             {
                 PieceTile(f, (index << 10) | (i + 1), image, info, iw, ih, cur, sampling, sx, sy, sw, sh, dx, dy + off, dw, size);
+            }
+        }
+
+        if (clip)
+        {
+            _list.PopClip();
+            _scopes--;
+        }
+    }
+
+    private double WholePixels(double width) => Math.Floor((width * _dpr) + 1e-6) / _dpr;
+
+    // Where the tiles of one axis lie in a length (§6.5): false when none fits.
+    private static bool Tiles(BorderImageRepeatKind mode, double len, double tile, out double start, out double step, out double size, out int count)
+    {
+        start = 0;
+        step = size = tile;
+        count = 1;
+        if (mode == BorderImageRepeatKind.Stretch || !(tile > 0))
+        {
+            step = size = len;
+            return true;
+        }
+
+        switch (mode)
+        {
+            case BorderImageRepeatKind.Round:
+                count = (int)Math.Clamp(Math.Round(len / tile), 1, MaxEdgeTiles);
+                size = step = len / count;
+                return true;
+            case BorderImageRepeatKind.Space:
+                count = (int)Math.Min(MaxEdgeTiles, Math.Floor((len / tile) + 1e-9));
+                if (count < 1)
+                {
+                    return false;
+                }
+
+                step = tile + ((len - (count * tile)) / (count + 1));
+                start = step - tile;
+                return true;
+            default:
+                // repeat: one tile centered, the others around it, clipped at the ends.
+                double first = (len - tile) / 2;
+                first -= Math.Ceiling(first / tile) * tile;
+                start = first;
+                count = (int)Math.Min(MaxEdgeTiles, Math.Ceiling((len - first) / tile));
+                return true;
+        }
+    }
+
+    private void Middle(int f, int index, ImageSpec image, ImageInfo info, double iw, double ih, PaintColor cur, ImageSampling sampling, double sx, double sy, double sw, double sh, double dx, double dy, double dw, double dh, double tileW, double tileH, BorderImageRepeatKind across, BorderImageRepeatKind down)
+    {
+        if (!(sw > 0) || !(sh > 0) || !(dw > 0) || !(dh > 0))
+        {
+            return;
+        }
+
+        if (!Tiles(across, dw, tileW, out double x0, out double stepX, out double width, out int nx)
+            || !Tiles(down, dh, tileH, out double y0, out double stepY, out double height, out int ny))
+        {
+            return;
+        }
+
+        long cost = (long)nx * ny * (image.Kind == ImageSourceKind.Gradient && (long)nx * ny > 128 ? 32 : 1);
+        if ((long)nx * ny > 1 && _tileFills + cost > DisplayListLimits.MaxTileFills)
+        {
+            Diagnostics.Add(DiagnosticKind.LimitExceeded, "too many border-image tiles; the middle is stretched");
+            PieceTile(f, index << 10, image, info, iw, ih, cur, sampling, sx, sy, sw, sh, dx, dy, dw, dh);
+            return;
+        }
+
+        _tileFills += (int)cost;
+        bool clip = (across == BorderImageRepeatKind.Repeat || down == BorderImageRepeatKind.Repeat) && _scopes < MaxScopes;
+        if (clip)
+        {
+            _list.PushClipRect(Id2(f, 15, index), new RectF(C(dx), C(dy), C(dw), C(dh)));
+            _scopes++;
+        }
+
+        int tileIndex = index << 10;
+        for (int row = 0; row < ny; row++)
+        {
+            for (int column = 0; column < nx; column++)
+            {
+                PieceTile(f, tileIndex++, image, info, iw, ih, cur, sampling, sx, sy, sw, sh, dx + x0 + (column * stepX), dy + y0 + (row * stepY), width, height);
             }
         }
 

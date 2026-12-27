@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using RecursiveAI.OneHtml;
 using OneRender.Style;
 using OneRender.Tree;
@@ -66,6 +67,46 @@ internal sealed partial class AnimationController : IStyleHolder
     private StyleTable? _registeredWith;
 
     /// <summary>Allocates a private row, first making sure the table's sweeps see the rows this controller holds.</summary>
+    private int _followStamp;
+
+    private readonly List<ElementEffects> _changedEffects = [];
+    private bool _changedBesideEffects;
+
+    // The elements whose values the last tick changed, and whether it changed anything else (a finished or replaced animation, script).
+    internal List<ElementEffects> ChangedEffects => _changedEffects;
+
+    internal bool ChangedBesideEffects => _changedBesideEffects;
+
+    // The elements with an effect that still changes over time.
+    internal List<ElementEffects> LiveEffects => _active;
+
+    private bool _movedBoxes;
+
+    // Whether the last tick may have moved a box or what cuts it: layout, a transform or a clip path, not paint or opacity alone.
+    internal bool MovedBoxes => _movedBoxes || _changedBesideEffects;
+
+    // Asked before the element is sampled, while a transition that ends in this tick still names its property.
+    private static bool MayMoveBoxes(ElementEffects e)
+    {
+        if (e.CustomDriven || e.CustomNames.Length > 0 || e.CustomNow is { Count: > 0 })
+        {
+            return true;
+        }
+
+        foreach (PropertyId id in e.Touched)
+        {
+            if (id == PropertyId.ClipPath || (LevelOf(id) != MotionLevel.Paint && id != PropertyId.Opacity))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    // The token of the page build in progress; none outside one, so an update of a shown page is not stopped half way.
+    internal CancellationToken Cancellation { get; set; }
+
     private bool AllocateRow(StyleTable table, in ComputedValues values, out StyleId row)
     {
         if (!ReferenceEquals(_registeredWith, table))
@@ -100,6 +141,7 @@ internal sealed partial class AnimationController : IStyleHolder
         }
     }
     private bool _sameTable;
+    private readonly List<ElementEffects> _refollow = [], _orphans = [], _feed = [];
     private readonly int[] _propStamp = new int[Properties.Count];
     private int _propStampValue;
 
@@ -110,6 +152,18 @@ internal sealed partial class AnimationController : IStyleHolder
 
     // Keyframes one animation keeps; OneHtml merges blocks of the same offset, so only a hostile rule gets near this.
     private const int MaxKeyframes = 1024;
+
+    /// <summary>
+    /// The keyframe blocks the page's CSS animations hold at once, counted for each element that runs them: every element computes its
+    /// own values for every block, so one long rule on many elements would take gigabytes.
+    /// </summary>
+    public const int MaxKeyframeBlocksHeld = 200_000;
+
+    private int _keyframeBlocks;
+
+    internal int KeyframeBlockLimit { get; init; } = MaxKeyframeBlocksHeld;
+
+    private DiagnosticBag? _keyframeBlocksReported;
 
     /// <summary>Elements that currently have a transition or animation (including finished ones holding a fill).</summary>
     public int ElementCount => _effects.Count;
@@ -144,6 +198,7 @@ internal sealed partial class AnimationController : IStyleHolder
     /// </summary>
     internal void RemapKeys(ReadOnlySpan<int> oldToNew)
     {
+        EffectsMayChange();
         if (_effects.Count > 0)
         {
             var all = new ElementEffects[_effects.Count];
@@ -154,6 +209,11 @@ internal sealed partial class AnimationController : IStyleHolder
                 int n = AnimationKeys.Remap(e.Key, oldToNew);
                 if (n == -1 && e.Key != -1)
                 {
+                    foreach (AnimationInstance a in e.Animations)
+                    {
+                        _keyframeBlocks -= a.KeyframeBlocks;
+                    }
+
                     _active.Remove(e);
                     _pendingRemoval.Remove(e);
                     continue;
@@ -189,6 +249,39 @@ internal sealed partial class AnimationController : IStyleHolder
     // ------------------------------------------------------------------------------------------------------------ identity
 
     // An element is identified across rebuilds by the index of its source node, or, for a builder tree, by its position.
+    // Whether a change of an element's custom properties alone can matter to transitions and animations: keyframes read them through
+    // var(), and a transition of one starts from its old value. A transition of standard properties only reads neither.
+    internal bool MayReadCustom(StyledTree tree, int node)
+    {
+        ref readonly ComputedValues v = ref tree.Styles[tree.StyleOf(node)];
+        if (v.HasAnimations)
+        {
+            return true;
+        }
+
+        if (HasTransitionsConfigured(in v))
+        {
+            foreach (TransitionTarget t in v.TransitionProperty)
+            {
+                // `all` takes in a custom property only when it is registered (CSS Properties and Values 1 section 2).
+                if ((t.Kind == TransitionTargetKind.All && (_styles.IsNull || Registry().Count > 0))
+                    || (t.Kind == TransitionTargetKind.Unknown && t.Name.StartsWith("--", StringComparison.Ordinal)))
+                {
+                    return true;
+                }
+            }
+        }
+
+        // An animated custom property is followed by the descendants that share it, which a change here can add to.
+        return _customDriven && _effects.Count > 0;
+    }
+
+    // Set once any effect has followers through a custom property.
+    private bool _customDriven;
+
+    // Whether effects run on the node or its filled ones still hold.
+    internal bool Animates(StyledTree tree, int node) => _effects.ContainsKey(KeyOf(tree, node));
+
     private static int KeyOf(StyledTree tree, int i)
     {
         byte kind = tree.KindOf(i);
@@ -206,7 +299,149 @@ internal sealed partial class AnimationController : IStyleHolder
         return s >= 0 ? s : -2 - i;
     }
 
-    private static bool IsAnimatable(byte kind) => kind is (byte)StyledNodeKind.Element or (byte)StyledNodeKind.Before or (byte)StyledNodeKind.After;
+    private static bool IsAnimatable(byte kind) => kind is (byte)StyledNodeKind.Element or (byte)StyledNodeKind.Before or (byte)StyledNodeKind.After or StyledTree.SvgMotionKind;
+
+    // Whether showing or hiding this element takes more than building it again where it stands: a transition of display (CSS Transitions 2
+    // section 3) holds or starts its box, or a CSS animation on it or under it is to start where it is shown. Only a restyle of the whole
+    // page against the tree it showed before brings those up to date. What runs under an element that is hidden is only cancelled (see
+    // HidingOnlyCancels).
+    internal bool NeedsRebuildToToggle(StyledTree tree, int node)
+    {
+        if (TransitionsDisplay(in tree.Styles[tree.OldStyleOf(node)]) || TransitionsDisplay(in tree.Styles[tree.StyleOf(node)]))
+        {
+            return true;
+        }
+
+        return tree.Styles[tree.StyleOf(node)].Display.IsNone ? !HidingOnlyCancels(tree, node) : MovesUnder(tree, node);
+    }
+
+    // Whether hiding an element only has to cancel what runs at and under it. An animation, or a transition of a custom property, on the
+    // element itself may be what decides whether it is shown (CSS Animations 1 section 3, display in keyframes). One under it cannot:
+    // it only reaches its own element and what that holds, which is no longer rendered. An animation made by script stays with its
+    // element, to show again, so it takes the whole page; so does a custom property's transition anywhere.
+    internal bool HidingOnlyCancels(StyledTree tree, int node)
+    {
+        for (int i = node; i >= 0;)
+        {
+            if (IsAnimatable(tree.KindOf(i)))
+            {
+                if (i == node && tree.Styles[tree.StyleOf(i)].HasAnimations)
+                {
+                    return false;
+                }
+
+                if (_effects.TryGetValue(KeyOf(tree, i), out ElementEffects? e))
+                {
+                    foreach (AnimationInstance a in e.Animations)
+                    {
+                        if (i == node || a.IsScript)
+                        {
+                            return false;
+                        }
+                    }
+
+                    foreach (TransitionInstance t in e.Transitions)
+                    {
+                        if (t.CustomName is not null)
+                        {
+                            return false;
+                        }
+                    }
+                }
+            }
+
+            int next = tree.FirstChildOf(i);
+            while (next < 0 && i != node)
+            {
+                next = tree.NextSiblingOf(i);
+                i = tree.ParentOf(i);
+            }
+
+            i = next;
+        }
+
+        return true;
+    }
+
+    // Cancels what runs on an element that stops being rendered and on everything under it (CSS Animations 1 section 3, CSS Transitions 1
+    // section 3), before its nodes are removed. Boxes still name the rows, so they are retired, not freed.
+    internal void CancelUnder(StyledTree tree, int node, double now)
+    {
+        EffectsMayChange();
+        if (_effects.Count == 0)
+        {
+            return;
+        }
+
+        _preserveRows = true;
+        for (int i = node; i >= 0;)
+        {
+            if (IsAnimatable(tree.KindOf(i)) && _effects.TryGetValue(KeyOf(tree, i), out ElementEffects? e))
+            {
+                CancelAll(e, now);
+                if (e.HasRow && _sameTable)
+                {
+                    ReleaseRows(tree.Styles, e);
+                }
+
+                e.HasRow = false;
+                _effects.Remove(e.Key);
+                _active.Remove(e);
+            }
+
+            int next = tree.FirstChildOf(i);
+            while (next < 0 && i != node)
+            {
+                next = tree.NextSiblingOf(i);
+                i = tree.ParentOf(i);
+            }
+
+            i = next;
+        }
+
+        _preserveRows = false;
+        SortEvents();
+    }
+
+    // Whether the element or something under it has a CSS animation, or a transition or animation running: an element built again where
+    // it stands would not have them.
+    internal bool MovesUnder(StyledTree tree, int node)
+    {
+        for (int i = node; i >= 0;)
+        {
+            if (IsAnimatable(tree.KindOf(i)) && (tree.Styles[tree.StyleOf(i)].HasAnimations
+                || (_effects.TryGetValue(KeyOf(tree, i), out ElementEffects? e) && (e.Transitions.Count > 0 || e.Animations.Count > 0))))
+            {
+                return true;
+            }
+
+            int next = tree.FirstChildOf(i);
+            while (next < 0 && i != node)
+            {
+                next = tree.NextSiblingOf(i);
+                i = tree.ParentOf(i);
+            }
+
+            i = next;
+        }
+
+        return false;
+    }
+
+    private static bool TransitionsDisplay(in ComputedValues v)
+    {
+        TransitionTarget[] props = v.TransitionProperty;
+        for (int i = 0; i < props.Length; i++)
+        {
+            if ((props[i].Kind == TransitionTargetKind.All || (props[i].Kind == TransitionTargetKind.Property && props[i].Property == PropertyId.Display))
+                && Pick(v.TransitionBehavior, i) && Pick(v.TransitionDuration, i) + Pick(v.TransitionDelay, i) > 0)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     internal static bool HasTransitionsConfigured(in ComputedValues v)
     {
@@ -250,6 +485,7 @@ internal sealed partial class AnimationController : IStyleHolder
     /// <param name="styles">The cascade the tree was built from; important declarations in it keep their properties out of animations. May be null.</param>
     public void Recalc(StyledTree tree, StyledTree? previous, double now, StyleSource styles = default)
     {
+        EffectsMayChange();
         _styles = styles;
         ArgumentNullException.ThrowIfNull(tree);
         tree.CustomMotion = this;
@@ -264,8 +500,13 @@ internal sealed partial class AnimationController : IStyleHolder
         _changedCount = 0;
         for (int i = 0; i < tree.Count; i++)
         {
+            // Every node: one element with long keyframes takes milliseconds.
+            Cancellation.ThrowIfCancellationRequested();
             RecalcNode(tree, i, previous, false, default, now);
         }
+
+        // The walk above has looked at every node of a drawing that can move.
+        SvgSeen(tree);
 
         // Elements of the previous generation that are gone from the tree: their effects are cancelled.
         _pendingRemoval.Clear();
@@ -285,11 +526,16 @@ internal sealed partial class AnimationController : IStyleHolder
         }
 
         _pendingRemoval.Clear();
+        _followStamp++;
+        _orphans.Clear();
+        Refollow(tree, false, all: true);
         if (ScriptAnimationCount > 0)
         {
             AttachMissingScripts();
         }
 
+        // The boxes are generated after this, from the rows as they are now.
+        _structureStale = false;
         SortEvents();
     }
 
@@ -301,9 +547,11 @@ internal sealed partial class AnimationController : IStyleHolder
     /// <param name="tree">The styled tree, restyled but not yet cleared of its pending changes.</param>
     /// <param name="now">The host's time in ms.</param>
     /// <param name="styles">The cascade the tree was restyled from; may be null.</param>
-    /// <returns>True when any restyled element has, or had, transitions or animations (its style row may differ in content from the recorded old style).</returns>
+    /// <returns>True when the boxes must be generated again, because a row the boxes may read was rewritten without the tree recording a
+    /// change of the node that holds it. Otherwise every node whose values may differ is pending with its old row intact.</returns>
     public bool RecalcPending(StyledTree tree, double now, StyleSource styles = default)
     {
+        EffectsMayChange();
         ArgumentNullException.ThrowIfNull(tree);
         tree.CustomMotion = this;
         _styles = styles;
@@ -314,10 +562,24 @@ internal sealed partial class AnimationController : IStyleHolder
         _table = tree.Styles;
         _stamp++;
         _changedCount = 0;
-        bool touched = false;
+        ReleaseRetiredRows();
+        _retiredTable = tree.Styles;
+        _preserveRows = true;
+        _mustRebuild = TakeStructureStale();
         int count = tree.PendingCount;
         for (int k = 0; k < count; k++)
         {
+            if ((tree.PendingKinds(k) & NodeChanges.Added) != 0)
+            {
+                int added = tree.PendingNode(k);
+                if (!WalkedWithParent(tree, added))
+                {
+                    StartAdded(tree, added, now, false);
+                }
+
+                continue;
+            }
+
             if ((tree.PendingKinds(k) & NodeChanges.Style) == 0)
             {
                 continue;
@@ -330,7 +592,7 @@ internal sealed partial class AnimationController : IStyleHolder
             }
 
             int key = KeyOf(tree, node);
-            bool had = _effects.TryGetValue(key, out ElementEffects? already);
+            _effects.TryGetValue(key, out ElementEffects? already);
             if (already is not null && already.Stamp == _stamp)
             {
                 // The change log can name a node twice; its effects were already brought up to date in this call.
@@ -338,8 +600,124 @@ internal sealed partial class AnimationController : IStyleHolder
             }
 
             RecalcNode(tree, node, null, true, tree.OldStyleOf(node), now);
-            touched |= had || _effects.ContainsKey(key);
         }
+
+        RecountSiblings(tree, now);
+        RecalcSvg(tree, now, true);
+        RefollowChanged(tree);
+        _preserveRows = false;
+        SortEvents();
+        return _mustRebuild;
+    }
+
+    // While a change set is recalculated, the boxes still name the rows the page showed. Rewriting one would hide what changed (a box that
+    // grew, a display that came or went), so the new values go into a new row and the old one is kept until the next recalculation or frame.
+    private readonly List<StyleId> _retiredRows = [];
+    private bool _preserveRows, _mustRebuild;
+
+    private StyleTable? _retiredTable;
+
+    private void ReleaseRetiredRows()
+    {
+        foreach (StyleId row in _retiredRows)
+        {
+            _retiredTable!.ReleasePrivate(row);
+        }
+
+        _retiredRows.Clear();
+    }
+
+    private void Release(StyleTable table, StyleId row)
+    {
+        if (_preserveRows)
+        {
+            _retiredRows.Add(row);
+        }
+        else
+        {
+            table.ReleasePrivate(row);
+        }
+    }
+
+    // Elements built again after the change set was recalculated (a display that came or went) show the cascade until given their effects.
+    internal void RecalcRebuilt(StyledTree tree, int root)
+    {
+        EffectsMayChange();
+        if (_tree == tree)
+        {
+            _preserveRows = true;
+            StartAdded(tree, root, Clock, true);
+            RecalcSvg(tree, Clock, true);
+            _followStamp++;
+            Refollow(tree, MarkOutermost(tree, root));
+            _preserveRows = false;
+            SortEvents();
+        }
+    }
+
+    // Every node of an inserted subtree is pending as added, and the walk of the one above covers it: walking below each of them as well
+    // looks at a node once for every level above it. The parent is walked only while it is still in the tree.
+    private static bool WalkedWithParent(StyledTree tree, int node)
+    {
+        int up = tree.ParentOf(node);
+        return up >= 0 && (tree.KindsOf(up) & NodeChanges.Added) != 0 && (up == 0 || tree.ParentOf(up) >= 0);
+    }
+
+    // What a change added starts its animations as at a build; it has no earlier style, so no transitions (CSS Transitions 2 section 3).
+    private void StartAdded(StyledTree tree, int root, double now, bool madeAgain)
+    {
+        if (tree.IsFreeSlot(root) || (root != 0 && tree.ParentOf(root) < 0))
+        {
+            return;
+        }
+
+        for (int node = root; node >= 0;)
+        {
+            if (IsAnimatable(tree.KindOf(node)) && (!_effects.TryGetValue(KeyOf(tree, node), out ElementEffects? e) || madeAgain || e.Stamp != _stamp))
+            {
+                RecalcNode(tree, node, null, false, default, now);
+            }
+
+            int next = tree.FirstChildOf(node);
+            while (next < 0 && node != root)
+            {
+                next = tree.NextSiblingOf(node);
+                if (next < 0)
+                {
+                    node = tree.ParentOf(node);
+                }
+            }
+
+            node = next;
+        }
+    }
+
+    /// <summary>Set while the styles that follow a change of style sheets are taken: a running animation takes its frames from the rules again.</summary>
+    internal bool KeyframesMayHaveChanged { get; set; }
+
+    // Elements whose style stayed but whose @keyframes rules did not: those RecalcPending has not just looked at are looked at again.
+    internal bool Revisit(StyledTree tree, List<int> nodes, double now)
+    {
+        EffectsMayChange();
+        bool touched = false, follow = false;
+        _followStamp++;
+        KeyframesMayHaveChanged = true;
+        foreach (int node in nodes)
+        {
+            int key = KeyOf(tree, node);
+            if (!IsAnimatable(tree.KindOf(node)) || (_effects.TryGetValue(key, out ElementEffects? already) && already.Stamp == _stamp))
+            {
+                continue;
+            }
+
+            bool had = already is not null;
+            RecalcNode(tree, node, null, true, tree.StyleOf(node), now);
+            touched |= had || _effects.ContainsKey(key);
+            follow |= MarkOutermost(tree, node);
+        }
+
+        KeyframesMayHaveChanged = false;
+        Refollow(tree, follow);
 
         SortEvents();
         return touched;
@@ -356,10 +734,31 @@ internal sealed partial class AnimationController : IStyleHolder
 
         int key = KeyOf(tree, i);
         _effects.TryGetValue(key, out ElementEffects? e);
-        ref readonly ComputedValues after = ref tree.Styles[tree.StyleOf(i)];
+        BeforeChange? kept = null;
+        if (ContainerPass)
+        {
+            if (_beforeContainers.TryGetValue(key, out BeforeChange was))
+            {
+                // What the element was before the change that the container sizes answer to, not what it was in between.
+                kept = was;
+                (previous, useOld) = (null, false);
+                if (e is not null)
+                {
+                    DropTransitionsSince(e, was.Order, now);
+                }
+            }
+        }
+        else if (tree.Styles.HasContainers)
+        {
+            KeepBeforeChange(tree, i, key, e, previous, useOld, oldStyle);
+        }
+
+        // A node looked at again without a restyle still shows its row; its cascaded style is the one kept.
+        bool shownRow = e is { HasRow: true } && _sameTable && tree.StyleOf(i).Equals(e.Row);
+        ref readonly ComputedValues after = ref shownRow ? ref e!.Cascaded : ref tree.Styles[tree.StyleOf(i)];
         bool wantsTransitions = HasTransitionsConfigured(in after);
         bool wantsAnimations = after.HasAnimations;
-        if (e is null && !wantsTransitions && !wantsAnimations)
+        if (e is null && !wantsAnimations && (!wantsTransitions || (kept is null && NothingCanTransition(tree, i, previous, useOld, oldStyle, in after))))
         {
             return;
         }
@@ -375,16 +774,34 @@ internal sealed partial class AnimationController : IStyleHolder
             _effects[key] = e;
         }
 
+        RecalcEffects(tree, i, e, previous, useOld, oldStyle, kept, shownRow, wantsTransitions, now);
+    }
+
+    // Apart from RecalcNode: a method clears its large value locals on entry, and most elements a change names or adds have no effect to
+    // bring up to date, so they must not pay for two computed styles.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void RecalcEffects(StyledTree tree, int i, ElementEffects e, StyledTree? previous, bool useOld, StyleId oldStyle, BeforeChange? kept, bool shownRow, bool wantsTransitions, double now)
+    {
+        ref readonly ComputedValues after = ref shownRow ? ref e.Cascaded : ref tree.Styles[tree.StyleOf(i)];
         e.Stamp = _stamp;
         e.NodeIndex = i;
+        e.Svg = tree.HasSvgMotion && tree.SvgStateOf(i) is not null;
         bool hadRow = e.HasRow && _sameTable;
         ComputedValues baseValues = after;
-        e.Base = baseValues;
+        e.Cascaded = baseValues;
+        e.Fed.Clear();
+        e.FedAnimated.Clear();
 
         ComputedValues before = default;
         bool hasBefore = false;
         IReadOnlyDictionary<string, string>? beforeCustom = null;
-        if (previous is not null)
+        if (kept is { Table: { } keptTable } was)
+        {
+            before = was.Shown is { } shown ? shown.Value : keptTable[was.Style];
+            beforeCustom = was.Custom;
+            hasBefore = true;
+        }
+        else if (previous is not null)
         {
             int prevNode = MapNode(tree, previous, i);
             if (prevNode >= 0)
@@ -401,6 +818,8 @@ internal sealed partial class AnimationController : IStyleHolder
             hasBefore = true;
         }
 
+        InheritAnimated(tree, i, ref baseValues, ref before, hasBefore);
+        e.Base = baseValues;
         if (after.Display.IsNone)
         {
             // CSS Transitions 2 §3.1 / CSS Display 4 §2.7: an element with display: none runs no animations and no transitions, except
@@ -416,19 +835,59 @@ internal sealed partial class AnimationController : IStyleHolder
             FinishRecalc(tree, e, i, hadRow, now);
             return;
         }
-        UpdateAnimations(tree, e, i, in baseValues, now);
+        // CSS Variables 1 section 3: var() in a keyframe is resolved against the element's computed values, so a running animation follows them.
+        // A page built again may have new rules, which nothing on the element shows.
+        bool keyframesMayDiffer = KeyframesMayHaveChanged || previous is not null || (hasBefore && (before.FontSize != baseValues.FontSize || before.Zoom != baseValues.Zoom || !ReferenceEquals(beforeCustom, tree.CustomOf(i))));
+        UpdateAnimations(tree, e, i, in baseValues, now, keyframesMayDiffer);
+        foreach (AnimationInstance script in e.Animations)
+        {
+            // Container units in script keyframes follow the query container (CSS Conditional 5 section 5).
+            if (script.ScriptFrames.Length > 0 && (script.ContainerW != baseValues.ContainerW || script.ContainerH != baseValues.ContainerH))
+            {
+                ResolveScriptTracks(tree, e, i, script);
+            }
+        }
+
+        _skipSlots = KeepForLayout(tree, i, in before, hasBefore, in baseValues, wantsTransitions);
         UpdateTransitions(tree, e, i, beforeCustom, in before, hasBefore, in baseValues, wantsTransitions, now);
+        _skipSlots = false;
         FinishRecalc(tree, e, i, hadRow, now);
+    }
+
+    // For an element with no effects yet and no animations: true when the style change starts no transition, so that it costs no more than a
+    // comparison (a restyle names many elements whose values stayed, and "transition: all" covers every property).
+    private static bool NothingCanTransition(StyledTree tree, int i, StyledTree? previous, bool useOld, StyleId oldStyle, in ComputedValues after)
+    {
+        // By reference: an added node has no before-change style, and must not pay for clearing a place to copy one into.
+        int prevNode = previous is null ? -1 : MapNode(tree, previous, i);
+        if (prevNode < 0 && (previous is not null || !useOld))
+        {
+            return true;
+        }
+
+        IReadOnlyDictionary<string, string>? beforeCustom = prevNode >= 0 ? previous!.CustomOf(prevNode) : tree.OldCustomOf(i);
+        ref readonly ComputedValues before = ref prevNode >= 0 ? ref previous!.Styles[previous.StyleOf(prevNode)] : ref tree.Styles[oldStyle];
+
+        // CSS Transitions 1 section 3: with no box before there is no before-change style, and equal styles give equal values.
+        return before.Display.IsNone || (ReferenceEquals(beforeCustom, tree.CustomOf(i)) && ComputedValues.ValueEquals(in before, in after));
     }
 
     private void FinishRecalc(StyledTree tree, ElementEffects e, int node, bool hadRow, double now)
     {
         if (e.IsEmpty)
         {
+            if (e.Svg && tree.SvgStateOf(node) is { } gone)
+            {
+                tree.SetSvgAnimated(gone, null, default, false);
+            }
+
             // Nothing left to animate: the element shows its cascaded style. Rows of a table that is still in use go back for reuse; the
             // restyle that led here already gave the element and its followers their cascaded styles.
             if (e.HasRow && _sameTable)
             {
+                RestoreFollowers(tree, e);
+                StyleId shown = tree.StyleOf(node);
+                MoveSharing(tree, node, e.Row, shown.Equals(e.Row) ? tree.Styles.Derive(e.Row, in e.Cascaded) : shown);
                 ReleaseRows(tree.Styles, e);
             }
 
@@ -451,17 +910,30 @@ internal sealed partial class AnimationController : IStyleHolder
 
             e.Row = row;
             e.HasRow = true;
+            ForgetFollowers(e); // rows of a table that is gone
         }
         else
         {
-            // The row keeps what the last tick wrote; the cascaded values of the properties no effect touches may have changed.
-            table.MutableRow(e.Row) = e.Base;
-            e.CustomApplied = false;
-            ReleaseFollowerRows(table, e);
+            RestoreFollowers(tree, e);
+
+            if (_preserveRows && AllocateRow(table, in e.Base, out StyleId fresh))
+            {
+                MoveSharing(tree, node, e.Row, fresh);
+                Release(table, e.Row);
+                e.Row = fresh;
+            }
+            else
+            {
+                // The row keeps what the last tick wrote; the cascaded values of the properties no effect touches may have changed.
+                _mustRebuild |= _preserveRows;
+                table.MutableRow(e.Row) = e.Base;
+            }
         }
 
+        // The row and the followers hold cascaded values again (of a new table after a rebuild), so the next sample resolves them even when
+        // the running custom values are the ones it saw last.
+        e.CustomApplied = false;
         RebuildTouched(e);
-        BuildFollowers(tree, e, node);
         tree.ReplaceStyle(node, e.Row);
         if (!_active.Contains(e))
         {
@@ -469,25 +941,38 @@ internal sealed partial class AnimationController : IStyleHolder
         }
 
         SampleElement(e, now, true);
+        if (e.Svg && tree.SvgStateOf(node) is { } drawn)
+        {
+            SampleSvg(e, drawn);
+            node = drawn.Owner;
+        }
+
         AddChanged(node);
     }
 
-    private static void ReleaseFollowerRows(StyleTable table, ElementEffects e)
+    private void ReleaseFollowerRows(StyleTable table, ElementEffects e)
     {
         foreach (StyleId row in e.FollowerRows)
         {
-            table.ReleasePrivate(row);
+            Release(table, row);
         }
 
-        e.FollowerRows = [];
-        e.FollowerNodes = [];
-        e.FollowerOriginals = [];
+        ForgetFollowers(e);
     }
 
-    private static void ReleaseRows(StyleTable table, ElementEffects e)
+    private static void ForgetFollowers(ElementEffects e)
+    {
+        e.FollowerRows = [];
+        e.FollowerNodes = [];
+        e.FollowerMasks = [];
+        e.FollowerOriginals = [];
+        e.FollowerResolved = [];
+    }
+
+    private void ReleaseRows(StyleTable table, ElementEffects e)
     {
         ReleaseFollowerRows(table, e);
-        table.ReleasePrivate(e.Row);
+        Release(table, e.Row);
     }
 
     private void AddChanged(int node)
@@ -517,17 +1002,52 @@ internal sealed partial class AnimationController : IStyleHolder
     {
         now = EffectTiming.ClampTime(now);
         AdvanceClock(now);
+        ReleaseRetiredRows();
+
         if (frame)
         {
             _changedCount = 0;
             _compositorCount = 0;
         }
 
+        _changedEffects.Clear();
+        _movedBoxes = false;
         MotionLevel level = frame ? RunFrameStep() : MotionLevel.None;
+        _changedBesideEffects = level != MotionLevel.None || _opsLevel != MotionLevel.None;
         for (int a = _active.Count - 1; a >= 0; a--)
         {
             ElementEffects e = _active[a];
+            bool mayMove = MayMoveBoxes(e);
             MotionLevel l = SampleElement(e, now, false);
+            int node = e.NodeIndex;
+            if (e.Svg && _tree!.SvgStateOf(node) is { } state)
+            {
+                // What shows in a drawing is its markup, made again and patched into the svg's item; an element inside has no box.
+                node = state.Owner;
+                if (state.Node != node)
+                {
+                    l = MotionLevel.None;
+                    mayMove = false;
+                }
+
+                if (SampleSvg(e, state) && l < MotionLevel.Compositor)
+                {
+                    l = MotionLevel.Compositor;
+                }
+            }
+
+            _movedBoxes |= l == MotionLevel.Layout || (l != MotionLevel.None && mayMove);
+            if (l == MotionLevel.Compositor && e.PassesUninherited)
+            {
+                // A child that inherits opacity or a transform is not the layer that is patched.
+                l = MotionLevel.Paint;
+            }
+
+            if (l != MotionLevel.None)
+            {
+                _changedEffects.Add(e);
+            }
+
             if (l == MotionLevel.Compositor)
             {
                 if (_compositorCount == _compositorNodes.Length)
@@ -535,7 +1055,7 @@ internal sealed partial class AnimationController : IStyleHolder
                     Array.Resize(ref _compositorNodes, _compositorCount * 2);
                 }
 
-                _compositorNodes[_compositorCount++] = e.NodeIndex;
+                _compositorNodes[_compositorCount++] = node;
                 if (level < MotionLevel.Compositor)
                 {
                     level = MotionLevel.Compositor;
@@ -543,7 +1063,7 @@ internal sealed partial class AnimationController : IStyleHolder
             }
             else if (l != MotionLevel.None)
             {
-                AddChanged(e.NodeIndex);
+                AddChanged(node);
                 if (l >= MotionLevel.Paint)
                 {
                     // Descendants that follow an animated inherited value changed with it and take part in repaint and relayout.
@@ -551,6 +1071,14 @@ internal sealed partial class AnimationController : IStyleHolder
                     for (int f = 0; f < followers.Length; f++)
                     {
                         AddChanged(followers[f]);
+                    }
+
+                    foreach (ElementEffects fed in _feed)
+                    {
+                        foreach (int follower in fed.FollowerNodes)
+                        {
+                            AddChanged(follower);
+                        }
                     }
                 }
 
@@ -563,6 +1091,15 @@ internal sealed partial class AnimationController : IStyleHolder
             if (!IsLive(e))
             {
                 _active.RemoveAt(a);
+            }
+        }
+
+        if (level > MotionLevel.Compositor && _tree is { SvgDirty.Count: > 0 } drawn)
+        {
+            // The page is painted again, so the drawings that moved are among what changed.
+            foreach (int owner in drawn.SvgDirty)
+            {
+                AddChanged(owner);
             }
         }
 
@@ -583,6 +1120,11 @@ internal sealed partial class AnimationController : IStyleHolder
         }
 
         SortEvents();
+        if (frame)
+        {
+            _notesAtFrame = _noteSequence;
+        }
+
         return level;
     }
 

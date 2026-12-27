@@ -128,6 +128,8 @@ public sealed partial class BlockLayoutEngine
         public double MR;
         public double MT;
         public double MB;
+        public double AreaWidth; // the column size of the item's grid area, which percentages of its margins and padding are of
+        public bool HasAreaWidth;
         public double MeasH;
         public double MeasBase;
         public double MeasLastBase;
@@ -581,7 +583,10 @@ public sealed partial class BlockLayoutEngine
         bool percent = v.Height.IsPercentage || v.MaxHeight.IsPercentage || v.MinHeight.IsPercentage;
         bool stretched = !it.Replaced && v.Height.Kind == LengthKind.Auto && !v.MarginTop.IsAuto && !v.MarginBottom.IsAuto
             && SelfAlignIn(L, it.Ctx, in v, false, out _) is AlignKind.Normal or AlignKind.Stretch;
-        if (percent || stretched)
+        // An orthogonal box's height is its inline size: left to itself it fits its content into the area (Grid 2 section 12.3, Writing
+        // Modes 4 section 7.3.1).
+        bool orthogonal = L.Ctx[0].LaneAxis < 0 && !it.Replaced && v.Height.Kind == LengthKind.Auto && (v.Frame == FlowFrame.HorizontalTb) != (v.OwnFrame == FlowFrame.HorizontalTb);
+        if (percent || stretched || orthogonal)
         {
             double len = double.NaN;
             if (sized)
@@ -609,23 +614,334 @@ public sealed partial class BlockLayoutEngine
             return false;
         }
 
-        _gridRowLength[it.Box] = want;
-        InvalidateIntrinsicSubtree(b);
+        ChangeRowLength(b, want);
         return true;
     }
 
+    // Whether a block size can change an inline size somewhere in the box.
+    private bool BlockSizeReachesWidths(Box root)
+    {
+        Box n = root;
+        int depth = 0;
+        while (true)
+        {
+            bool within = depth == 0 || _boxes.UsesBlockSizeWithin(n.Index);
+            if (within && PassesBlockSizeOn(n, root))
+            {
+                return true;
+            }
+
+            if (within && !n.FirstChild.IsNull)
+            {
+                n = n.FirstChild;
+                depth++;
+                continue;
+            }
+
+            while (depth > 0 && n.NextSibling.IsNull)
+            {
+                n = n.Parent;
+                depth--;
+            }
+
+            if (depth == 0)
+            {
+                return false;
+            }
+
+            n = n.NextSibling;
+        }
+    }
+
+    // Whether the item's block size can change an inline size at this box of it: a percentage or stretched height, an aspect ratio, a replaced box
+    // with a natural ratio that a flex or grid container can stretch (or the item itself), a wrapping column, columns or a turned writing mode.
+    private bool PassesBlockSizeOn(Box n, Box item)
+    {
+        ref readonly ComputedValues v = ref n.Values;
+        bool itself = n.Index == item.Index;
+        if (BoxTree.TurnsOnBlockSize(in v, n.Context))
+        {
+            return true;
+        }
+
+        return (BoxTree.SizesByBlockSize(in v) || (n.Kind == BoxKind.Replaced && (itself || n.Parent.Context is FormattingContext.Flex or FormattingContext.Grid)))
+            && (itself || BlockSizeCanComeFrom(item, n));
+    }
+
+    // Whether the block size the box takes from around it can be the item's: each containing block on the way up must be able to pass it on. One with
+    // a length for a height, or with an automatic height that nothing around it can make definite, is where a percentage ends (CSS2 section 10.5):
+    // it resolves the same, or behaves as auto, whatever the item's height is. Anything less plain counts as passing it on.
+    private bool BlockSizeCanComeFrom(Box item, Box box)
+    {
+        if (_quirks)
+        {
+            return true;
+        }
+
+        Box x = box;
+        for (int steps = 0; steps < 64 && (x.Flags & BoxTraits.OutOfFlow) == 0; steps++)
+        {
+            Box p = x.Parent;
+            while (!p.IsNull && p.Index != item.Index && (p.IsAnonymous || p.Kind == BoxKind.Inline))
+            {
+                p = p.Parent;
+            }
+
+            if (p.IsNull || p.Index == item.Index)
+            {
+                return true;
+            }
+
+            ref readonly ComputedValues v = ref p.Values;
+            if (p.Context is FormattingContext.Block or FormattingContext.FlowRoot or FormattingContext.Flex or FormattingContext.Grid
+                && p.Parent.Context is FormattingContext.Block or FormattingContext.FlowRoot
+                && (p.Flags & BoxTraits.OutOfFlow) == 0
+                && !BlockLengthNeedsBasis(v.MinHeight) && !BlockLengthNeedsBasis(v.MaxHeight)
+                && (v.Height.IsPx || (v.Height.Kind == LengthKind.Auto && !(v.AspectRatio > 0))))
+            {
+                return false;
+            }
+
+            x = p;
+        }
+
+        return true;
+    }
+
+    private static bool BlockLengthNeedsBasis(Length length) => length.IsPercentage || length.Kind == LengthKind.Stretch;
+
+    // ---- a grid item's own intrinsic sizes at the two row lengths it is measured at ----
+    //
+    // Every layout of a grid measures its items twice: before the rows are sized, when an item's row length is unknown, and after. Where a height can reach a width
+    // (an image, a percentage), the sizes of everything below the item were dropped at each change of the row length, so a layout of the grid measured all its
+    // items' content again although nothing in them had changed. The item now keeps its own figures for the length before, which come back when that length does;
+    // what is below it is dropped only when something goes in there at another length than those figures belong to (EnterItem).
+
+    private struct ItemSizes
+    {
+        public bool Held;    // the figures below are those of the item at row length Row
+        public bool Behind;  // what is kept below the item belongs to row length Below, not to the one the item has now
+        public bool Mixed;   // the item changed and what did not change below it kept figures of another row length: none of its own are kept from that
+        public double Row, Below, Min, Max, InnerMin, InnerMax;
+    }
+
+    private ItemSizes[] _alt = [];
+
+    // A size that was measured and dropped again: what the boxes around it were told is not known any more.
+    private bool[] _lost = [];
+
+    // A changed box may have another height, and the sizes of an orthogonal flow root inside it are of lines that long (CSS Writing
+    // Modes 4 section 7.3.1), however little changed in the root itself. So are those of what hangs from it by heights that need a basis.
+    // Forgets them, and the sizes of the boxes between, which hold them.
+    private void ForgetSizesOfHeightTakers(BoxTree boxes, int changed, bool keep)
+    {
+        if (!boxes.UsesBlockSizeWithin(changed))
+        {
+            return;
+        }
+
+        for (int c = boxes.FirstChildOf(changed); c >= 0;)
+        {
+            Box box = boxes.Make(c);
+            bool turned = (box.Values.Frame == FlowFrame.HorizontalTb) != (box.Values.OwnFrame == FlowFrame.HorizontalTb);
+            if (turned && !boxes.IsDirty(c) && !double.IsNaN(_minContent[c]))
+            {
+                for (int x = c; x >= 0 && x != changed; x = boxes.ParentOf(x))
+                {
+                    if (keep)
+                    {
+                        KeepSizes(x);
+                    }
+
+                    ForgetIntrinsic(x);
+                }
+            }
+
+            // Only a box that hands the height on is gone into: an anonymous one, or one whose own height follows it.
+            if (!turned && boxes.UsesBlockSizeWithin(c) && (box.IsAnonymous || BoxTree.SizesByBlockSize(in box.Values)) && boxes.FirstChildOf(c) >= 0)
+            {
+                c = boxes.FirstChildOf(c);
+                continue;
+            }
+
+            while (c != changed && boxes.NextSiblingOf(c) < 0)
+            {
+                c = boxes.ParentOf(c);
+            }
+
+            c = c == changed ? -1 : boxes.NextSiblingOf(c);
+        }
+    }
+
+    private void ForgetIntrinsic(int box)
+    {
+        if (box < _alt.Length)
+        {
+            ref ItemSizes a = ref _alt[box];
+            EnterItem(box);
+            a.Mixed = box < _gridRowLength.Length && !double.IsNaN(_gridRowLength[box]);
+            a.Held = false;
+            _lost[box] = false;
+        }
+
+        DropSizes(box);
+        _textMin[box] = double.NaN;
+        if (box < _gridRowLength.Length)
+        {
+            _gridRowLength[box] = double.NaN;
+        }
+    }
+
+    private void DropSizes(int box)
+    {
+        _minContent[box] = double.NaN;
+        _maxContent[box] = double.NaN;
+        if (box < _minInner.Length)
+        {
+            _minInner[box] = double.NaN;
+            _maxInner[box] = double.NaN;
+        }
+    }
+
+    private void ChangeRowLength(Box b, double want)
+    {
+        int box = b.Index;
+        double row = _gridRowLength[box];
+        _gridRowLength[box] = want;
+        if (!BlockSizeReachesWidths(b))
+        {
+            // What was measured stays where no width depends on a block size. Without this every layout measured all the text of every stretched item again, since the
+            // length is unknown until the rows are sized.
+            return;
+        }
+
+        if (_alt.Length < _minContent.Length)
+        {
+            Array.Resize(ref _alt, _minContent.Length);
+            Array.Resize(ref _lost, _minContent.Length);
+        }
+
+        ref ItemSizes a = ref _alt[box];
+        ItemSizes kept = a;
+        a.Held = !a.Mixed && !double.IsNaN(_minContent[box]);
+        a.Row = row;
+        a.Min = _minContent[box];
+        a.Max = _maxContent[box];
+        a.InnerMin = box < _minInner.Length ? _minInner[box] : double.NaN;
+        a.InnerMax = box < _maxInner.Length ? _maxInner[box] : double.NaN;
+        if (!a.Behind)
+        {
+            a.Below = row;
+        }
+
+        a.Behind = a.Mixed || Bits(a.Below) != Bits(want);
+        DropSizes(box);
+        if (kept.Held && Bits(kept.Row) == Bits(want))
+        {
+            _minContent[box] = kept.Min;
+            _maxContent[box] = kept.Max;
+            if (box < _minInner.Length)
+            {
+                _minInner[box] = kept.InnerMin;
+                _maxInner[box] = kept.InnerMax;
+            }
+        }
+    }
+
+    // The inside of a box is about to be measured or laid out: what is kept there has to be of the row length the box has.
+    private void EnterItem(int box)
+    {
+        if (box < _alt.Length && _alt[box].Behind)
+        {
+            _alt[box].Behind = false;
+            _alt[box].Mixed = false;
+            DropSizesTheRowLengthReaches(_boxes.Make(box));
+        }
+    }
+
+    // The walk that last dropped a box's sizes, so that the boxes around several that depend on the row length are dropped once.
+    private int[] _reached = [];
+    private int _reachedWalk;
+
+    // Another row length of an item changes only the sizes of the boxes below it that pass a block size on to a width, and of the boxes between those
+    // and the item. Everything else holds the same content sizes at any height (CSS Sizing 3 section 5.1) and keeps them: dropping the whole inside of
+    // the item had every layout of a grid measure all of it twice because of one percentage height or picture somewhere in it.
+    private void DropSizesTheRowLengthReaches(Box item)
+    {
+        if (_reached.Length < _minContent.Length)
+        {
+            Array.Resize(ref _reached, _minContent.Length);
+        }
+
+        if (++_reachedWalk == int.MaxValue)
+        {
+            Array.Clear(_reached);
+            _reachedWalk = 1;
+        }
+
+        int depth = 0;
+        Box n = item;
+        while (!n.IsNull)
+        {
+            bool within = depth == 0 || _boxes.UsesBlockSizeWithin(n.Index);
+            if (depth > 0 && within && PassesBlockSizeOn(n, item))
+            {
+                for (Box d = n; d.Index != item.Index && _reached[d.Index] != _reachedWalk; d = d.Parent)
+                {
+                    _reached[d.Index] = _reachedWalk;
+                    _lost[d.Index] |= !double.IsNaN(_minContent[d.Index]);
+                    DropSizes(d.Index);
+                    _alt[d.Index] = default;
+                }
+            }
+
+            if (within && !n.FirstChild.IsNull)
+            {
+                n = n.FirstChild;
+                depth++;
+                continue;
+            }
+
+            while (depth > 0 && n.NextSibling.IsNull)
+            {
+                n = n.Parent;
+                depth--;
+            }
+
+            if (depth == 0)
+            {
+                return;
+            }
+
+            n = n.NextSibling;
+        }
+    }
+
     private void InvalidateIntrinsicSubtree(Box b)
+    {
+        if (_alt.Length < _minContent.Length)
+        {
+            Array.Resize(ref _alt, _minContent.Length);
+            Array.Resize(ref _lost, _minContent.Length);
+        }
+
+        _lost[b.Index] |= !double.IsNaN(_minContent[b.Index]);
+        DropSizes(b.Index);
+        _alt[b.Index] = default;
+        InvalidateIntrinsicBelow(b);
+    }
+
+    private void InvalidateIntrinsicBelow(Box b)
     {
         int depth = 0;
         Box n = b;
         while (!n.IsNull)
         {
-            _minContent[n.Index] = double.NaN;
-            _maxContent[n.Index] = double.NaN;
-            if (n.Index < _minInner.Length)
+            if (n.Index != b.Index)
             {
-                _minInner[n.Index] = double.NaN;
-                _maxInner[n.Index] = double.NaN;
+                _lost[n.Index] |= !double.IsNaN(_minContent[n.Index]);
+                DropSizes(n.Index);
+                _alt[n.Index] = default;
             }
 
             if (!n.FirstChild.IsNull)
@@ -803,7 +1119,7 @@ public sealed partial class BlockLayoutEngine
     private void ColumnRepeatBounds(in ComputedValues v, int boxIndex, out double min, out double max)
     {
         double ph = FixedPadding(boxIndex, in v);
-        double pv = v.BorderTopWidth + v.BorderBottomWidth + Pad(v.PaddingTop, 0) + Pad(v.PaddingBottom, 0);
+        double pv = v.BorderTopWidth + v.BorderBottomWidth + BlockPad(v.PaddingTop, 0) + BlockPad(v.PaddingBottom, 0);
         min = v.MinWidth.Kind == LengthKind.Px ? Math.Max(0, v.BoxSizing == BoxSizingKind.BorderBox ? v.MinWidth.Value - ph : v.MinWidth.Value) : double.NaN;
         max = v.MaxWidth.Kind == LengthKind.Px ? Math.Max(0, v.BoxSizing == BoxSizingKind.BorderBox ? v.MaxWidth.Value - ph : v.MaxWidth.Value) : double.NaN;
         if (v.AspectRatio > 0 && v.Width.Kind == LengthKind.Auto)
@@ -1301,16 +1617,16 @@ public sealed partial class BlockLayoutEngine
             cx.GutB = gutB;
             cx.BpL = iv.BorderLeftWidth + Pad(iv.PaddingLeft, basis) + gutL;
             cx.BpR = iv.BorderRightWidth + Pad(iv.PaddingRight, basis) + gutR;
-            cx.BpT = iv.BorderTopWidth + Pad(iv.PaddingTop, basis);
-            cx.BpB = iv.BorderBottomWidth + Pad(iv.PaddingBottom, basis) + gutB;
+            cx.BpT = iv.BorderTopWidth + BlockPad(iv.PaddingTop, basis);
+            cx.BpB = iv.BorderBottomWidth + BlockPad(iv.PaddingBottom, basis) + gutB;
             // Start and end here are in the order of the shared tracks, which is the direction of the grid that owns them.
             bool ownerRtl = s0 ? L.Ctx[parent.Owner0].Rtl : cx.Rtl;
             cx.S0 = ownerRtl ? mr + cx.BpR : ml + cx.BpL;
             cx.E0 = ownerRtl ? ml + cx.BpL : mr + cx.BpR;
-            cx.S1 = MarginPx(iv.MarginTop, basis) + cx.BpT;
-            cx.E1 = MarginPx(iv.MarginBottom, basis) + cx.BpB;
+            cx.S1 = BlockMargin(iv.MarginTop, basis) + cx.BpT;
+            cx.E1 = BlockMargin(iv.MarginBottom, basis) + cx.BpB;
             cx.PadL = iv.BorderLeftWidth + Pad(iv.PaddingLeft, basis);
-            cx.PadT = iv.BorderTopWidth + Pad(iv.PaddingTop, basis);
+            cx.PadT = iv.BorderTopWidth + BlockPad(iv.PaddingTop, basis);
             cx.CW = double.NaN;
             cx.CH = double.NaN;
             cx.MinCH = 0;

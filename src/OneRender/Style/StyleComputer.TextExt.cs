@@ -87,6 +87,65 @@ internal sealed partial class StyleComputer
             case PropertyId.MarginTrim:
                 return ParseMarginTrim(v);
 
+            case PropertyId.ForcedColorAdjust:
+            {
+                // CSS Color Adjust 1 section 3.1: auto | none | preserve-parent-color.
+                if (!Word(v, TextExt.ForcedColorAdjustWords, out int fca))
+                {
+                    return false;
+                }
+
+                _r.Ext.ForcedColorAdjust = (byte)fca;
+                return true;
+            }
+
+            case PropertyId.Interactivity:
+            {
+                // CSS UI 4 section 6.3: auto | inert.
+                if (!Word(v, ["auto", "inert"], out int iv))
+                {
+                    return false;
+                }
+
+                _r.Ext.InteractivityInert = iv == 1;
+                return true;
+            }
+
+            case PropertyId.AppRegion:
+            {
+                if (!Word(v, TextExt.AppRegionWords, out int region))
+                {
+                    return false;
+                }
+
+                _r.Ext.AppRegion = (byte)region;
+                return true;
+            }
+
+            case PropertyId.Resize:
+            {
+                // CSS UI 4 section 5.1: none | both | horizontal | vertical | block | inline.
+                if (!Word(v, TextExt.ResizeWords, out int resize))
+                {
+                    return false;
+                }
+
+                _r.Ext.Resize = (byte)resize;
+                return true;
+            }
+
+            case PropertyId.UserSelect:
+            {
+                // CSS UI 4 section 6.1: auto | text | none | contain | all. The computed value is the specified keyword.
+                if (!Word(v, TextExt.UserSelectWords, out int us))
+                {
+                    return false;
+                }
+
+                _r.Ext.UserSelect = (byte)us;
+                return true;
+            }
+
             case PropertyId.ContainerType:
             {
                 // CSS Containment 3 section 3.1: normal | [ size | inline-size ] || scroll-state. scroll-state only matters to queries.
@@ -269,6 +328,8 @@ internal sealed partial class StyleComputer
                 return ParseFontFeatureText(FontFeatureSet.Numeric, v);
             case PropertyId.FontVariantEastAsian:
                 return ParseFontFeatureText(FontFeatureSet.EastAsian, v);
+            case PropertyId.FontVariantEmoji:
+                return ParseFontFeatureText(FontFeatureSet.Emoji, v);
             case PropertyId.FontVariantAlternates:
                 return ParseFontFeatureText(FontFeatureSet.Alternates, v);
             case PropertyId.FontVariantPosition:
@@ -310,6 +371,28 @@ internal sealed partial class StyleComputer
                     return false;
                 }
 
+                return true;
+            }
+            case PropertyId.WebkitBoxAlign:
+            {
+                if (!Word(v, ["stretch", "start", "center", "end", "baseline"], out int ba))
+                {
+                    return false;
+                }
+
+                _r.Ext.BoxAlign = (byte)ba;
+                return true;
+            }
+
+            case PropertyId.FlexLineCount:
+            {
+                // Flexbox 2 section 6.1: <integer [1,∞]>.
+                if (!SinglePart(v, out ComponentValue lc) || lc.Kind != ComponentValueKind.Token || lc.Token.Kind != CssTokenKind.Number || double.IsInfinity(lc.Token.NumberValue) || lc.Token.NumberValue != Math.Floor(lc.Token.NumberValue) || lc.Token.NumberValue < 1)
+                {
+                    return false;
+                }
+
+                _r.Ext.FlexLineCountM1 = (int)Math.Min(lc.Token.NumberValue, 1_000_000) - 1;
                 return true;
             }
             case PropertyId.MathStyle:
@@ -395,6 +478,10 @@ internal sealed partial class StyleComputer
 
             case PropertyId.TextAutospace:
                 return ParseAutospace(v);
+            case PropertyId.TextSpacingTrim:
+                return ParseSpacingTrim(v);
+            case PropertyId.TextFit:
+                return ParseTextFit(v);
 
             case PropertyId.HangingPunctuation:
                 return ParseHangingPunctuation(v);
@@ -529,6 +616,69 @@ internal sealed partial class StyleComputer
         return true;
     }
 
+    // CSS Text 4 section 8.6: text-spacing-trim, one keyword.
+    private bool ParseSpacingTrim(ComponentValueList v)
+    {
+        for (int i = 0; i < SpacingTrims.Names.Length; i++)
+        {
+            if (IsWord(v, SpacingTrims.Names[i]))
+            {
+                _r.Ext.SpacingTrim = (byte)i;
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    // CSS Text 5 section 1.1: none | [ grow | shrink ] [ consistent | per-line | per-line-all ]? <percentage>?, in that order.
+    private static readonly string[] TextFitKinds = ["grow", "shrink"];
+    private static readonly string[] TextFitScopes = ["consistent", "per-line", "per-line-all"];
+
+    private bool ParseTextFit(ComponentValueList v)
+    {
+        if (IsWord(v, "none"))
+        {
+            _r.Ext.TextFit = 0;
+            _r.Ext.TextFitLimit = 0;
+            return true;
+        }
+
+        int count = SplitParts(v);
+        if (count is < 1 or > 3 || !IsIdentPart(_parts[0], out ReadOnlySpan<char> first) || WordIndex(first, TextFitKinds) is not (>= 0 and var kind))
+        {
+            return false;
+        }
+
+        int at = 1, scope = 0;
+        if (at < count && IsIdentPart(_parts[at], out ReadOnlySpan<char> second) && WordIndex(second, TextFitScopes) is >= 0 and var s)
+        {
+            scope = s;
+            at++;
+        }
+
+        double limit = 0;
+        if (at < count)
+        {
+            if (!Len(ListOf(_parts[at]), LengthAllow.Percent, out Length percent) || percent.Kind != LengthKind.Percent || percent.Value < 0)
+            {
+                return false;
+            }
+
+            limit = percent.Value / 100;
+            at++;
+        }
+
+        if (at != count)
+        {
+            return false;
+        }
+
+        _r.Ext.TextFit = (byte)((kind + 1) | (scope << 2));
+        _r.Ext.TextFitLimit = limit;
+        return true;
+    }
+
     // CSS Inline 3 section 6.3: text-box-edge: auto | <text-edge>, where text-edge is [ text | cap | ex | ideographic | ideographic-ink ]
     // [ text | alphabetic | ideographic | ideographic-ink ]?. With one keyword, text and the ideographic ones name both edges; cap and ex
     // take the alphabetic baseline for the under edge.
@@ -647,6 +797,11 @@ internal sealed partial class StyleComputer
     private bool ParseFontFeatureText(int kind, ComponentValueList v)
     {
         string text = v.Raw.ToString().Trim();
+        if (kind == FontFeatureSet.Settings && text.Contains('(', StringComparison.Ordinal))
+        {
+            text = FoldMathNumbers(v);
+        }
+
         if (text.Length == 0 || !OneRender.Text.FontVariantParser.IsValid(kind, text))
         {
             return false;
@@ -654,6 +809,26 @@ internal sealed partial class StyleComputer
 
         _r.Ext.Features = (_r.Ext.Features ?? FontFeatureSet.Empty).With(kind, text);
         return true;
+    }
+
+    // A feature's value may be a calculation (CSS Values 4 section 10.9): an integer, rounded to the nearest one. A function that is not
+    // a number is left in place, so the value stays invalid.
+    private string FoldMathNumbers(ComponentValueList v)
+    {
+        var text = new System.Text.StringBuilder();
+        foreach (ComponentValue part in v)
+        {
+            if (part.Kind == ComponentValueKind.Function && TryMathNumber(part, out double n))
+            {
+                text.Append(Math.Floor(Math.Clamp(n, 0, int.MaxValue) + 0.5).ToString(System.Globalization.CultureInfo.InvariantCulture));
+            }
+            else
+            {
+                text.Append(part.Raw);
+            }
+        }
+
+        return text.ToString().Trim();
     }
 
     // CSS Box 4 section 3.3: margin-trim: none | [ block || inline ] | [ block-start || inline-start || block-end || inline-end ].

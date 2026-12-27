@@ -13,8 +13,9 @@ internal sealed partial class Fragmenter
     private const int MaxParallelFloats = 16;
     private int _parallelDone;
     private bool _gapForceGrow;
-    private readonly int[] _pfNode = new int[4096];
-    private readonly double[] _pfTop = new double[4096];
+    private const int MaxParallelDepth = 4096; // a power of two, so that doubling meets it
+    private int[] _pfNode = new int[16];
+    private double[] _pfTop = new double[16];
     private int[] _pfLater = new int[16];
 
     private bool TryParallelFloats(FragmentTree tree, in PlanInput inp)
@@ -37,7 +38,7 @@ internal sealed partial class Fragmenter
         }
 
         _t = tree;
-        _boxes = tree.Boxes;
+        UseBoxes(tree.Boxes);
         int root = inp.Frag;
         double stripOrigin = -inp.ContentTop;
         // Walk the strip with an explicit stack for floats as wide as a column that start where a fragmentainer does.
@@ -72,8 +73,14 @@ internal sealed partial class Fragmenter
                     continue;
                 }
 
-                if (b.Context is FormattingContext.Block or FormattingContext.FlowRoot && !IsAbsolute(b) && sp < _pfNode.Length)
+                if (b.Context is FormattingContext.Block or FormattingContext.FlowRoot && !IsAbsolute(b) && sp < MaxParallelDepth)
                 {
+                    if (sp == _pfNode.Length)
+                    {
+                        Array.Resize(ref _pfNode, sp * 2);
+                        Array.Resize(ref _pfTop, sp * 2);
+                    }
+
                     _pfNode[sp] = c;
                     _pfTop[sp++] = top;
                 }

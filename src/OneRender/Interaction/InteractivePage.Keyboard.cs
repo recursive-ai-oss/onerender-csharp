@@ -15,6 +15,63 @@ public sealed partial class InteractivePage
     /// <returns>What happened.</returns>
     public InputOutcome HandleKey(in KeyInput input, CancellationToken cancellationToken = default)
     {
+        if (!_deferredChange.IsNull && input.Down)
+        {
+            FireDeferredChange();
+        }
+
+        if (!_deferredSelect.IsNull && input.Down)
+        {
+            FireDeferredSelect();
+        }
+
+        // Like a pointer input: a listener's commit renumbers the page, and the key's own default action still holds nodes of the numbering it started with.
+        _holdReplaced++;
+        InputOutcome result;
+        try
+        {
+            result = HandleKeyCore(in input, cancellationToken);
+        }
+        finally
+        {
+            if (--_holdReplaced == 0 && _events.Depth == 0)
+            {
+                _replacedInDispatch.Clear();
+            }
+        }
+
+        SyncScrollControls(cancellationToken);
+        result |= TakeControlsOutcome();
+        if (!_deferredChange.IsNull && !input.Down)
+        {
+            FireDeferredChange();
+        }
+
+        if (!_deferredSelect.IsNull && !input.Down)
+        {
+            FireDeferredSelect();
+        }
+
+        return result;
+    }
+
+    // HTML §4.10.5.2 queues the select event of a text control that took focus from the keyboard as a task, never inside the keydown that moved
+    // focus. It runs when the host says the input is over (DispatchQueuedEvents), and otherwise at the keyup: a host that sends the two
+    // together, with nothing between them, gets it after the keyup, as a browser does for a key pressed and released at once.
+    private Node _deferredSelect;
+
+    private void FireDeferredSelect()
+    {
+        Node n = Renode(_deferredSelect);
+        _deferredSelect = default;
+        if (!n.IsNull && _edit is not null && _editElement.Equals(n))
+        {
+            FireSimple("select", true, false, n, _lastTime);
+        }
+    }
+
+    private InputOutcome HandleKeyCore(in KeyInput input, CancellationToken cancellationToken)
+    {
         FlushPending();
         if (TryRouteKeyToFrame(in input, cancellationToken, out InputOutcome framed))
         {
@@ -40,22 +97,47 @@ public sealed partial class InteractivePage
             return InputOutcome.None;
         }
 
+        if (TryPopupHoldsKey(in input, cancellationToken, out InputOutcome held) || TryDataListHoldsKey(in input, cancellationToken, out held))
+        {
+            return held | FlushStates(cancellationToken);
+        }
+
         string key = input.Key ?? string.Empty;
         KeyboardEvent e = _ke.IsDispatching ? new KeyboardEvent("keydown") : _ke;
-        e.Reset(input.Down ? "keydown" : "keyup", true, true, input.Time);
+        bool cancelable = true;
+        if (DataListPickPending(in input))
+        {
+            cancelable = false;
+            _nonCancelableUp = true;
+        }
+        else if (!input.Down && _nonCancelableUp && key == "Enter")
+        {
+            cancelable = false;
+            _nonCancelableUp = false;
+        }
+
+        bool textFollows = input.Down && input.TextFollows && !input.IsComposing && IsTypedCharacter(key)
+            && ((input.Modifiers & (KeyModifiers.Control | KeyModifiers.Meta)) == 0 || (input.Modifiers & KeyModifiers.Alt) != 0 && (input.Modifiers & KeyModifiers.Meta) == 0);
+        if (input.Down)
+        {
+            _suppressText = false;
+        }
+
+        e.Reset(input.Down ? "keydown" : "keyup", true, cancelable, input.Time);
         e.Detail = 0;
         e.Key = key;
         e.Code = input.Code ?? string.Empty;
         e.Repeat = input.Repeat;
         e.IsComposing = input.IsComposing;
         e.Location = LocationOf(input.Code);
-        e.KeyCode = LegacyKeys.KeyCode(key, input.Code);
+        e.KeyCode = LegacyKeys.KeyCode(in input);
         e.CharCode = 0;
         e.Modifiers = input.Modifiers;
-        bool notCanceled = _events.Dispatch(e, EventTarget.Of(target));
+        bool notCanceled = _events.Dispatch(e, TargetOf(target));
         InputOutcome outcome = InputOutcome.None;
         if (!notCanceled)
         {
+            _suppressText = textFollows;
             return outcome | InputOutcome.DefaultPrevented | FlushStates(cancellationToken);
         }
 
@@ -71,21 +153,60 @@ public sealed partial class InteractivePage
             int charCode = key.Length == 1 ? key[0] : key == "Enter" ? 13 : 0;
             if (charCode != 0 && !FireKeyPress(target, in input, key, charCode))
             {
+                _suppressText = textFollows;
                 return outcome | InputOutcome.DefaultPrevented | FlushStates(cancellationToken);
             }
+        }
+
+        if (textFollows)
+        {
+            // The character arrives through InsertText; the key itself edits and activates nothing.
+            return outcome | FlushStates(cancellationToken);
         }
 
         bool plain = (input.Modifiers & (KeyModifiers.Control | KeyModifiers.Alt | KeyModifiers.Meta)) == 0;
         bool shift = (input.Modifiers & KeyModifiers.Shift) != 0;
         if (input.Down && plain && key == "Tab")
         {
+            if (TryPickerTab(!shift, cancellationToken, out InputOutcome tabOutcome))
+            {
+                return outcome | tabOutcome | FlushStates(cancellationToken);
+            }
+
+            if (TryMediaTab(!shift, out InputOutcome mediaTab))
+            {
+                return outcome | mediaTab | FlushStates(cancellationToken);
+            }
+
+            if (TryScrollPartTab(!shift, out InputOutcome partTab))
+            {
+                return outcome | partTab | FlushStates(cancellationToken);
+            }
+
+            _focusBackward = shift;
             outcome |= MoveFocus(!shift, cancellationToken);
+            _focusBackward = false;
             return outcome;
         }
 
         if (input.Down && plain && !shift && !_focused.IsNull && IsRadio(_focused) && IsRadioArrow(key))
         {
             return outcome | MoveRadio(key is "ArrowDown" or "ArrowRight", input.Time, cancellationToken) | FlushStates(cancellationToken);
+        }
+
+        if (TryMediaKey(in input, out InputOutcome mediaOutcome))
+        {
+            return outcome | mediaOutcome | FlushStates(cancellationToken);
+        }
+
+        if (TryPickerKey(in input, cancellationToken, out InputOutcome pickerOutcome))
+        {
+            return outcome | pickerOutcome | FlushStates(cancellationToken);
+        }
+
+        if (TryCloseRequest(in input, cancellationToken, out InputOutcome closeOutcome))
+        {
+            return outcome | closeOutcome | FlushStates(cancellationToken);
         }
 
         if (TryEditKey(in input, cancellationToken, out InputOutcome editOutcome))
@@ -98,7 +219,12 @@ public sealed partial class InteractivePage
             return outcome | hostOutcome | FlushStates(cancellationToken);
         }
 
-        if (input.Down && TrySelectKey(key, input.Modifiers, cancellationToken, out InputOutcome selectOutcome))
+        if (input.Down && TryCopyPageSelection(in input, out InputOutcome copyOutcome))
+        {
+            return outcome | copyOutcome | FlushStates(cancellationToken);
+        }
+
+        if (input.Down && TrySelectKey(key, input.ShortcutKey, input.Modifiers, cancellationToken, out InputOutcome selectOutcome))
         {
             return outcome | selectOutcome | FlushStates(cancellationToken);
         }
@@ -108,9 +234,19 @@ public sealed partial class InteractivePage
             return outcome | rangeOutcome | FlushStates(cancellationToken);
         }
 
-        if (plain && ActivationKey(key, input.Down, _focused))
+        if (TryScrollPartKey(in input, out InputOutcome partOutcome))
         {
-            outcome |= Activate(_focused, input.Time);
+            return outcome | partOutcome | FlushStates(cancellationToken);
+        }
+
+        // Enter and Space click whatever modifiers are held, and the click carries them, so that the host can open a new tab.
+        if (ActivationKey(key, input.Down, input.Repeat, _focused))
+        {
+            outcome |= Activate(_focused, input.Time, input.Modifiers);
+        }
+        else if (input.Down && key == "Enter" && PressesDefaultButtonOnEnter(_focused))
+        {
+            outcome |= PressDefaultButton(_focused, input.Time, input.Modifiers);
         }
         else if (input.Down && plain && !(!_focused.IsNull && FocusRules.IsTextEntry(_focused)))
         {
@@ -119,6 +255,9 @@ public sealed partial class InteractivePage
 
         return outcome | FlushStates(cancellationToken);
     }
+
+    // Set when a key whose text follows was cancelled: the next InsertText is that key's character and is dropped.
+    private bool _suppressText;
 
     private bool FireKeyPress(Node target, in KeyInput input, string key, int charCode)
     {
@@ -175,7 +314,7 @@ public sealed partial class InteractivePage
         for (int step = 1; step < group.Count; step++)
         {
             Node r = group[((at + (forward ? step : group.Count - step)) % group.Count)];
-            if (FocusRules.IsFocusable(r, _page.Styled))
+            if (IsFocusableNode(r))
             {
                 InputOutcome o = SetFocus(r, FocusReason.Keyboard, scroll: true);
                 return o | Activate(r, time);
@@ -200,22 +339,24 @@ public sealed partial class InteractivePage
         return root;
     }
 
-    // Enter on links, buttons and summaries activates on key down; Space on buttons and summaries on key up (HTML §4.10.5, §4.11.1).
-    private static bool ActivationKey(string key, bool down, Node focused)
+    // Enter on links, buttons and summaries activates on key down; Space on buttons and summaries on key up (HTML §4.10.5, §4.11.1). Which keys
+    // activate is the browser's choice: as in Chrome, a held Enter clicks a button again with every repeat, but follows a link only once.
+    private bool ActivationKey(string key, bool down, bool repeat, Node focused)
     {
         if (focused.IsNull)
         {
             return false;
         }
 
-        bool link = FocusRules.IsHtml(focused, "a") && FocusRules.HasAttribute(focused, "href");
-        bool button = FocusRules.IsHtml(focused, "button") || FocusRules.IsHtml(focused, "summary") || IsButtonInput(focused);
+        bool link = (FocusRules.IsHtml(focused, "a") && FocusRules.HasAttribute(focused, "href")) || FocusRules.IsSvgLink(focused);
+        bool button = FocusRules.IsHtml(focused, "button") || FocusRules.IsHtml(focused, "summary") || IsButtonInput(focused) || IsFileInput(focused) || IsColorInput(focused);
         if (key == "Enter" && down)
         {
-            return link || button;
+            return (link && !repeat) || button;
         }
 
-        return key == " " && !down && (button || IsCheckable(focused));
+        // Space on a radio button that is already checked does nothing, not even a click, as in Chrome.
+        return key == " " && !down && (button || (IsCheckable(focused) && !(IsRadio(focused) && IsChecked(focused))));
     }
 
     private static bool IsButtonInput(Node n)
@@ -234,9 +375,9 @@ public sealed partial class InteractivePage
         && (t.Equals("checkbox", StringComparison.OrdinalIgnoreCase) || t.Equals("radio", StringComparison.OrdinalIgnoreCase));
 
     // A keyboard-synthesized click has no pointer position (detail 0), as HTML's "fire a synthetic pointer event" says.
-    private InputOutcome Activate(Node target, double time)
+    private InputOutcome Activate(Node target, double time, KeyModifiers modifiers = KeyModifiers.None)
     {
-        var p = new PointerInput { Action = PointerAction.Up, X = 0, Y = 0, Button = 0, Buttons = MouseButtons.None, Time = time };
+        var p = new PointerInput { Action = PointerAction.Up, X = 0, Y = 0, Button = 0, Buttons = MouseButtons.None, Modifiers = modifiers, Time = time };
         PointerEvent e = _pc.IsDispatching ? new PointerEvent("click", true, true) : _pc;
         e.Reset("click", true, true, time);
         FillMouse(e, in p, 0, default);
@@ -270,7 +411,7 @@ public sealed partial class InteractivePage
 
         // Start from the focused element, else from the last place the user pressed, else from the viewport.
         Node from = !_focused.IsNull ? _focused : _navigationStart;
-        int start = from.IsNull ? -1 : FragmentIndexOf(from);
+        int start = from.IsNull ? -1 : ScrollFragmentOf(from);
         return ScrollChain(start, dx, dy, page, SnapKind.Directional) ? InputOutcome.Scrolled | RefreshHover() : InputOutcome.None;
     }
 }

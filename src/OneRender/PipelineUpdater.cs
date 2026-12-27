@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using OneRender.Layout;
 using OneRender.Tree;
 
@@ -40,8 +41,51 @@ internal sealed class PipelineUpdater
 
     public int ReusedSubtrees => _engine.ReusedSubtrees;
 
+    /// <summary>How many layouts were done on one contained subtree instead of the page.</summary>
+    internal int ContainedLayouts => _engine.ContainedLayouts;
+
+    /// <summary>How many item measurements kept from earlier layouts were made again because nothing said which question they answered (a diagnostic for tests).</summary>
+    internal int MeasuredAgain => _engine.MeasuredAgain;
+
+    /// <summary>How many spare fragment trees the layout holds for laying out one box alone (a diagnostic for tests).</summary>
+    internal int SpareTrees => _engine.SpareTrees;
+
+    /// <summary>How many of those gave their box another outer size, with the boxes around it moved and resized without a layout of their own.</summary>
+    internal int ShiftedLayouts => _engine.ShiftedLayouts;
+
+    /// <summary>How many layouts added or dropped rows of a container in place.</summary>
+    internal int StructuralLayouts => _engine.StructuralLayouts;
+
+    /// <summary>Why the last table laid out was not remembered for row edits.</summary>
+
+    /// <summary>Where the last windowed regeneration of boxes gave up.</summary>
+    internal int WindowDecline => Boxes.WindowDecline;
+
+    /// <summary>Why the last attempt at laying out rows of a table alone gave up.</summary>
+    internal string? TableRefusal => _engine.TableRefusal;
+
+    /// <summary>How many layouts wrote rows of a long table in place.</summary>
+    internal int TableRowLayouts => _engine.TableRowLayouts;
+
+    /// <summary>Why the last attempt at laying out one contained subtree gave up.</summary>
+    internal string? ContainedRefusal => _engine.ContainedRefusal;
+
+    /// <summary>Why the last layout that started at the changed boxes left the change to the page; <c>None</c> when it did not, or when none started there.</summary>
+    internal BlockLayoutEngine.Why FromChangeRefusal => _engine.LastWhy;
+
+    /// <summary>The numbers that say which condition made the last attempt to lay out a block of another size give up.</summary>
+    internal string ContainedRefusalDetail => _engine.ContainedRefusalDetail;
+
+    /// <summary>Frees what the next layout would reuse; that layout then runs in full.</summary>
+    internal void TrimMemory() => _engine.ReleaseReuseState();
+
     /// <summary>How the last layout differs from the one before it; valid right after <see cref="UpdateBoxesAndLayout"/> reported <see cref="FlushWork.Relaid"/>.</summary>
     internal LayoutDelta LayoutDelta => _engine.Delta;
+
+    internal FragmentTree? ReplacedTree => _engine.ReplacedTree;
+
+    /// <summary>What the last <see cref="UpdateBoxesAndLayout"/> did.</summary>
+    internal FlushWork LastWork { get; private set; }
 
     public bool NeedsFlush => _dirtyAll || _boxesStale || Styled.HasPending;
 
@@ -78,6 +122,11 @@ internal sealed class PipelineUpdater
 
     /// <summary>Makes the next <see cref="UpdateBoxesAndLayout"/> generate the boxes again (style rows were rewritten under their ids).</summary>
     public void InvalidateBoxes() => _boxesStale = true;
+
+    private (HashSet<string> Families, int VersionBefore)? _fontChange;
+
+    // Faces came or went: the next update lays out again the text set in these families and keeps the rest of the layout before.
+    internal void ChangeFonts(HashSet<string> families, int versionBefore) => _fontChange = (families, versionBefore);
 
     /// <summary>Recomputes the styles the pending changes reach (everything after a resize).</summary>
     public void Restyle()
@@ -116,7 +165,17 @@ internal sealed class PipelineUpdater
             }
             else
             {
-                switch (Boxes.ApplyChanges(cancellationToken))
+                BoxUpdate update = Boxes.ApplyChanges(cancellationToken);
+                if (_fontChange is { } fonts && update != BoxUpdate.Rebuilt)
+                {
+                    _engine.AcceptFontVersion(fonts.VersionBefore, _fonts.Catalog.Version);
+                    if (Boxes.MarkFontUsers(_fonts.Catalog, fonts.Families) > 0)
+                    {
+                        update = BoxUpdate.Patched;
+                    }
+                }
+
+                switch (update)
                 {
                     case BoxUpdate.Rebuilt:
                         work |= FlushWork.BoxesRebuilt | FlushWork.Relaid;
@@ -139,6 +198,8 @@ internal sealed class PipelineUpdater
             throw;
         }
 
+        _fontChange = null;
+        LastWork = work;
         Styled.ClearPending();
 
         // The one point where no style id is in flight: rows nothing refers to any more are freed for reuse.
@@ -146,9 +207,46 @@ internal sealed class PipelineUpdater
         return work;
     }
 
+    /// <summary>
+    /// Finishes an update in which images arrived and no box can have moved: the boxes take their new styles and are noted for paint, and
+    /// nothing is laid out. False, having done nothing, when the boxes have to be made again.
+    /// </summary>
+    internal bool TryUpdatePaintOnly(List<int>? images, List<int>? repainted)
+    {
+        if (_boxesStale)
+        {
+            return false;
+        }
+
+        Boxes.PatchImages(images, repainted);
+        LastWork = FlushWork.Restyled | FlushWork.BoxesPatched;
+        Styled.ClearPending();
+        Styled.Styles.ReclaimIfNeeded();
+        return true;
+    }
+
+    /// <summary>Notes boxes whose picture alone changed, for paint; after the update of the same change.</summary>
+    internal void Repaint(List<int> nodes)
+    {
+        Boxes.TouchNodes(nodes);
+        LastWork |= FlushWork.BoxesPatched;
+    }
+
+    /// <summary>Whether a box whose natural size changed still counts the same towards the content sizes around it.</summary>
+    internal bool KeepsIntrinsicSizes(int node)
+    {
+        int box = Boxes.BoxOfNode(node);
+        return box >= 0 && !_boxesStale && _engine.KeepsIntrinsicSizes(Boxes, box);
+    }
+
     public void LayoutAll(CancellationToken cancellationToken)
     {
         var input = new LayoutInput(Width, Height, _fonts) { Reuse = true, Scrollbars = Scrollbars };
+        if (_engine.TryLayoutContained(Boxes, in input, Fragments, cancellationToken))
+        {
+            return;
+        }
+
         _engine.Layout(Boxes, in input, Fragments, cancellationToken);
         Boxes.ClearDirty();
     }

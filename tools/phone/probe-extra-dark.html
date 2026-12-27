@@ -1,0 +1,79 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<style>:root{color-scheme:dark}
+body{margin:8px;font:16px Arial}
+.r{margin:6px 0;display:block}
+.r label{display:block;font-size:12px;color:#888}
+.line{margin:6px 0}
+.f{white-space:pre;margin:0}
+</style></head><body>
+<div class="r"><label>meter</label><meter id="m1" value="0.6"></meter> <meter id="m2" value="0.5" low="0.3" high="0.7" optimum="0.9"></meter> <meter id="m3" value="0.9" low="0.3" high="0.7" optimum="0.1"></meter> <meter id="m4" value="1"></meter> <meter id="m5" value="0"></meter></div>
+<div class="r"><label>progress</label><progress id="p1" value="40" max="100"></progress> <progress id="p2" value="100" max="100"></progress> <progress id="p3"></progress></div>
+<div class="r"><label>color</label><input id="c1" type="color" value="#3366cc"> <input id="c2" type="color" value="#3366cc" disabled> <input id="c3" type="color"></div>
+<div class="line">Inline <input id="t1" type="text" value="Hello"> then <select id="s1"><option>Free</option></select> and <button id="b1">Go</button> <input id="cb1" type="checkbox" checked> <input id="rd1" type="radio" checked> <input id="d1" type="date" value="2026-12-12"> <input id="pw" type="password" value="secret"> end</div>
+<div class="line"><input id="t2" type="text" value="Alone"></div>
+<div class="line">x<input id="t3" type="text" value="x">x<input id="s3" type="search" value="x">x</div>
+<div class="r"><label>range</label><input id="rg1" type="range" value="40"></div>
+<div class="r"><label>textarea</label><textarea id="ta1" rows="2">Hello</textarea></div>
+<p class="f" id="f1" style="font:11px system-ui">Dec 12, 2026 at 1:45 PM Hello Week 50, 2026 December 2026 no file selected</p>
+<p class="f" id="f2" style="font:11px -apple-system">Dec 12, 2026 at 1:45 PM Hello Week 50, 2026 December 2026 no file selected</p>
+<p class="f" id="f3" style="font:11px Arial">Dec 12, 2026 at 1:45 PM Hello Week 50, 2026 December 2026 no file selected</p>
+<p class="f" id="f4" style="font:16px system-ui">Dec 12, 2026 at 1:45 PM Hello Week 50 ●●●●●●</p>
+<p class="f" id="f5" style="font:16px Arial">Dec 12, 2026 at 1:45 PM Hello Week 50 ●●●●●●</p>
+<script>
+(function () {
+  var out = { page: location.pathname + location.search, dpr: devicePixelRatio, w: innerWidth, h: innerHeight, ua: navigator.userAgent };
+  function R(el) { var r = el.getBoundingClientRect(); return [r.x, r.y, r.width, r.height]; }
+  out.rows = {};
+  ['m1','m2','m3','m4','m5','p1','p2','p3','c1','c2','c3','t1','s1','b1','cb1','rd1','d1','pw','t2','t3','s3','rg1','ta1'].forEach(function (id) {
+    var e = document.getElementById(id), cs = getComputedStyle(e);
+    out.rows[id] = { rect: R(e), bg: cs.backgroundColor, bw: cs.borderTopWidth, bc: cs.borderTopColor, br: cs.borderTopLeftRadius, w: cs.width, h: cs.height, pad: cs.padding, mar: cs.margin, lh: cs.lineHeight, ff: cs.fontFamily, fs: cs.fontSize, va: cs.verticalAlign };
+  });
+  // Baselines: a zero-size inline-block at the end of a line sits on that line's baseline.
+  out.lines = [];
+  document.querySelectorAll('.line').forEach(function (d) {
+    var m = document.createElement('i'); m.style.cssText = 'display:inline-block;width:0;height:0';
+    d.appendChild(m); out.lines.push({ div: R(d), baseline: m.getBoundingClientRect().y });
+  });
+  // The strut: a line of text only, and each control alone on a line with a marker after it.
+  var kinds = ['text','password','search','date','time','number','email','checkbox','radio','range','color','file','button','submit'];
+  out.alone = {};
+  kinds.forEach(function (k) {
+    var d = document.createElement('div'); d.style.cssText = 'font:16px Arial;position:absolute;left:0;top:900px;white-space:nowrap';
+    var e = document.createElement(k === 'button' ? 'button' : 'input'); if (k === 'button') e.textContent = 'Go'; else { e.type = k === 'submit' ? 'submit' : k; if (k === 'text' || k === 'password' || k === 'search' || k === 'email') e.value = 'Hello'; }
+    var m = document.createElement('i'); m.style.cssText = 'display:inline-block;width:0;height:0';
+    d.appendChild(e); d.appendChild(m); document.body.appendChild(d);
+    out.alone[k] = { input: R(e), baseline: m.getBoundingClientRect().y, line: R(d) };
+    document.body.removeChild(d);
+  });
+  var t = document.createElement('div'); t.style.cssText = 'font:16px Arial;position:absolute;left:0;top:900px'; t.innerHTML = 'Hxg<i style="display:inline-block;width:0;height:0"></i>'; document.body.appendChild(t);
+  out.strut = { line: R(t), baseline: t.querySelector('i').getBoundingClientRect().y }; document.body.removeChild(t);
+  var lab = document.querySelector('.r label'); out.label = R(lab);
+  // Text widths: stacks at 100 px for every printable ASCII character, and strings at 11 px.
+  function W(font, text) { var s = document.createElement('span'); s.style.cssText = 'position:absolute;white-space:pre;visibility:hidden;font:' + font; s.textContent = text; document.body.appendChild(s); var w = s.getBoundingClientRect().width; document.body.removeChild(s); return w; }
+  var stacks = ['system-ui', '-apple-system', 'ui-sans-serif', 'Helvetica', 'Arial', 'sans-serif', 'BlinkMacSystemFont', '"SF Pro Text"', '"SF Pro Display"'];
+  out.chars = {}; out.strings = {};
+  var strs = ['Dec 12, 2026', '1:45 PM', 'Dec 12, 2026 at 1:45 PM', 'December 2026', 'Week 50, 2026', 'Choose File', 'no file selected', 'Hello', 'Free', 'Button', 'Submit', 'Disabled', 'query', 'Full name'];
+  stacks.forEach(function (st) {
+    var a = []; for (var c = 32; c < 127; c++) a.push(Math.round(W('100px ' + st, String.fromCharCode(c).repeat(10)) * 10) / 100);
+    out.chars[st] = a; out.strings[st] = {};
+    strs.forEach(function (s) { out.strings[st][s] = [W('11px ' + st, s), W('16px ' + st, s)]; });
+    out.strings[st].bullets = [W('11px ' + st, '\u25cf\u25cf\u25cf\u25cf\u25cf\u25cf'), W('11px ' + st, '\u2022\u2022\u2022\u2022\u2022\u2022')];
+    out.strings[st].asc = W('100px ' + st, 'x');
+  });
+  // The date input's width for different values.
+  out.dates = {};
+  ['', '2026-01-01', '2026-12-12', '2026-05-30', '2026-09-30', '2026-02-23'].forEach(function (v) {
+    var e = document.createElement('input'); e.type = 'date'; e.value = v; e.style.cssText = 'position:absolute;left:0;top:900px'; document.body.appendChild(e);
+    out.dates[v || 'empty'] = e.getBoundingClientRect().width; document.body.removeChild(e);
+  });
+  ['time:13:45', 'time:00:00', 'time:09:59', 'time:12:59', 'month:2026-12', 'month:2026-05', 'month:2026-09', 'week:2026-W50', 'datetime-local:2026-12-12T13:45'].forEach(function (kv) {
+    var p = kv.indexOf(':'), e = document.createElement('input'); e.type = kv.slice(0, p); e.value = kv.slice(p + 1); e.style.cssText = 'position:absolute;left:0;top:900px'; document.body.appendChild(e);
+    out.dates[kv] = e.getBoundingClientRect().width; document.body.removeChild(e);
+  });
+  var q = new URLSearchParams(location.search).get('f');
+  if (q) { var e = document.getElementById(q); if (e) e.focus(); }
+  fetch('/log?n=' + encodeURIComponent(location.pathname.replace('/', '') + '-' + (q || '')), { method: 'POST', body: JSON.stringify(out) });
+})();
+</script>
+</body></html>

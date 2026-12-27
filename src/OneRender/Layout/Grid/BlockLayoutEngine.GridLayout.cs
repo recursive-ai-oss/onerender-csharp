@@ -80,7 +80,8 @@ public sealed partial class BlockLayoutEngine
             ObserveScrollbarsAfterAbsolutes(cx.Frag);
             ref GCtx p = ref L.Ctx[cx.Parent];
             Box cbx = _boxes.Make(cx.Box);
-            bool clipX = cbx.Values.OverflowX != OverflowKind.Visible, clipY = cbx.Values.OverflowY != OverflowKind.Visible;
+            bool contains = cbx.Values.ContainsOverflow;
+            bool clipX = contains || cbx.Values.OverflowX != OverflowKind.Visible, clipY = contains || cbx.Values.OverflowY != OverflowKind.Visible;
             p.OvL = Math.Min(p.OvL, bb.X + (clipX ? 0 : l));
             p.OvT = Math.Min(p.OvT, bb.Y + (clipY ? 0 : t));
             p.OvR = Math.Max(p.OvR, bb.X + (clipX ? bb.Width : r));
@@ -143,21 +144,31 @@ public sealed partial class BlockLayoutEngine
     }
 
     /// <summary>Grid 2 §11.6: the first baseline is that of the first item in the first row (preferring baseline-aligned ones).</summary>
-    private double GridFirstBaseline(GridLevel L)
+    private double GridFirstBaseline(GridLevel L) => GridFirstBaseline(L, 0, 0);
+
+    /// <summary>
+    /// The first baseline of the grid context <paramref name="k"/>, from its own border box top. An item that is itself a grid
+    /// (a subgrid or a nested one) in the first row contributes the first baseline of its own first row (Grid 2 §11.6).
+    /// </summary>
+    private double GridFirstBaseline(GridLevel L, int k, int depth)
     {
-        ref GCtx cx = ref L.Ctx[0];
-        int best = -1;
+        ref GCtx cx = ref L.Ctx[k];
+        int best = -1, bestRank = 0;
         for (int i = 0; i < cx.ItemCount; i++)
         {
             ref GItem it = ref L.Item[cx.FirstItem + i];
-            if (it.O1 != 0 || it.Child >= 0 || it.Frag < 0)
+            if (it.Frag < 0 || (it.Child >= 0 && depth > 32))
             {
                 continue;
             }
 
-            if (best < 0 || (it.Baseline && !L.Item[best].Baseline))
+            // Grid 2 section 11.6: the first row with items gives the baseline; of its items those aligned on a baseline, first before last,
+            // and else the first in row-major grid order, which is by column and not by document order.
+            int rank = BaselineRank(in it, it.O1);
+            if (best < 0 || it.O1 < L.Item[best].O1
+                || (it.O1 == L.Item[best].O1 && (rank > bestRank || (rank == bestRank && it.O0 < L.Item[best].O0))))
             {
-                best = cx.FirstItem + i;
+                (best, bestRank) = (cx.FirstItem + i, rank);
             }
         }
 
@@ -167,8 +178,22 @@ public sealed partial class BlockLayoutEngine
         }
 
         ref GItem bi = ref L.Item[best];
-        double baseline = _out.BaselineOf(bi.Frag);
+        if (bi.Child >= 0)
+        {
+            // The nested grid's frag is its item's: its rows are measured from its own border box top.
+            double inner = GridFirstBaseline(L, bi.Child, depth + 1);
+            if (!double.IsNaN(inner))
+            {
+                return _out.BorderBoxOf(L.Ctx[bi.Child].Frag).Y + inner;
+            }
+
+            Rect cb = _out.BorderBoxOf(L.Ctx[bi.Child].Frag);
+            return cb.Y + cb.Height;
+        }
+
         Rect bb = _out.BorderBoxOf(bi.Frag);
+        double baseline = bestRank == 1 && !double.IsNaN(bi.MeasLastBase) ? bi.MeasLastBase
+            : WithinScroller(_boxes.Make(bi.Box), _out.BaselineOf(bi.Frag), bb.Height);
         if (double.IsNaN(baseline))
         {
             // CSS Align 3 §9.1: an item with no baseline of its own contributes one synthesized from its border box (its bottom edge).
@@ -177,6 +202,9 @@ public sealed partial class BlockLayoutEngine
 
         return bb.Y + baseline;
     }
+
+    // An item aligned on its last baseline shares it with the row it ends in, so it speaks for the first row only when it ends there.
+    private static int BaselineRank(in GItem it, int firstRow) => it.Baseline ? 2 : it.LastB && it.O1 + it.Span1 - 1 == firstRow ? 1 : 0;
 
     private void PlaceGridItem(GridLevel L, int ii)
     {
@@ -191,10 +219,10 @@ public sealed partial class BlockLayoutEngine
         int s1 = Math.Min(it.O1, Math.Max(0, ax1.Count - 1)), e1 = Math.Min(Math.Max(it.O1 + it.Span1, 1), ax1.Count);
         double areaTop = ax1.Count == 0 ? 0 : ax1.Start[s1];
         double areaH = ax1.Count == 0 ? 0 : Math.Max(0, ax1.End[Math.Max(e1 - 1, 0)] - areaTop);
-        double padV = v.BorderTopWidth + v.BorderBottomWidth + Pad(v.PaddingTop, aw) + Pad(v.PaddingBottom, aw);
+        double padV = v.BorderTopWidth + v.BorderBottomWidth + BlockPad(v.PaddingTop, aw) + BlockPad(v.PaddingBottom, aw);
         double padH = v.BorderLeftWidth + v.BorderRightWidth + Pad(v.PaddingLeft, aw) + Pad(v.PaddingRight, aw);
         bool sub1 = it.Child >= 0 && L.Ctx[it.Child].Sub1;
-        double mt = MarginPx(v.MarginTop, aw), mb = MarginPx(v.MarginBottom, aw);
+        double mt = BlockMargin(v.MarginTop, aw), mb = BlockMargin(v.MarginBottom, aw);
         bool mtAuto = v.MarginTop.IsAuto, mbAuto = v.MarginBottom.IsAuto;
         double basisH = Math.Max(0, areaH - it.ES1 - it.EE1);
         double avail = Math.Max(0, basisH - mt - mb);
@@ -220,10 +248,10 @@ public sealed partial class BlockLayoutEngine
             a = a switch { AlignKind.FlexStart => AlignKind.End, AlignKind.FlexEnd => AlignKind.Start, _ => a };
         }
 
-        if (a is AlignKind.SelfStart or AlignKind.SelfEnd && OppositeBlockFlow(v.Frame, v.OwnFrame))
+        if (a is AlignKind.SelfStart or AlignKind.SelfEnd)
         {
-            // Box Alignment 3 §6.1: self-start is the start of the box's own writing mode, and a box whose blocks stack against the grid's has it at the grid's end.
-            a = a == AlignKind.SelfStart ? AlignKind.SelfEnd : AlignKind.SelfStart;
+            // Box Alignment 3 §6.1: self-start is the side where the box's own writing mode starts on this axis.
+            a = SelfFraction(a, in v, v.Frame, false, inlineAxis: false) == 0 ? AlignKind.Start : AlignKind.End;
         }
 
         it.A = a;
@@ -369,7 +397,7 @@ public sealed partial class BlockLayoutEngine
         {
             frag = _out.AddBox(parent, b, new Rect(localX + relDx, localY + relDy, it.W, h));
             _out.SetEdges(frag, new Insets(v.BorderTopWidth, v.BorderRightWidth, v.BorderBottomWidth, v.BorderLeftWidth),
-                new Insets(Pad(v.PaddingTop, aw), Pad(v.PaddingRight, aw), Pad(v.PaddingBottom, aw), Pad(v.PaddingLeft, aw)));
+                new Insets(BlockPad(v.PaddingTop, aw), Pad(v.PaddingRight, aw), BlockPad(v.PaddingBottom, aw), Pad(v.PaddingLeft, aw)));
             _out.SetBaseline(frag, double.NaN);
             ref GCtx child = ref L.Ctx[it.Child];
             child.Frag = frag.Index;
@@ -456,7 +484,13 @@ public sealed partial class BlockLayoutEngine
             }
 
             _out.SetBorderBox(frag, new Rect(localX + relDx, localY + relDy, it.W, h));
+            // CSS Overflow 3 §2.2: what an item clips or scrolls stays in it; only its border box counts for the grid.
             Rect ov = _out.OverflowOf(frag.Index);
+            if (b.Index != _vpSource)
+            {
+                ov = ClippedOverflow(in v, ov, it.W, h);
+            }
+
             double gL = Math.Min(0, ov.X), gT = Math.Min(0, ov.Y), gR = Math.Max(it.W, ov.X + ov.Width), gB = Math.Max(h, ov.Y + ov.Height);
             TransformOverflow(in v, it.W, h, ref gL, ref gT, ref gR, ref gB);
             cx.OvL = Math.Min(cx.OvL, localX + relDx + gL);
@@ -603,6 +637,58 @@ public sealed partial class BlockLayoutEngine
     }
 
 
+    // The place of each child box of a grid container among its siblings, for FollowsInTree. A stamp tells this call's entries from stale ones.
+    private int[] _childRank = new int[16];
+    private int[] _childRankStamp = new int[16];
+    private int _childRankCall;
+
+    private void RankChildBoxes(int container)
+    {
+        _childRankCall++;
+        int n = 0;
+        for (Box b = _boxes.Make(container).FirstChild; !b.IsNull; b = b.NextSibling)
+        {
+            if (b.Index >= _childRank.Length)
+            {
+                int size = Math.Max(b.Index + 1, _childRank.Length * 2);
+                Array.Resize(ref _childRank, size);
+                Array.Resize(ref _childRankStamp, size);
+            }
+
+            _childRank[b.Index] = ++n;
+            _childRankStamp[b.Index] = _childRankCall;
+        }
+    }
+
+    /// <summary>Whether box <paramref name="other"/> comes after box <paramref name="box"/> in tree order, for two children of the container ranked last.</summary>
+    private bool FollowsInTree(int other, int box)
+    {
+        if ((uint)other < (uint)_childRank.Length && (uint)box < (uint)_childRank.Length
+            && _childRankStamp[other] == _childRankCall && _childRankStamp[box] == _childRankCall)
+        {
+            return _childRank[other] > _childRank[box];
+        }
+
+        return other > box;
+    }
+
+    /// <summary>
+    /// Whether the sibling fragment paints after an absolutely positioned child box of the container ranked last: in order-modified
+    /// document order, where the positioned box counts as <c>order</c> 0 (Flexbox §5.4.1, Grid 2 §9).
+    /// </summary>
+    private bool PaintsAfterPositioned(int sibling, int box)
+    {
+        if ((FragmentKind)_out.KindOf(sibling) != FragmentKind.Box)
+        {
+            return false;
+        }
+
+        int other = _out.BoxOf(sibling);
+        ref readonly ComputedValues v = ref _boxes.Make(other).Values;
+        int order = v.Position is PositionKind.Absolute or PositionKind.Fixed ? 0 : v.Order;
+        return order > 0 || (order == 0 && FollowsInTree(other, box));
+    }
+
     private void QueueGridAbsolutes(GridLevel L, int k, int ni)
     {
         ref GCtx cx = ref L.Ctx[k];
@@ -622,6 +708,7 @@ public sealed partial class BlockLayoutEngine
         bool areaCb = cx.CbFrag == cx.Frag;
         Insets border = _out.BorderOf(cx.Frag);
         Insets padding = _out.PaddingOf(cx.Frag);
+        RankChildBoxes(cx.Box);
         for (int i = 0; i < cx.AbsCount; i++)
         {
             if (_absCount >= MaxAbsolute)
@@ -638,11 +725,11 @@ public sealed partial class BlockLayoutEngine
             }
 
             // CSS2 Appendix E: positioned boxes paint in tree order, so the placeholder stands before the first item that follows the box
-            // in the document, not after every item.
+            // in the document, not after every item. Box slots are reused by edits, so the order is the boxes' places among their siblings.
             int placeholder = _abs[_absCount - 1].Frag;
             for (int sib = _out.FirstChildOf(cx.Frag); sib >= 0 && sib != placeholder; sib = _out.NextSiblingOf(sib))
             {
-                if ((FragmentKind)_out.KindOf(sib) == FragmentKind.Box && _out.BoxOf(sib) > c.Index)
+                if (PaintsAfterPositioned(sib, c.Index))
                 {
                     _out.MoveBefore(placeholder, sib);
                     break;
@@ -650,7 +737,9 @@ public sealed partial class BlockLayoutEngine
             }
 
             ref readonly ComputedValues av = ref c.Values;
-            if (av.GridColumnStart.Kind == GridLineKind.Auto && av.GridColumnEnd.Kind == GridLineKind.Auto
+            // With the grid as its containing block, a box with no placement has the padding box for its area (Grid 2 §9.4), as the
+            // lines below give it.
+            if ((!areaCb || cx.LaneAxis >= 0) && av.GridColumnStart.Kind == GridLineKind.Auto && av.GridColumnEnd.Kind == GridLineKind.Auto
                 && av.GridRowStart.Kind == GridLineKind.Auto && av.GridRowEnd.Kind == GridLineKind.Auto)
             {
                 // Grid 2 §10.2: with no grid placement the static position is where the box would sit, aligned by its own alignment, in the container's content box.
@@ -661,8 +750,9 @@ public sealed partial class BlockLayoutEngine
                 s.AreaY = cx.PadT;
                 s.AreaW = double.IsNaN(cx.CW) ? 0 : cx.CW;
                 s.AreaH = double.IsNaN(cx.CH) ? 0 : cx.CH;
-                s.FracX = AbsFraction(in av, in cv, !cx.Swap, cx.Rtl);
-                s.FracY = AbsFraction(in av, in cv, cx.Swap, false);
+                s.FracX = SelfFraction(SelfAlign(in av, in cv, !cx.Swap, out _), in av, cv.OwnFrame, cx.Rtl, !cx.Swap);
+                s.FracY = SelfFraction(SelfAlign(in av, in cv, cx.Swap, out _), in av, cv.OwnFrame, false, cx.Swap);
+                AbsSafety(ref s, in cx, in av, in cv);
                 LanesReverseStatic(ref s, in cx, in av, in cv);
                 continue;
             }
@@ -686,16 +776,18 @@ public sealed partial class BlockLayoutEngine
                 e.AreaY = cx.PadT;
                 e.AreaW = w;
                 e.AreaH = double.IsNaN(cx.CH) ? 0 : cx.CH;
-                e.FracX = AbsFraction(in av, in gcv, !cx.Swap, cx.Rtl);
-                e.FracY = AbsFraction(in av, in gcv, cx.Swap, false);
+                e.FracX = SelfFraction(SelfAlign(in av, in gcv, !cx.Swap, out _), in av, gcv.OwnFrame, cx.Rtl, !cx.Swap);
+                e.FracY = SelfFraction(SelfAlign(in av, in gcv, cx.Swap, out _), in av, gcv.OwnFrame, false, cx.Swap);
+                AbsSafety(ref e, in cx, in av, in gcv);
                 LanesReverseStatic(ref e, in cx, in av, in gcv);
                 continue;
             }
 
             e.HasGridArea = true;
             e.StaticInArea = av.Position != PositionKind.Fixed && true;
-            e.FracX = AbsFraction(in av, in gcv, !cx.Swap, cx.Rtl);
-            e.FracY = AbsFraction(in av, in gcv, cx.Swap, false);
+            e.FracX = SelfFraction(SelfAlign(in av, in gcv, !cx.Swap, out _), in av, gcv.OwnFrame, cx.Rtl, !cx.Swap);
+            e.FracY = SelfFraction(SelfAlign(in av, in gcv, cx.Swap, out _), in av, gcv.OwnFrame, false, cx.Swap);
+            AbsSafety(ref e, in cx, in av, in gcv);
             LanesReverseStatic(ref e, in cx, in av, in gcv);
             double padL = cx.PadL - border.Left, padT = cx.PadT - border.Top;
             _ = padding;
@@ -762,58 +854,36 @@ public sealed partial class BlockLayoutEngine
             tz = double.IsNaN(t1) ? double.NaN : t1 - (cx.Sub1 ? cx.Org1 : 0);
     }
 
+    private static void AbsSafety(ref AbsEntry e, in GCtx cx, in ComputedValues child, in ComputedValues container)
+    {
+        SelfAlign(in child, in container, !cx.Swap, out AlignOverflowKind x);
+        SelfAlign(in child, in container, cx.Swap, out AlignOverflowKind y);
+        e.SafeX = x == AlignOverflowKind.Safe;
+        e.SafeY = y == AlignOverflowKind.Safe;
+        e.StartRight = cx.Rtl;
+    }
+
+    // CSS Box Alignment 3 section 6.1: self-start and self-end are the sides where the box's own writing mode and direction start and end,
+    // on whichever of the container's axes is aligned. The fraction is measured in the container's flow frame, which is not the frame the box's
+    // values are in when its containing block flows another way.
+    private static double SelfFraction(AlignKind k, in ComputedValues box, FlowFrame container, bool containerRtl, bool inlineAxis)
+    {
+        if (k is not (AlignKind.SelfStart or AlignKind.SelfEnd))
+        {
+            return StaticFraction(k, containerRtl, false, inlineAxis);
+        }
+
+        bool vertical = inlineAxis ? container != FlowFrame.HorizontalTb : container == FlowFrame.HorizontalTb;
+        // Whether the low end of the frame's axis is the page's top or left: lines of sideways-lr run up, blocks of vertical-rl run leftwards.
+        bool frameLow = inlineAxis ? container != FlowFrame.SidewaysLr : container != FlowFrame.VerticalRl;
+        bool startIsAtLow = StartIsLow(box.OwnFrame, box.Direction == DirectionKind.Rtl, vertical) == frameLow;
+        return startIsAtLow == (k == AlignKind.SelfStart) ? 0 : 1;
+    }
+
     /// <summary>
     /// Where along the free space of the alignment container a box lands (0 start, 1 end) for a self-alignment value. <c>self-start</c> and
     /// <c>self-end</c> follow the box's own direction, <c>right</c> and <c>left</c> are physical in the inline axis and act as <c>start</c> in the block axis.
     /// </summary>
-    /// <summary>
-    /// <see cref="StaticFraction"/> for a positioned child of a grid container: <c>self-start</c> and <c>self-end</c> of a box in the other
-    /// orientation than the container name the side its own inline (container block axis) or block (container inline axis) start lies on
-    /// (Box Alignment 3 §4.2). Fractions are in the container's logical axes.
-    /// </summary>
-    private static double AbsFraction(in ComputedValues child, in ComputedValues container, bool inlineAxis, bool containerRtl)
-    {
-        AlignKind k = SelfAlign(in child, in container, inlineAxis, out _);
-        bool childRtl = child.Direction == DirectionKind.Rtl;
-        FlowFrame cf = container.OwnFrame, bf = child.OwnFrame;
-        bool orthogonal = (cf == FlowFrame.HorizontalTb) != (bf == FlowFrame.HorizontalTb);
-        if (!orthogonal || k is not (AlignKind.SelfStart or AlignKind.SelfEnd))
-        {
-            return StaticFraction(k, containerRtl, inlineAxis && childRtl, inlineAxis);
-        }
-
-        bool start = k == AlignKind.SelfStart;
-        double f;
-        if (cf != FlowFrame.HorizontalTb)
-        {
-            // A horizontal box in a vertical container.
-            if (inlineAxis)
-            {
-                // The container's inline axis runs down the page; the box's block start is its top.
-                f = cf == FlowFrame.SidewaysLr ? 1 : 0;
-                f = containerRtl ? 1 - f : f;
-            }
-            else
-            {
-                // The container's block axis is horizontal; the box's inline start is its left edge (right when rtl).
-                bool left = !childRtl;
-                f = left == (cf == FlowFrame.VerticalRl) ? 1 : 0;
-            }
-        }
-        else if (inlineAxis)
-        {
-            // A vertical box in a horizontal container: its block start is the right edge for vertical-rl, else the left.
-            f = bf == FlowFrame.VerticalRl ? 1 : 0;
-        }
-        else
-        {
-            bool top = (bf != FlowFrame.SidewaysLr) != childRtl;
-            f = top ? 0 : 1;
-        }
-
-        return start ? f : 1 - f;
-    }
-
     internal static double StaticFraction(AlignKind k, bool containerRtl, bool childRtl, bool inlineAxis = true) => k switch
     {
         AlignKind.End or AlignKind.FlexEnd or AlignKind.LastBaseline => containerRtl ? 0 : 1,
@@ -829,6 +899,18 @@ public sealed partial class BlockLayoutEngine
     // Grid 2 section 9: the outer lines of a subgrid lie inside its own border and padding, which the subgrid adds as extra margin to its first and last tracks.
     private static double EdgeInset(int rel, int subSpan, double insetStart, double insetEnd) =>
         subSpan < 0 ? 0 : rel == 0 ? insetStart : rel == subSpan ? -insetEnd : 0;
+
+    // Where the last track that takes room before line idx ends; a collapsed track takes none, and its gutters fold into one.
+    private static double HighEdge(GridAxis ax, int idx)
+    {
+        int t = idx - 1;
+        while (t > 0 && ax.Collapsed[t])
+        {
+            t--;
+        }
+
+        return ax.End[t];
+    }
 
     // laneGap: in a grid-lanes container a line past the explicit grid names a lane that exists only implicitly, and its line sits where that
     // lane would start, one gap after the last lane; a plain grid's last line (and an explicit one) is the end edge of the last track.
@@ -870,7 +952,7 @@ public sealed partial class BlockLayoutEngine
             int idx = rel + offset;
             if (own >= 0 && (subSpan < 0 || own <= subSpan) && idx >= 0 && idx <= n)
             {
-                p0 = (idx == n ? (n == 0 ? 0 : ax.End[n - 1] + (own > nameAx.Before + nameAx.Explicit ? laneGap : 0)) : ax.Start[idx]) + EdgeInset(rel, subSpan, insetStart, insetEnd);
+                p0 = (idx == n ? (n == 0 ? 0 : ax.End[n - 1] + (own > nameAx.Before + nameAx.Explicit ? laneGap : 0)) : mirrored && idx > 0 ? HighEdge(ax, idx) : ax.Start[idx]) + EdgeInset(rel, subSpan, insetStart, insetEnd);
             }
         }
 
@@ -881,10 +963,11 @@ public sealed partial class BlockLayoutEngine
             int idx = rel + offset;
             if (own >= 0 && (subSpan < 0 || own <= subSpan) && idx >= 0 && idx <= n)
             {
-                p1 = (idx == n ? (n == 0 ? 0 : ax.End[n - 1] + (own > nameAx.Before + nameAx.Explicit ? laneGap : 0)) : ax.Start[idx]) + EdgeInset(rel, subSpan, insetStart, insetEnd);
+                p1 = (idx == n ? (n == 0 ? 0 : ax.End[n - 1] + (mirrored && own > nameAx.Before + nameAx.Explicit ? laneGap : 0)) : !mirrored && idx > 0 ? HighEdge(ax, idx) : ax.Start[idx]) + EdgeInset(rel, subSpan, insetStart, insetEnd);
             }
         }
 
+        // The high edge of an area is where the track before its line ends, short of the gap after it; the low edge is where the next begins.
         if (mirrored)
         {
             // The box's start line sits at the far end of the shared tracks; hand them back in track order.
@@ -961,7 +1044,7 @@ public sealed partial class BlockLayoutEngine
             {
                 // Grid 3 §5: row lanes whose row tracks repeat to fill need the container's block size to know how many lanes there are,
                 // even when only the inline size is being measured.
-                double pv = b.Values.BorderTopWidth + b.Values.BorderBottomWidth + Pad(b.Values.PaddingTop, 0) + Pad(b.Values.PaddingBottom, 0);
+                double pv = b.Values.BorderTopWidth + b.Values.BorderBottomWidth + BlockPad(b.Values.PaddingTop, 0) + BlockPad(b.Values.PaddingBottom, 0);
                 ResolveHeights(in b.Values, double.NaN, pv, 0, 0, double.NaN, double.NaN, out double specH, out double minH, out double maxH, out _);
                 rc.CH = specH;
                 rc.MinCH = minH;

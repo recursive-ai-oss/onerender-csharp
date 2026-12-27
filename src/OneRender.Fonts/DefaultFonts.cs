@@ -56,6 +56,9 @@ public static class DefaultFonts
         ("monospace", Mono),
         ("system-ui", Sans),
         ("ui-sans-serif", Sans),
+        // The names Apple's browsers give the system UI font; without the Apple font these answer with the same stand-in as system-ui.
+        ("-apple-system", Sans),
+        ("blinkmacsystemfont", Sans),
         // The ui-* families are the platform UI faces; here they are the metric-compatible faces that differ from the page default
         // (Liberation Serif), so a page asking for one gets a visibly different face from one that names nothing.
         ("ui-serif", Caladea),

@@ -44,7 +44,7 @@ public enum FragmentTraits : byte
     /// <summary>The box continues in a later fragment in the block direction: the corners at its block end are square when <c>box-decoration-break</c> is <c>slice</c> (CSS Break 3 §5.4).</summary>
     BlockContinuesAfter = 16,
 
-    /// <summary>The box is hidden by <c>position-visibility</c> (CSS Anchor Positioning 1 §6.6): it keeps its place and size but neither paints nor takes hits, as if its <c>visibility</c> were hidden.</summary>
+    /// <summary>The box is hidden by <c>position-visibility</c> (CSS Anchor Positioning 1 §6.6), or comes after the clamp point of a <c>-webkit-line-clamp</c> box (CSS Overflow 4 §5.3.1): it keeps its place and size but neither paints nor takes hits, as if its <c>visibility</c> were hidden.</summary>
     Hidden = 32,
 }
 
@@ -125,6 +125,9 @@ public readonly struct GlyphRun
     // The run stands upright in a vertical line (CSS Writing Modes 4 section 5.1): its positions are those of a line turned a quarter turn,
     // and the glyphs are drawn unturned.
     internal bool Upright { get; init; }
+
+    // The pending fonts the run's text waits for: it is not painted while one of them is in its block period.
+    internal Text.FontWait? Wait { get; init; }
 }
 
 /// <summary>A handle to a fragment of a <see cref="FragmentTree"/>. Cheap to copy; valid until the tree is cleared.</summary>
@@ -187,6 +190,9 @@ public readonly struct Fragment : IEquatable<Fragment>
     /// the border box plus the boxes of descendants that extend beyond it. Equals the border box at its own origin until layout widens it.
     /// </summary>
     public Rect ScrollableOverflow => Tree!.OverflowOf(Index);
+
+    // The inline size of the grid area a grid item sits in; NaN when not recorded.
+    internal double GridAreaBasis => Tree!.GridAreaBasis(Index);
 
     /// <summary>For line fragments, the baseline's distance from the top of the line in px; 0 for other kinds.</summary>
     public double Baseline => Tree!.BaselineOf(Index);

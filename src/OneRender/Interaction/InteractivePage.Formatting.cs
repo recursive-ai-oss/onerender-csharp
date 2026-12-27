@@ -27,65 +27,7 @@ public sealed partial class InteractivePage
             throw new ArgumentOutOfRangeException(nameof(format));
         }
 
-        return HostFormatEdit(format, time <= 0 ? _lastTime : time, cancellationToken);
-    }
-
-    private InputOutcome HostFormatEdit(TextFormat format, double time, CancellationToken ct)
-    {
-        if (!TryHostContext(out HostCtx c) || HostIsPlain(c.HostNode))
-        {
-            return InputOutcome.None;
-        }
-
-        _lastTime = Math.Max(_lastTime, time);
-        _goalX = double.NaN;
-        string inputType = HostFormat.InputType(format);
-        MutableNode host = c.Host;
-        if (!FireHostInput("beforeinput", true, inputType, null, false, c.HostNode, time, TargetRangesFor(inputType, in c)))
-        {
-            return InputOutcome.DefaultPrevented | FlushStates(ct);
-        }
-
-        if (!TryHostContext(out c) || !c.Host.Equals(host))
-        {
-            return Flush(ct);
-        }
-
-        if (c.Collapsed)
-        {
-            return FlushStates(ct);
-        }
-
-        bool backward = c.Backward;
-        HostHistoryEntry? history = BeginHostHistory(host, inputType);
-        if (!HostFormat.Apply(_mutable!, host, format, c.Start, c.End, IsBlockMutable, out MutableNode first, out MutableNode last))
-        {
-            return FlushStates(ct);
-        }
-
-        InputOutcome outcome = InputOutcome.EditChanged | Flush(ct);
-        if (!first.IsNull && !last.IsNull)
-        {
-            int end = last.Data.Length;
-            if (backward)
-            {
-                SetBaseAndExtent(last, end, first, 0);
-            }
-            else
-            {
-                SetBaseAndExtent(first, 0, last, end);
-            }
-        }
-
-        _hostActivity = time;
-        EndHostHistory(history);
-        if (TryNodeOf(host, out Node hostNode) && !hostNode.IsNull)
-        {
-            FireHostInput("input", false, inputType, null, false, hostNode, time);
-        }
-
-        RefreshHostView(time, restart: true);
-        return outcome | InputOutcome.Relaid | RevealHostCaret() | FlushStates(ct);
+        return HostCommand(format.ToString().ToLowerInvariant(), string.Empty, time <= 0 ? _lastTime : time, out _, cancellationToken);
     }
 
     // Ctrl/Cmd+B, I and U in an editing host (UI Events / Input Events 2 §5: the keys the platform binds to the format commands).

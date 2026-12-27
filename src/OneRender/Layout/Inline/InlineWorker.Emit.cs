@@ -23,7 +23,8 @@ internal sealed partial class InlineWorker
     {
         int slot = style.Index & 255;
         int version = _fonts.Catalog.Version;
-        if (_mcStyle[slot] == style.Index && _mcVersion[slot] == version && _mcReset[slot] == StyleTable.ResetGeneration && style.Index != 0)
+        long generation = _boxes.Styled.Styles.Generation;
+        if (_mcStyle[slot] == style.Index && _mcVersion[slot] == version && _mcGeneration[slot] == generation && style.Index != 0)
         {
             a = _mcA[slot]; d = _mcD[slot]; gap = _mcGap[slot]; xh = _mcXh[slot];
             return;
@@ -34,7 +35,7 @@ internal sealed partial class InlineWorker
         xh = m.XHeight > 0 ? m.XHeight : v.FontSize * 0.5;
         _mcStyle[slot] = style.Index;
         _mcVersion[slot] = version;
-        _mcReset[slot] = StyleTable.ResetGeneration;
+        _mcGeneration[slot] = generation;
         _mcA[slot] = a; _mcD[slot] = d; _mcGap[slot] = gap; _mcXh[slot] = xh;
     }
 
@@ -58,12 +59,14 @@ internal sealed partial class InlineWorker
             double half = ((m.A - m.D) / 2) + (m.Size / 2);
             if (over == 2)
             {
-                double cap = _fonts.GetMetrics(in box.Values).CapHeight;
-                above = cap > 0 ? cap : m.Size * 0.7;
+                double cap = _fonts.GetMetrics(in box.Values).CapHeight * _fit;
+                // Cap and ex heights are measured from the alphabetic baseline, which lies Central below the baseline of upright and mixed
+                // vertical text (CSS Inline 3 section 3.2).
+                above = (cap > 0 ? cap : m.Size * 0.7) - m.Central;
             }
             else if (over == 3)
             {
-                above = m.XH;
+                above = m.XH - m.Central;
             }
             else if (over is 4 or 5)
             {
@@ -78,7 +81,7 @@ internal sealed partial class InlineWorker
 
         if (under == 2)
         {
-            below = 0;
+            below = m.Central;
         }
     }
 
@@ -164,10 +167,10 @@ internal sealed partial class InlineWorker
         Length lh = v.LineHeight;
         return lh.Kind switch
         {
-            LengthKind.Number => LayoutUnits.Floor(lh.Value * v.FontSize),
-            LengthKind.Px => LayoutUnits.Floor(lh.Value),
-            LengthKind.Percent => LayoutUnits.Floor(lh.Value / 100 * v.FontSize),
-            LengthKind.Calc => LayoutUnits.Floor(lh.Resolve(v.FontSize)),
+            LengthKind.Number => LayoutUnits.NumberLineHeight(lh.Value, v.FontSize),
+            LengthKind.Px => LayoutUnits.LengthLineHeight(lh.Value),
+            LengthKind.Percent => LayoutUnits.LengthLineHeight(lh.Value / 100 * v.FontSize),
+            LengthKind.Calc => LayoutUnits.LengthLineHeight(lh.Resolve(v.FontSize)),
             _ => a + d + gap, // normal
         };
     }
@@ -179,8 +182,20 @@ internal sealed partial class InlineWorker
     private void InitBoxMetrics(int b, bool isRoot)
     {
         Box bx = _boxes.Make(isRoot && _flOn ? _flRoot : b);
-        ref readonly ComputedValues v = ref bx.Values;
-        FontBox(in v, bx.Style, out double a, out double d, out double gap, out double xh);
+        ref readonly ComputedValues v = ref Fitted(in bx.Values);
+        double a, d, gap, xh;
+        if (_fit == 1)
+        {
+            FontBox(in v, bx.Style, out a, out d, out gap, out xh);
+        }
+        else
+        {
+            // The cache is by style, and these are metrics of the fitted size.
+            FontMetricsInfo scaled = _fonts.GetMetrics(in v);
+            RoundMetrics(scaled, out a, out d, out gap);
+            xh = scaled.XHeight > 0 ? scaled.XHeight : v.FontSize * 0.5;
+        }
+
         double l = LineHeightOf(in v, a, d, gap);
         ref BM m = ref _bm[b];
         m.Stamp = _stamp;
@@ -239,6 +254,8 @@ internal sealed partial class InlineWorker
         m.Shift = 0;
         m.Abs = 0;
         m.Parent = -1;
+        m.Texty = false;
+        m.Bare = _quirks && !isRoot && _boxes.Make(b).Kind == BoxKind.Inline && v.BorderLeftWidth == 0 && v.BorderRightWidth == 0 && v.PaddingLeft.Resolve(0) == 0 && v.PaddingRight.Resolve(0) == 0;
         if (_tn == _touched.Length)
         {
             Array.Resize(ref _touched, _tn * 2);
@@ -288,7 +305,8 @@ internal sealed partial class InlineWorker
                 shift = parent.D - (d + hb);
                 break;
             case VerticalAlignKind.Middle:
-                shift = -parent.XH / 2 - (d - a) / 2;
+                // The middle of the box with its half-leading, whose two halves differ where the top one was rounded down.
+                shift = -parent.XH / 2 - ((d + hb) - (a + hl)) / 2;
                 break;
             case VerticalAlignKind.Top:
                 mode = 1;
@@ -366,6 +384,7 @@ internal sealed partial class InlineWorker
         m = root;
         m.Stamp = _stamp;
         m.Parent = _container.Index;
+        m.Bare = false;
         AlignShift(in fv, l, root.A, root.D, root.HL, root.HB, ref root, out m.Mode, out m.Shift);
         m.Excl = m.Mode != 0 || root.Excl;
         m.ExclHard = m.Mode != 0 || root.ExclHard;
@@ -711,16 +730,21 @@ internal sealed partial class InlineWorker
                 bool textRow = FindRubyBaseRow(colFrag, out _, out _, out _, out double rowH) && rowH <= Math.Max(ob.A + ob.D + ob.HL + ob.HB, LineHeightOf(in av, ra, rd, rgap)) + 0.001;
                 double inset = !textRow || HoldsRubyColumn(colFrag) ? 0 : ra - (Math.Round(av.FontSize * 0.8 * dpr, MidpointRounding.AwayFromZero) / dpr);
                 double room = !textRow ? 0 : _lineFirst ? FirstLineRoom() : Math.Max(0, ob.HB);
-                RubyOverlap(_out.Make(el.Frag), ob.HL, Math.Max(0, ob.HB), inset, room, ref el);
+                RubyOverlap(_out.Make(el.Frag), ob.HL, ob.HB, inset, room, ref el);
+                FitUnderAnnotationBoxes(_out.Make(el.Frag));
             }
 
             double a = el.Base - el.Over, d = el.H - el.Base - el.Under;
             if (!_lineLast && el.RubyUnder > 0)
             {
-                // Browsers let an under annotation reach into the line that follows by the half-leading below the base: a line with more
-                // after it grows by the annotation less twice that half-leading, the last line of a block by the annotation less once
-                // (measured in Chrome 156 for line-heights 20, 24 and 30 px).
-                d -= Math.Min(el.RubyUnder, Math.Max(0, ob.HB));
+                // Browsers let an under annotation reach into the line that follows: that line's text starts above the annotation's bottom
+                // edge by how far the font's content area is taller than its em (a Liberation Sans 20 px content area is 22 px, so 2 px;
+                // Ahem's is exactly its em, so none), inside its own half-leading above the text. So a line with more after it grows by the
+                // annotation less the half-leading below the base (already taken off) and less that reach and half-leading. The last line of
+                // a block grows by the annotation less the half-leading below only. Measured in Chrome 156 at line-heights 20, 22, 24 and
+                // 30 px on 16 and 20 px Liberation Sans and on Ahem.
+                FontBox(in av, ab.Style, out double fa, out double fd, out _, out _);
+                d -= Math.Min(el.RubyUnder, Math.Max(0, ob.HL + Math.Max(0, fa + fd - av.FontSize)));
             }
             if (el.NoLine)
             {
@@ -760,7 +784,8 @@ internal sealed partial class InlineWorker
         for (int i = 0; noStrut && i < _pn; i++)
         {
             ref Piece q = ref _pc[i];
-            if (q.Owner == root && q.Kind is PK.Text or PK.Tab or PK.Hyphen or PK.Leader)
+            // CSS Overflow 4 section 4.2: a line whose whole content the block ellipsis displaced has a strut of the root inline box, whatever the document's mode.
+            if (q.Owner == root && q.Kind is PK.Text or PK.Tab or PK.Hyphen or PK.Leader or PK.Ellipsis)
             {
                 noStrut = false;
             }
@@ -784,10 +809,21 @@ internal sealed partial class InlineWorker
             noStrut = false;
         }
 
+        // Quirks §3.3: in the same modes an inline box without text of its own, and without a border or padding at its sides, does not
+        // count towards the line's height either (measured from Chrome 156).
+        for (int i = 0; _quirks && i < _pn; i++)
+        {
+            ref Piece q = ref _pc[i];
+            if (q.Kind is PK.Text or PK.Tab or PK.Hyphen or PK.Leader or PK.Ellipsis or PK.Br)
+            {
+                _bm[BmOf(q.Owner)].Texty = true;
+            }
+        }
+
         for (int i = 0; i < _tn; i++)
         {
             ref BM m = ref _bm[_touched[i]];
-            if (noStrut && _touched[i] == root)
+            if ((noStrut && _touched[i] == root) || (m.Bare && !m.Texty))
             {
                 continue;
             }
@@ -815,11 +851,10 @@ internal sealed partial class InlineWorker
         }
 
         rb = -minTop;
-        // CSS Inline 3 §4.2.3 leaves open where the rest of the line sits when a bottom-aligned box is taller than it. In horizontal text browsers
-        // grow the line upward for such a box (and downward for a top-aligned one), so the other boxes move down with the baseline;
-        // the vertical modes keep the rest of the line at the line-over side.
+        // CSS Inline 3 §4.2.3 leaves open where the rest of the line sits when a bottom-aligned box is taller than it. Browsers grow the line
+        // toward its over side for such a box (and toward its under side for a top-aligned one), so the other boxes move with the baseline.
         double rest = maxBottom - minTop;
-        if (double.IsFinite(rest) && tallBottom > rest && _container.Values.WritingMode == WritingModeKind.HorizontalTb)
+        if (double.IsFinite(rest) && tallBottom > rest)
         {
             rb += tallBottom - rest;
             rest = tallBottom;
@@ -904,6 +939,22 @@ internal sealed partial class InlineWorker
         // ---- alignment and justification (CSS Text 3 §7)
         double total = 0;
         int seps = 0;
+        int lastTab = -1;
+        for (int i = _pn - 1; i >= 0 && lastTab < 0; i--)
+        {
+            if (_pc[i].Kind == PK.Tab)
+            {
+                lastTab = i;
+            }
+        }
+
+        for (int i = 0; i < lastTab; i++)
+        {
+            // CSS Text 3 section 7.3 and 7.1: tab stops keep lining up when a line is justified, so a tab takes up whatever the text
+            // before it would have gained: only the separators after the last tab on the line expand.
+            _pc[i].Seps = 0;
+        }
+
         for (int i = 0; i < _pn; i++)
         {
             total += _pc[i].W;
@@ -937,6 +988,15 @@ internal sealed partial class InlineWorker
         }
 
         double hang = TrailingHang(total, lineW - indent, lastLine, ref seps, ta == 3);
+        if (hang > 0)
+        {
+            ResetHangLevels(baseRtl);
+        }
+
+        if (ta == 3)
+        {
+            CloseLineToExpansion(ref seps);
+        }
 
         double regionLeft = baseRtl ? 0 : indent;
         double regionW = lineW - indent;
@@ -967,21 +1027,25 @@ internal sealed partial class InlineWorker
         // The hanging glyphs lie outside the aligned content: on the left, that is the line's start in left-to-right text and its end otherwise.
         x0 -= baseRtl ? hangEnd : hangStart;
         bool hangInMarker = false;
+        bool hangRtlRun = false;
         for (int i = _pn - 1; i >= 0 && hang > 0; i--)
         {
             if (_pc[i].Kind != PK.Close)
             {
                 hangInMarker = (_boxes.Make(_pc[i].Owner).Flags & BoxTraits.RichMarker) != 0;
+                hangRtlRun = (_pc[i].Level & 1) != 0 && baseRtl;
                 break;
             }
         }
 
-        if (baseRtl && hang > 0 && (hangInMarker || ta == 3))
+        _hangClipLeft = double.NegativeInfinity;
+        if (baseRtl && hang > 0 && (hangInMarker || ta == 3 || hangRtlRun))
         {
             // CSS Text 3 section 4.1.3 (the space after an inside marker) and CSS Text 4 section 4.3.2 (justified lines): a hanging space
             // lies past the line end, which in a right-to-left paragraph is its left; the content keeps its aligned place and the space
             // hangs outside it.
             x0 -= hang;
+            _hangClipLeft = x0 + hang; // the hanging spaces at the line's left end are not scrollable overflow
         }
 
         if (extra > 0)
@@ -1107,7 +1171,7 @@ internal sealed partial class InlineWorker
             }
         }
 
-        AddOverflow(x0, 0, Math.Max(0, Math.Min(x, _hangClip) - x0), lineH); // text that runs past the line end
+        AddOverflow(Math.Max(x0, _hangClipLeft), 0, Math.Max(0, Math.Min(x, _hangClip) - Math.Max(x0, _hangClipLeft)), lineH); // text that runs past the line end
         int cur = -1;
         Fragment curFrag = hold;
         double ox = _holdX, oy = _holdY;
@@ -1176,7 +1240,7 @@ internal sealed partial class InlineWorker
                         // CSS Overflow 3 section 2.2: what an inline-block overflows (text of a zero-width box, say) is scrollable overflow of its container too.
                         Rect aov = af.ScrollableOverflow;
                         ref readonly ComputedValues atv = ref _boxes.Make(el.Box).Values;
-                        if (atv.OverflowX == OverflowKind.Visible && atv.OverflowY == OverflowKind.Visible && !atv.HasPaintContainment && _boxes.Make(el.Box).Kind == BoxKind.Container && (_boxes.Make(el.Box).Flags & BoxTraits.CombinedText) == 0
+                        if (atv.OverflowX == OverflowKind.Visible && atv.OverflowY == OverflowKind.Visible && !atv.ContainsOverflow && _boxes.Make(el.Box).Kind == BoxKind.Container && (_boxes.Make(el.Box).Flags & BoxTraits.CombinedText) == 0
                             && (aov.X < 0 || aov.Y < 0 || aov.X + aov.Width > bb.Width || aov.Y + aov.Height > bb.Height))
                         {
                             AddOverflow(ax + aov.X, ay + aov.Y, aov.Width, aov.Height);
@@ -1215,7 +1279,8 @@ internal sealed partial class InlineWorker
                         }
                     }
 
-                    QueueAbs(in request, p.Elem, _lineX + p.X, _lineY, cbf, p.InkBefore, (p.Level & 1) == 0, sdx, _container.Values.OwnFrame == FlowFrame.HorizontalTb ? sdy : 0);
+                    // A static position on a line of vertical-lr is turned with the line, over side to the right, so its block shift is mirrored first.
+                    QueueAbs(in request, p.Elem, _lineX + p.X, _lineY, cbf, p.InkBefore, (p.Level & 1) == 0, sdx, _container.Values.OwnFrame == FlowFrame.VerticalLr ? -sdy : sdy, lineW);
                     break;
                 }
 
@@ -1324,8 +1389,10 @@ internal sealed partial class InlineWorker
         if (v.Ext.TextBoxTrim != 0)
         {
             TextEdge(bx, v.Ext.TextBoxOver, v.Ext.TextBoxUnder, in m, out double ea, out double ed);
-            ca = (v.Ext.TextBoxTrim & 1) != 0 ? ea : m.A;
-            cd = (v.Ext.TextBoxTrim & 2) != 0 ? ed : m.D;
+            // In vertical-lr the over side is the block-end side (CSS Writing Modes 4 section 7.5), so trim-start cuts the under edge.
+            bool swap = _container.Values.OwnFrame == FlowFrame.VerticalLr;
+            ca = (v.Ext.TextBoxTrim & (swap ? 2 : 1)) != 0 ? ea : m.A;
+            cd = (v.Ext.TextBoxTrim & (swap ? 1 : 2)) != 0 ? ed : m.D;
         }
 
         double top = m.Base - ca - bt - pt;
@@ -1338,7 +1405,7 @@ internal sealed partial class InlineWorker
         s.OriginY = top;
         if ((bx.Flags & BoxTraits.OutsideRichMarker) == 0)
         {
-            AddOverflow(minX, top, Math.Max(0, Math.Min(maxX, _hangClip) - minX), h);
+            AddOverflow(Math.Max(minX, _hangClipLeft), top, Math.Max(0, Math.Min(maxX, _hangClip) - Math.Max(minX, _hangClipLeft)), h);
         }
         else if (maxX > 0)
         {
@@ -1380,12 +1447,23 @@ internal sealed partial class InlineWorker
     // text, so its glyphs map to nothing. It is styled by the container and sits on the container's baseline.
     private void EmitEllipsis(in Piece p, Fragment parent, double ox, double oy)
     {
-        ShapedText? st = _ellShaped;
-        if (st is null)
+        // The string was shaped for both paragraph directions; the piece's own level (a plaintext block's paragraph) picks one.
+        ShapedText[]? runs = (p.Level & 1) != 0 ? _ellRunsR : _ellRunsL;
+        if (runs is null)
         {
             return;
         }
 
+        double off = 0;
+        for (int i = 0; i < runs.Length; i++)
+        {
+            EmitEllipsisRun(in p, parent, ox, oy, runs[i], off);
+            off += runs[i].Width;
+        }
+    }
+
+    private void EmitEllipsisRun(in Piece p, Fragment parent, double ox, double oy, ShapedText st, double off)
+    {
         ref BM ob = ref _bm[BmOf(p.Owner)];
         ReadOnlySpan<GlyphCluster> cls = st.Clusters;
         ReadOnlySpan<ShapedTextSegment> segs = st.Segments;
@@ -1398,7 +1476,7 @@ internal sealed partial class InlineWorker
             return;
         }
 
-        bool rtl = (_paraLevel & 1) != 0;
+        bool rtl = st.RightToLeft;
         int g0 = cls[0].GlyphStart;
         int g1 = cls[k - 1].GlyphStart + cls[k - 1].GlyphCount;
         int gn = g1 - g0;
@@ -1459,9 +1537,10 @@ internal sealed partial class InlineWorker
                 _gy.AsSpan(gs, ge - gs),
                 _gc.AsSpan(gs, ge - gs),
                 sg.Face.SyntheticBold,
-                sg.Face.SyntheticSlant);
+                sg.Face.SyntheticSlant,
+                wait: sg.Face.Wait);
             double ty = ob.Base - ob.A - oy;
-            Fragment tf = _out.AddText(parent, tb, 0, 0, new Rect(p.X + x0 - ox, ty, x1 - x0, ob.A + ob.D), run);
+            Fragment tf = _out.AddText(parent, tb, 0, 0, new Rect(p.X + off + x0 - ox, ty, x1 - x0, ob.A + ob.D), run);
             if (ob.Central != 0)
             {
                 _out.SetBaseline(tf, ob.Central);
@@ -1485,7 +1564,7 @@ internal sealed partial class InlineWorker
             return;
         }
 
-        ShapedText st = hyphen ? _fonts.Shape(hyphenText, in tb.Values, (el.Flags & EF.Rtl) != 0) : _shaped[p.Elem]!;
+        ShapedText st = hyphen ? _fonts.Shape(hyphenText, in Fitted(in tb.Values), (el.Flags & EF.Rtl) != 0) : _shaped[p.Elem]!;
         ReadOnlySpan<GlyphCluster> cls = st.Clusters;
         ReadOnlySpan<ShapedTextSegment> segs = st.Segments;
         ReadOnlySpan<int> ids = st.GlyphIds;
@@ -1521,24 +1600,34 @@ internal sealed partial class InlineWorker
         Ensure(ref _clx, vb - va + 1);
         double cx = 0;
         double yShift = ob.Abs;
+        TextJustifyKind justify = V(el.Box).TextJustify;
+        bool between = MayJustify();
         for (int v = va; v < vb; v++)
         {
             GlyphCluster cl = cls[v];
             byte fl = hyphen ? (byte)0 : _cf[el.Start + cl.TextStart];
-            double ex = hyphen ? el.Ls : SpacingAfter(in el, (rtl ? k - 1 - v : v) == k - 1, fl) + AutoAfter(in el, in cl);
+            double ex = hyphen ? el.Ls : SpacingAfter(in el, fl) + AutoAfter(in el, in cl);
             if ((fl & CfWordSep) != 0)
             {
-                ex += (el.Flags & EF.WsPercent) != 0 ? el.Ws * cl.Advance : el.Ws;
-                if (p.HangFrom1 == 0 || (rtl ? k - 1 - v : v) < p.HangFrom1 - 1)
-                {
-                    ex += sepExtra;
-                }
+                ex += el.Ws;
+            }
+
+            int logical = rtl ? k - 1 - v : v;
+            if (sepExtra != 0 && (p.HangFrom1 == 0 || logical < p.HangFrom1 - 1) && logical != p.NoExpand1 - 1 && Expands(in el, in cl, justify, between))
+            {
+                ex += sepExtra;
+            }
+
+            double trim = 0, shift = 0;
+            if (_hasTrim && !hyphen && (trim = TrimOf(in el, in cl)) != 0)
+            {
+                // The blank half is before an opening mark and on both sides of a centred one.
+                int cls0 = _tr[el.Start + cl.TextStart] & TrClassMask;
+                shift = cls0 == TrOpen ? -trim : cls0 == TrMiddle ? -trim / 2 : 0;
+                ex -= trim;
             }
 
             _clx[v - va] = cx;
-            // Spacing follows a character in its own reading direction, which puts it on the left of a right-to-left letter. A letter that
-            // is only reordered by a bidi override keeps its own left-to-right reading: its spacing stays on its right.
-            double shiftRtl = rtl && (hyphen || IsStrongRtl(_t[el.Start + cl.TextStart])) ? ex : 0;
             int srcOff = hyphen ? 0 : _src[el.Start + cl.TextStart];
             // The shaper's positions are floats counted from the start of the shaped text, so their rounding error grows with the distance and
             // differs between two markups that split the same text into different runs. Every glyph is placed from its cluster's exactly
@@ -1548,10 +1637,15 @@ internal sealed partial class InlineWorker
             {
                 int j = g - g0;
                 _gid[j] = ids[g];
-                _gx[j] = cx + shiftRtl + inCluster + offs[g];
+                _gx[j] = cx + inCluster + offs[g] + shift;
                 inCluster += advs[g];
                 _gy[j] = gys[g] + yShift;
                 _gc[j] = srcOff;
+            }
+
+            if (!hyphen && logical == p.Ca)
+            {
+                ex += LineStartKern(p.Elem, logical);
             }
 
             // Kerning with the text of the next inline box narrows or widens the box after the glyph, which stays at the box's start edge.
@@ -1583,6 +1677,14 @@ internal sealed partial class InlineWorker
             {
                 tmin = p.Ca;
                 tmax = p.Ca + 1;
+                // An automatic hyphen that falls at the end of a text box (a word that goes on in the next box) has no soft hyphen of its own to
+                // name: its range is the box's last character, so it never points past the text.
+                int boxLength = tb.Text.Length;
+                if (tmax > boxLength)
+                {
+                    tmin = Math.Max(0, boxLength - 1);
+                    tmax = boxLength;
+                }
             }
             else
             {
@@ -1593,6 +1695,20 @@ internal sealed partial class InlineWorker
                     int b = _src[el.Start + cl.TextStart + Math.Max(1, cl.TextLength) - 1] + 1;
                     tmin = Math.Min(tmin, a);
                     tmax = Math.Max(tmax, b);
+                }
+
+                // A word break opportunity of a wbr element is a zero width space that no text holds (HTML rendering, wbr): its box has
+                // no text, and the source offset it carries is that of the character before it, which may lie in another box or (after a
+                // forced break) in none. The characters it stands for are named by an empty range inside that box's own text.
+                int length = tb.Text.Length;
+                if (tmin < 0 || tmax > length)
+                {
+                    tmin = Math.Clamp(tmin, 0, length);
+                    tmax = Math.Clamp(tmax, tmin, length);
+                    for (int j = gs; j < ge; j++)
+                    {
+                        _gc[j] = Math.Clamp(_gc[j], 0, length);
+                    }
                 }
             }
 
@@ -1625,7 +1741,8 @@ internal sealed partial class InlineWorker
                 _gc.AsSpan(gs, ge - gs),
                 sg.Face.SyntheticBold,
                 sg.Face.SyntheticSlant,
-                sg.IsUpright);
+                sg.IsUpright,
+                sg.Face.Wait);
             double ty = ob.Base - ob.A - oy;
             Fragment tf = _out.AddText(parent, tb, tmin, tmax - tmin, new Rect(p.X + x0 - ox, ty, x1 - x0, ob.A + ob.D), run);
             if (ob.Central != 0)

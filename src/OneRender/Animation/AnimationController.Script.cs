@@ -12,6 +12,12 @@ internal sealed class ScriptKeyframe
     public EasingFunction? Easing;
     public AnimationComposite? Composite;
     public StyleDeclaration Declaration = new();
+
+    /// <summary>The custom properties the keyframe sets, as written.</summary>
+    public List<KeyValuePair<string, string>> Custom = [];
+
+    /// <summary>Every declaration as written, kept when one is flow-relative and so depends on the element's writing mode.</summary>
+    public List<KeyValuePair<string, string>>? Written;
 }
 
 internal sealed partial class AnimationController
@@ -315,6 +321,18 @@ internal sealed partial class AnimationController
 
     internal int NodeOf(int key) => NodeOfKey(key);
 
+    /// <summary>Lists the script animations whose element the page has not placed them on.</summary>
+    internal void CollectUnplaced(List<AnimationInstance> into)
+    {
+        foreach (TimedAnimation t in _registry)
+        {
+            if (t is AnimationInstance { IsScript: true, WaitingNode.IsNull: false } a)
+            {
+                into.Add(a);
+            }
+        }
+    }
+
     private int NodeOfKey(int key)
     {
         StyledTree? tree = _tree;
@@ -345,12 +363,11 @@ internal sealed partial class AnimationController
         if (key >= 0)
         {
             StyledNode n = tree.FindBySource(key);
-            if (n.IsNull)
+            index = n.IsNull ? tree.SvgMotionNodeOf(key) : n.Index;
+            if (index < 0)
             {
                 return -1;
             }
-
-            index = n.Index;
         }
         else
         {
@@ -366,6 +383,7 @@ internal sealed partial class AnimationController
     /// </summary>
     internal void Reconcile(TimedAnimation t)
     {
+        EffectsMayChange();
         if (t is AnimationInstance { IsScript: true } a)
         {
             if (IsRelevant(a))
@@ -414,6 +432,7 @@ internal sealed partial class AnimationController
     /// <summary>Tries to put a script animation into its element's effect list; false when the element is not in the styled tree.</summary>
     internal bool AttachScript(AnimationInstance a)
     {
+        EffectsMayChange();
         StyledTree? tree = _tree;
         int node = NodeOfKey(a.Key);
         if (tree is null || node < 0 || a.Attached)
@@ -450,6 +469,8 @@ internal sealed partial class AnimationController
         if (!e.HasRow)
         {
             e.Base = tree.Styles[tree.StyleOf(node)];
+            e.Cascaded = e.Base;
+            InheritAnimated(tree, node, ref e.Base, ref e.Base, false);
         }
 
         ResolveScriptTracks(tree, e, node, a);
@@ -463,6 +484,7 @@ internal sealed partial class AnimationController
     /// <summary>Builds the tracks of a script animation again after its keyframes changed.</summary>
     internal void RebuildScript(AnimationInstance a)
     {
+        EffectsMayChange();
         int node = NodeOfKey(a.Key);
         if (a.Attached && node >= 0 && _tree is not null && _effects.TryGetValue(a.Key, out ElementEffects? e))
         {
@@ -474,6 +496,7 @@ internal sealed partial class AnimationController
     /// <summary>Takes a script animation out of its element's effect list (it keeps its state and may attach again).</summary>
     internal void DetachScript(AnimationInstance a)
     {
+        EffectsMayChange();
         Unregister(a);
         if (!a.Attached)
         {
@@ -516,7 +539,6 @@ internal sealed partial class AnimationController
         }
 
         RebuildTouched(e);
-        BuildFollowers(tree, e, node);
         tree.ReplaceStyle(node, e.Row);
         if (!_active.Contains(e))
         {
@@ -524,6 +546,8 @@ internal sealed partial class AnimationController
         }
 
         SampleElement(e, Clock, true);
+        _followStamp++;
+        Refollow(tree, MarkOutermost(tree, node));
         AddChanged(node);
         foreach (int follower in e.FollowerNodes)
         {
@@ -598,6 +622,17 @@ internal sealed partial class AnimationController
         var declared = new bool[count * pc];
         for (int b = 0; b < count; b++)
         {
+            if (frames[b].Written is { } written)
+            {
+                var declaration = new StyleDeclaration();
+                foreach (KeyValuePair<string, string> v in written)
+                {
+                    declaration.TrySetFor(v.Key, v.Value, e.Base.WritingMode, e.Base.Direction == DirectionKind.Rtl);
+                }
+
+                frames[b].Declaration = declaration;
+            }
+
             source.Reset(frames[b].Declaration, fontSize, lineHeight);
             values[b] = table.ComputeDetached(source, parent, hasParent);
             for (int i = 0; i < pc; i++)
@@ -610,6 +645,8 @@ internal sealed partial class AnimationController
         }
 
         inst.KeyframeValues = values;
+        inst.ContainerW = e.Base.ContainerW;
+        inst.ContainerH = e.Base.ContainerH;
         var tracks = new List<PropertyTrack>();
         var offsets = new List<double>(count + 2);
         var idx = new List<int>(count + 2);
@@ -678,8 +715,18 @@ internal sealed partial class AnimationController
         }
 
         inst.Tracks = tracks.ToArray();
+        List<CustomFrame>? custom = null;
+        for (int b = 0; b < count; b++)
+        {
+            if (frames[b].Custom.Count > 0)
+            {
+                (custom ??= []).Add(new CustomFrame(frames[b].Offset, frames[b].Easing, frames[b].Composite ?? inst.Composite, frames[b].Custom));
+            }
+        }
+
+        inst.CustomTracks = custom is null ? [] : CustomTracksOf(custom);
         inst.Level = level;
-        inst.Compositor = level == MotionLevel.Compositor;
+        inst.Compositor = level == MotionLevel.Compositor && inst.CustomTracks.Length == 0;
     }
 
     // ------------------------------------------------------------------------------------------------------------ operations that touch the style
@@ -687,6 +734,7 @@ internal sealed partial class AnimationController
     /// <summary>Cancels a CSS animation or transition on behalf of script: the DOM cancel event of CSS fires, then the animation goes idle.</summary>
     internal void ScriptCancel(TimedAnimation a)
     {
+        EffectsMayChange();
         switch (a)
         {
             case TransitionInstance t when _effects.TryGetValue(t.Key, out ElementEffects? te):
@@ -748,7 +796,7 @@ internal sealed partial class AnimationController
 
         foreach (TimedAnimation t in _registry)
         {
-            if (t is AnimationInstance { IsScript: true, Attached: false } a && (keys is null || keys.Contains(a.Key)) && IsRelevant(a))
+            if (t is AnimationInstance { IsScript: true, Attached: false, WaitingNode.IsNull: true } a && (keys is null || keys.Contains(a.Key)) && IsRelevant(a))
             {
                 found.Add((2, a.Key, a.ListIndex, a.Order, a));
             }

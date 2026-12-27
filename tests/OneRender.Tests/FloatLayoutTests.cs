@@ -523,4 +523,20 @@ public class FloatLayoutTests
         Lay l = Run(sb.ToString());
         Assert.NotNull(l.F);
     }
+
+    // Chrome: an auto-width flow root beside a float takes the room left, whatever its content's min-content width, and only a minimum
+    // width moves it down; a start margin wider than the float places the border box at the margin.
+    [Fact]
+    public void AnAutoWidthFlowRootBesideAFloatShrinksToTheRoomAndItsContentOverflows()
+    {
+        const string Wide = "<div style='width:250px;height:10px'></div>";
+        Lay l = Run(
+            "<div class=b><div class=f></div><div id=a style='overflow:hidden'>" + Wide + "</div></div>" +
+            "<div class=b><div class=f></div><div id=m style='display:flow-root;min-width:250px;height:10px'></div></div>" +
+            "<div class=b><div style='float:left;width:30px;height:28px'></div><div id=s style='display:flow-root;margin-left:40px;height:20px'></div></div>",
+            ".b{width:300px;clear:both}.f{float:right;width:100px;height:30px}");
+        Assert.Equal((0, 0, 200), (l["a"].X, l["a"].Y, l["a"].Width));
+        Assert.Equal((0, 60, 300), (l["m"].X, l["m"].Y, l["m"].Width));
+        Assert.Equal((40, 260), (l["s"].X, l["s"].Width));
+    }
 }

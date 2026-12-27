@@ -90,6 +90,24 @@ public class PagedFragmentationTests
     }
 
     [Fact]
+    public void EveryPageOfALongRunOfBlocksTakesItsOwnName()
+    {
+        // Pages look for their first content in order; the search resumes where the page before found its own.
+        var body = new System.Text.StringBuilder();
+        for (int i = 0; i < 60; i++)
+        {
+            body.Append("<div class=").Append(i / 10 % 2 == 0 ? 'a' : 'b').Append(">x</div>");
+        }
+
+        PagedDocument d = Doc("div{height:260px}.a{page:one}.b{page:two}", body.ToString());
+        Assert.Equal(60, d.PageCount);
+        for (int i = 0; i < d.PageCount; i++)
+        {
+            Assert.Equal(i / 10 % 2 == 0 ? "one" : "two", d.GetPage(i).Name);
+        }
+    }
+
+    [Fact]
     public void PageBorderAndPaddingComeOutOfThePageArea()
     {
         // Paged Media 3 section 4.1: margin, border, padding, then the page area; vertical percentages refer to the page height.

@@ -51,10 +51,19 @@ public sealed class PagedOptions
     public bool ScriptingEnabled { get; init; } = true;
 
     /// <summary>
+    /// Whether the host runs the document's scripts. Default false, as the engine runs none: a <c>noscript</c> element is drawn like any other,
+    /// so the fallback content of a page that expects scripts shows. True makes <c>noscript</c> <c>display: none !important</c> (HTML §15.3.1).
+    /// </summary>
+    public bool HostRunsScripts { get; init; }
+
+    /// <summary>
     /// The width in CSS px of the unprintable edge of the sheet, which <c>page-margin-safety</c> (CSS Paged Media 3 section 7.6) reserves in the
     /// margins on the sheet's edges. Default 0: the property then changes nothing. Not finite or negative means 0; capped at 14,400.
     /// </summary>
     public double SafePrintableInset { get; init; }
+
+    /// <summary>The values the host gives <c>env()</c> in the document (CSS Environment Variables 1), such as the safe-area insets. The default is the engine's own.</summary>
+    public EnvironmentValues Environment { get; init; } = EnvironmentValues.Default;
 
     /// <summary>The most pages produced, 1 to 100,000. Past it the rest of the content stays on the last page and <see cref="PagedDocument.Truncated"/> is set. Default 100,000.</summary>
     public int MaxPages { get; init; } = 100_000;
@@ -280,6 +289,8 @@ public sealed partial class PagedDocument
             DevicePixelRatio = 1,
             Layout = options.Layout,
             ScriptingEnabled = options.ScriptingEnabled,
+            HostRunsScripts = options.HostRunsScripts,
+            Environment = options.Environment,
             PrintMedia = true,
             DeferRootFlowMap = true,
             // Media queries see the default page area, not the size an @page rule picks, so a rule that sets the size cannot change
@@ -431,6 +442,8 @@ public sealed partial class PagedDocument
 
         var result = new PagedDocument(options, page, styles, rules, pages, pr.Truncated, firstRight, cw, strideWidth);
         result._rootHidden = rootHidden;
+        result._fragmentsLimited = pr.Limited;
+        result.ContentPages = pr.ContentPages;
         if (!root.IsNull)
         {
             foreach (KeyValuePair<string, int> kv in ParseRootCounters(styles.GetStyle(root).GetPropertyValue("counter-reset")))
@@ -446,6 +459,10 @@ public sealed partial class PagedDocument
     // Paged Media 3 section 3.2 with CSS Display 3 section 2.5: a root element with display: none leaves nothing to print, so the page
     // boxes paint no background, border or margin content either.
     private bool _rootHidden;
+    private bool _fragmentsLimited;
+
+    // The pages on which content of the document's own starts (0 for one page).
+    internal int ContentPages { get; private set; }
 
     // The counters the root element resets (the document's counters when the pages begin); names alone start at 0.
     private static Dictionary<string, int> ParseRootCounters(string raw)
@@ -593,6 +610,11 @@ public sealed partial class PagedDocument
         if (Truncated)
         {
             _diagnostics.Add(new Diagnostic(DiagnosticKind.LimitExceeded, "the document needs more than " + _options.MaxPages + " pages; the rest of the content is on the last page"));
+        }
+
+        if (_fragmentsLimited)
+        {
+            _diagnostics.Add(new Diagnostic(DiagnosticKind.LimitExceeded, "too many page fragments; some boxes are not cut or are not repeated on every page"));
         }
 
         if (unstable)
@@ -770,6 +792,12 @@ public sealed partial class PagedDocument
     public void PaintContent(DisplayList list, double originX, double originY, Painter? painter = null, bool tags = false, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(list);
+        var areas = new RectF[_pages.Length];
+        for (int i = 0; i < areas.Length; i++)
+        {
+            areas[i] = _pages[i].ContentRegion;
+        }
+
         (painter ?? new Painter()).Paint(
             Content.Fragments,
             list,
@@ -777,6 +805,7 @@ public sealed partial class PagedDocument
             {
                 OriginX = originX,
                 OriginY = originY,
+                PageAreas = areas,
                 Scroll = Content.Scroll,
                 Images = _options.Images,
                 Fonts = _options.Fonts,
@@ -821,7 +850,7 @@ public sealed partial class PagedDocument
                 {
                     sb.Append(node.Raw).Append('\n');
                 }
-                else if (node.AtRuleKind is AtRuleKind.Layer or AtRuleKind.Supports && node.HasBlock && stack.Count < 8)
+                else if (node.HasBlock && stack.Count < 8 && (node.AtRuleKind == AtRuleKind.Layer || (node.AtRuleKind == AtRuleKind.Supports && HtmlPage.SupportsHolds(node))))
                 {
                     stack.Push(node.Rules.GetEnumerator());
                 }

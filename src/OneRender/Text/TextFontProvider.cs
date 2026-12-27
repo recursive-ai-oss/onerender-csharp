@@ -31,9 +31,13 @@ public sealed class TextFontProvider : IFontProvider
     /// <inheritdoc/>
     public FontCatalog Catalog { get; }
 
+    // Fonts for a document nested in one that uses this provider (see FontCatalog.ForNestedDocument).
+    internal static TextFontProvider ForNestedDocument(Layout.IFontProvider outer) =>
+        new(outer.Catalog.ForNestedDocument()) { Hyphenator = (outer as TextFontProvider)?.Hyphenator };
+
     /// <summary>
-    /// The hyphenator that finds the break points of words under <c>hyphens: auto</c>. Null (the default) uses <see cref="PatternHyphenator.English"/>, which
-    /// serves English only; text in other languages is then not hyphenated automatically. Set it before layout.
+    /// The hyphenator that finds the break points of words under <c>hyphens: auto</c>. Null (the default) uses <see cref="PatternHyphenator.BuiltIn"/>, which
+    /// serves the languages listed in <c>docs/text.md</c>; text in another language, or with none, is not hyphenated automatically. Set it before layout.
     /// </summary>
     public IHyphenator? Hyphenator { get; set; }
 
@@ -94,6 +98,10 @@ public sealed class TextFontProvider : IFontProvider
 
         // A size or stretch beyond what a float holds (or one that rounds to 0) would be rejected by the request; clamp it first.
         double size = style.FontSize > 0 && double.IsFinite(style.FontSize) ? Math.Clamp(style.FontSize, 0.001, 1_000_000) : style.FontSize > 0 ? 1_000_000 : 0.001;
+        // Browsers shape and measure at the size cut down to 1/64 px (14.4px text is as wide as 14.390625px text), which decides where lines
+        // break when one only just fits.
+        double grid = Math.Floor((float)size * 64.0) / 64;
+        size = grid > 0 ? grid : size;
         double weight = double.IsNaN(style.FontWeight) ? 400 : Math.Clamp(style.FontWeight, 1, 1000);
         double stretch = style.FontStretch > 0 && double.IsFinite(style.FontStretch) ? Math.Clamp(style.FontStretch, 0.01, 10_000) : 100;
         double angle = double.IsNaN(style.ObliqueAngle) ? 14 : Math.Clamp(style.ObliqueAngle, -90, 90);
@@ -154,95 +162,10 @@ public sealed class TextFontProvider : IFontProvider
         }
         else if (!rightToLeft && style.Ext.Features?.Get(FontFeatureSet.Caps) is { } caps && IsSmallCapsKeyword(caps) && (style.FontSynthesisOff & 4) == 0)
         {
-            shaped = SynthesizeSmallCaps(text, in style, request, shaped, caps.StartsWith("all-", StringComparison.OrdinalIgnoreCase));
+            shaped = SynthesizeSmallCaps(text, in style, request, shaped, caps.StartsWith("all-", StringComparison.OrdinalIgnoreCase), caps.Equals("unicase", StringComparison.OrdinalIgnoreCase));
         }
 
         return shaped;
-    }
-
-    private static bool IsSmallCapsKeyword(string caps) =>
-        caps.Equals("small-caps", StringComparison.OrdinalIgnoreCase) || caps.Equals("all-small-caps", StringComparison.OrdinalIgnoreCase)
-        || caps.Equals("petite-caps", StringComparison.OrdinalIgnoreCase) || caps.Equals("all-petite-caps", StringComparison.OrdinalIgnoreCase);
-
-    // The size of synthesized small capitals relative to the font size (the specification leaves it to the user agent).
-    private const float SmallCapsScale = 0.7f;
-
-    // CSS Fonts 4 section 6.5 (font-variant-caps, "Synthesized small caps"): where the font has no small-capital glyphs for the lowercase letters
-    // of the run, they are drawn as capital letters scaled down; with the all- keywords the capitals too. Uppercase mapping is done one
-    // character to one character, so a character whose capital is longer (the sharp s) stays as it is.
-    private ShapedText SynthesizeSmallCaps(ReadOnlySpan<char> text, in ComputedValues style, FontRequest request, ShapedText shaped, bool all)
-    {
-        ComputedValues plainStyle = style;
-        plainStyle.Ext.Features = style.Ext.Features!.With(FontFeatureSet.Caps, null);
-        FontRequest plainRequest = GetRequest(in plainStyle);
-        ShapedText plain = Shaper.Shape(text, plainRequest, false);
-        ReadOnlySpan<int> a = shaped.GlyphIds, b = plain.GlyphIds;
-        bool anyLower = false, lacking = false;
-        if (a.Length != b.Length)
-        {
-            return shaped; // the font substitutes glyphs many to one: it has its own forms
-        }
-
-        for (int i = 0; i < text.Length; i++)
-        {
-            if (IsLowerWithCapital(text[i], out _) || (all && char.IsUpper(text[i])))
-            {
-                anyLower = true;
-            }
-        }
-
-        if (!anyLower)
-        {
-            return shaped;
-        }
-
-        // A font that changes any glyph for the feature has small caps of its own (it may have them for only some letters).
-        lacking = true;
-        for (int i = 0; i < a.Length && lacking; i++)
-        {
-            lacking = a[i] == b[i];
-        }
-
-        if (!lacking)
-        {
-            return shaped;
-        }
-
-        float size = request.Size;
-        var result = new ShapedText();
-        result.Begin(text, size, false);
-        var part = new ShapedText();
-        char[] buffer = new char[text.Length];
-        int start = 0;
-        while (start < text.Length)
-        {
-            bool small = IsSmall(text[start], all);
-            int end = start + 1;
-            while (end < text.Length && IsSmall(text[end], all) == small)
-            {
-                end++;
-            }
-
-            for (int i = start; i < end; i++)
-            {
-                buffer[i - start] = small && IsLowerWithCapital(text[i], out char upper) ? upper : text[i];
-            }
-
-            Shaper.ShapeInto(part, buffer.AsSpan(0, end - start), small ? plainRequest.WithSize(size * SmallCapsScale) : plainRequest, false);
-            result.AppendFrom(part, start, small ? SmallCapsScale : 1f);
-            start = end;
-        }
-
-        result.Finish(false);
-        return result;
-    }
-
-    private static bool IsSmall(char c, bool all) => IsLowerWithCapital(c, out _) || (all && char.IsUpper(c));
-
-    private static bool IsLowerWithCapital(char c, out char upper)
-    {
-        upper = char.ToUpperInvariant(c);
-        return upper != c && char.IsLower(c);
     }
 
     // CSS Fonts 4 section 6.3 (font-variant-position): where the font has no subscript or superscript glyph for some character of the run, the
@@ -276,6 +199,94 @@ public sealed class TextFontProvider : IFontProvider
         Shaper.ShapeInto(run, text, plainRequest.WithSize(size * 0.7f), rightToLeft);
         run.ShiftY(sub ? size * 0.14f : -size * 0.35f);
         return run;
+    }
+
+    private static bool IsSmallCapsKeyword(string caps) =>
+        caps.Equals("small-caps", StringComparison.OrdinalIgnoreCase) || caps.Equals("all-small-caps", StringComparison.OrdinalIgnoreCase)
+        || caps.Equals("petite-caps", StringComparison.OrdinalIgnoreCase) || caps.Equals("all-petite-caps", StringComparison.OrdinalIgnoreCase)
+        || caps.Equals("unicase", StringComparison.OrdinalIgnoreCase);
+
+    // The size of synthesized small capitals relative to the font size (the specification leaves it to the user agent).
+    private const float SmallCapsScale = 0.7f;
+
+    // CSS Fonts 4 section 6.5 (font-variant-caps, "Synthesized small caps"): where the font has no small-capital glyphs for the lowercase letters
+    // of the run, they are drawn as capital letters scaled down; with the all- keywords every character of the run is drawn scaled, spaces
+    // and punctuation too, as Chrome does. Uppercase mapping is done one character to one character, so a character whose capital is longer
+    // (the sharp s) stays as it is. With unicase (section 6.5) every character that is not a lowercase letter is the scaled one and the lowercase letters stay as they are.
+    private ShapedText SynthesizeSmallCaps(ReadOnlySpan<char> text, in ComputedValues style, FontRequest request, ShapedText shaped, bool all, bool unicase)
+    {
+        ComputedValues plainStyle = style;
+        plainStyle.Ext.Features = style.Ext.Features!.With(FontFeatureSet.Caps, null);
+        FontRequest plainRequest = GetRequest(in plainStyle);
+        ShapedText plain = Shaper.Shape(text, plainRequest, false);
+        ReadOnlySpan<int> a = shaped.GlyphIds, b = plain.GlyphIds;
+        bool anyLower = false, lacking = false;
+        if (a.Length != b.Length)
+        {
+            return shaped; // the font substitutes glyphs many to one: it has its own forms
+        }
+
+        for (int i = 0; i < text.Length; i++)
+        {
+            if (IsSmall(text[i], all, unicase))
+            {
+                anyLower = true;
+            }
+        }
+
+        if (!anyLower)
+        {
+            return shaped;
+        }
+
+        // A font that changes any glyph for the feature has small caps of its own (it may have them for only some letters).
+        lacking = true;
+        for (int i = 0; i < a.Length && lacking; i++)
+        {
+            lacking = a[i] == b[i];
+        }
+
+        if (!lacking)
+        {
+            return shaped;
+        }
+
+        float size = request.Size;
+        var result = new ShapedText();
+        result.Begin(text, size, false);
+        var part = new ShapedText();
+        char[] buffer = new char[text.Length];
+        int start = 0;
+        while (start < text.Length)
+        {
+            bool small = IsSmall(text[start], all, unicase);
+            int end = start + 1;
+            while (end < text.Length && IsSmall(text[end], all, unicase) == small)
+            {
+                end++;
+            }
+
+            for (int i = start; i < end; i++)
+            {
+                buffer[i - start] = small && !unicase && IsLowerWithCapital(text[i], out char upper) ? upper : text[i];
+            }
+
+            Shaper.ShapeInto(part, buffer.AsSpan(0, end - start), small ? plainRequest.WithSize(size * SmallCapsScale) : plainRequest, false);
+            result.AppendFrom(part, start, small ? SmallCapsScale : 1f);
+            start = end;
+        }
+
+        result.Finish(false);
+        return result;
+    }
+
+    // Unicase draws everything that is not a lowercase letter scaled down, digits, spaces and punctuation included (Chrome 156 does).
+    private static bool IsSmall(char c, bool all, bool unicase) => unicase ? !char.IsLower(c) : all || IsLowerWithCapital(c, out _);
+
+    private static bool IsLowerWithCapital(char c, out char upper)
+    {
+        upper = char.ToUpperInvariant(c);
+        return upper != c && char.IsLower(c);
     }
 
     /// <inheritdoc/>

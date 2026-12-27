@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <Description>Default fonts for OneRender: metric-compatible Liberation, Carlito and Caladea families, plus Noto Sans Symbols 2 as a fallback-only face, embedded byte-for-byte.</Description>
+    <Description>Default fonts for OneRender, a pure .NET HTML and CSS rendering engine: Liberation, Carlito and Caladea families, plus Noto Sans Symbols 2 as a symbol fallback, embedded unmodified so output is the same on every machine.</Description>
     <PackageLicenseExpression>(MIT OR Apache-2.0) AND OFL-1.1</PackageLicenseExpression>
   </PropertyGroup>
 

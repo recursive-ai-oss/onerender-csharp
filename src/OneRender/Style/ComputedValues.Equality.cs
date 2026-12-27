@@ -71,6 +71,7 @@ public partial struct ComputedValues
         a.WhiteSpaceCollapse == b.WhiteSpaceCollapse &&
         a.TextWrapMode == b.TextWrapMode &&
         a.TextAlign == b.TextAlign &&
+        a.TextAlignBlocks == b.TextAlignBlocks &&
         a.TextIndent.Equals(b.TextIndent) &&
         a.TextIndentHanging.Equals(b.TextIndentHanging) &&
         a.TextIndentEachLine.Equals(b.TextIndentEachLine) &&
@@ -182,6 +183,7 @@ public partial struct ComputedValues
         h.Add(v.WhiteSpaceCollapse);
         h.Add(v.TextWrapMode);
         h.Add(v.TextAlign);
+        h.Add(v.TextAlignBlocks);
         h.Add(v.TextIndent);
         h.Add(v.TextIndentHanging);
         h.Add(v.TextIndentEachLine);

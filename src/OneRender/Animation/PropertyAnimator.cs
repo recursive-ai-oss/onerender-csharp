@@ -63,6 +63,10 @@ internal static partial class PropertyAnimator
         Grid,
         Layered,
         Inset,
+        RuleWidths,
+        RuleColors,
+        RuleInset,
+        Components,
     }
 
     private static readonly Kind[] Kinds = BuildKinds();
@@ -113,9 +117,17 @@ internal static partial class PropertyAnimator
             PropertyId.TextDecorationThickness, PropertyId.TextUnderlineOffset, PropertyId.OffsetDistance, PropertyId.TabSize);
         Set(Kind.Offset, PropertyId.OffsetPath, PropertyId.OffsetPosition, PropertyId.OffsetAnchor, PropertyId.OffsetRotate);
         Set(Kind.Px, PropertyId.FontSize, PropertyId.BorderTopWidth, PropertyId.BorderRightWidth, PropertyId.BorderBottomWidth, PropertyId.BorderLeftWidth,
-            PropertyId.OutlineWidth, PropertyId.OutlineOffset, PropertyId.ColumnRuleWidth, PropertyId.OverflowClipMargin, PropertyId.Perspective);
+            PropertyId.OutlineWidth, PropertyId.OutlineOffset, PropertyId.OverflowClipMargin, PropertyId.Perspective);
         Set(Kind.Color, PropertyId.Color, PropertyId.BackgroundColor, PropertyId.BorderTopColor, PropertyId.BorderRightColor, PropertyId.BorderBottomColor,
-            PropertyId.BorderLeftColor, PropertyId.OutlineColor, PropertyId.TextDecorationColor, PropertyId.ColumnRuleColor, PropertyId.CaretColor, PropertyId.AccentColor);
+            PropertyId.BorderLeftColor, PropertyId.OutlineColor, PropertyId.TextDecorationColor, PropertyId.CaretColor, PropertyId.AccentColor);
+        Set(Kind.RuleWidths, PropertyId.ColumnRuleWidth, PropertyId.RowRuleWidth);
+        Set(Kind.RuleColors, PropertyId.ColumnRuleColor, PropertyId.RowRuleColor);
+        Set(Kind.RuleInset, PropertyId.ColumnRuleInsetCapStart, PropertyId.ColumnRuleInsetCapEnd, PropertyId.ColumnRuleInsetJunctionStart,
+            PropertyId.ColumnRuleInsetJunctionEnd, PropertyId.RowRuleInsetCapStart, PropertyId.RowRuleInsetCapEnd, PropertyId.RowRuleInsetJunctionStart,
+            PropertyId.RowRuleInsetJunctionEnd);
+        Set(Kind.Components, PropertyId.BorderSpacing, PropertyId.BorderImageSlice, PropertyId.BorderImageWidth, PropertyId.BorderImageOutset,
+            PropertyId.ShapeMargin, PropertyId.ShapeImageThreshold, PropertyId.Clip, PropertyId.ContainIntrinsicWidth, PropertyId.ContainIntrinsicHeight,
+            PropertyId.ObjectViewBox, PropertyId.FontStyle);
         Set(Kind.AspectRatio, PropertyId.AspectRatio);
         Set(Kind.Grid, PropertyId.GridTemplateColumns, PropertyId.GridTemplateRows);
         Set(Kind.Layered, PropertyId.BackgroundPositionX, PropertyId.BackgroundPositionY, PropertyId.BackgroundSize, PropertyId.MaskPosition, PropertyId.MaskSize);
@@ -237,7 +249,6 @@ internal static partial class PropertyAnimator
         PropertyId.BorderLeftWidth => v.BorderLeftWidth,
         PropertyId.OutlineWidth => v.OutlineWidth,
         PropertyId.OutlineOffset => v.OutlineOffset,
-        PropertyId.ColumnRuleWidth => v.ColumnRuleWidth,
         PropertyId.OverflowClipMargin => v.OverflowClipMarginPx,
         PropertyId.Perspective => v.Perspective,
         _ => 0,
@@ -254,7 +265,6 @@ internal static partial class PropertyAnimator
             case PropertyId.BorderLeftWidth: v.BorderLeftWidth = value; break;
             case PropertyId.OutlineWidth: v.OutlineWidth = value; break;
             case PropertyId.OutlineOffset: v.OutlineOffset = value; v.OutlineOffsetInset = false; break;
-            case PropertyId.ColumnRuleWidth: v.ColumnRuleWidth = value; break;
             case PropertyId.OverflowClipMargin: v.OverflowClipMarginPx = value; break;
             case PropertyId.Perspective: v.Perspective = value; break;
         }
@@ -311,7 +321,6 @@ internal static partial class PropertyAnimator
         PropertyId.BorderLeftColor => v.BorderLeftColor,
         PropertyId.OutlineColor => v.OutlineColor,
         PropertyId.TextDecorationColor => v.TextDecorationColor,
-        PropertyId.ColumnRuleColor => v.ColumnRuleColor,
         PropertyId.CaretColor => v.CaretColor,
         PropertyId.AccentColor => v.AccentColor,
         _ => ColorValue.Black,
@@ -331,7 +340,6 @@ internal static partial class PropertyAnimator
             case PropertyId.BorderLeftColor: v.BorderLeftColor = c; break;
             case PropertyId.OutlineColor: v.OutlineColor = c; break;
             case PropertyId.TextDecorationColor: v.TextDecorationColor = c; break;
-            case PropertyId.ColumnRuleColor: v.ColumnRuleColor = c; break;
             case PropertyId.CaretColor: v.CaretColor = c; v.CaretColorAuto = false; break;
             case PropertyId.AccentColor: v.AccentColor = c; v.AccentColorAuto = false; break;
         }
@@ -389,7 +397,8 @@ internal static partial class PropertyAnimator
             case Kind.Px:
                 return GetPx(in a, id).Equals(GetPx(in b, id));
             case Kind.Length:
-                return GetLength(in a, id).Equals(GetLength(in b, id)) && (id != PropertyId.FlexBasis || a.FlexBasisContent == b.FlexBasisContent);
+                return GetLength(in a, id).Equals(GetLength(in b, id)) && (id != PropertyId.FlexBasis || a.FlexBasisContent == b.FlexBasisContent)
+                    && SameAnchorExpr(in a, in b, id);
             case Kind.Color:
                 return GetColor(in a, id).Equals(GetColor(in b, id)) && ColorAuto(in a, id) == ColorAuto(in b, id);
             case Kind.Transform:
@@ -416,6 +425,16 @@ internal static partial class PropertyAnimator
         switch (Kinds[(int)id])
         {
             case Kind.None:
+            case Kind.RuleWidths:
+                return id == PropertyId.ColumnRuleWidth
+                    ? RuleListsInterpolable(a.ColumnRules.Widths, b.ColumnRules.Widths)
+                    : RuleListsInterpolable(a.RowRules.Widths, b.RowRules.Widths);
+            case Kind.RuleColors:
+                return id == PropertyId.ColumnRuleColor
+                    ? RuleListsInterpolable(a.ColumnRules.Colors, b.ColumnRules.Colors)
+                    : RuleListsInterpolable(a.RowRules.Colors, b.RowRules.Colors);
+            case Kind.RuleInset:
+                return GetRuleInset(in a, id).OverlapJoin == GetRuleInset(in b, id).OverlapJoin;
             case Kind.Discrete:
                 return false;
             case Kind.Number:
@@ -441,6 +460,12 @@ internal static partial class PropertyAnimator
                 }
 
                 Length la = GetLength(in a, id), lb = GetLength(in b, id);
+                AnchorExpr? ea = AnchorExprOf(in a, id), eb = AnchorExprOf(in b, id);
+                if (ea is not null || eb is not null)
+                {
+                    return AnchorSideInterpolable(ea, la) && AnchorSideInterpolable(eb, lb);
+                }
+
                 if (id == PropertyId.TabSize)
                 {
                     // CSS Text 3 tab-size: a number of spaces or a length; the two interpolate only with their own kind.
@@ -462,6 +487,8 @@ internal static partial class PropertyAnimator
             case Kind.Color:
                 // caret-color and accent-color: `auto` is a keyword and does not interpolate with a color (CSS UI 4).
                 return !ColorAuto(in a, id) && !ColorAuto(in b, id);
+            case Kind.Components:
+                return ComponentsInterpolable(id, in a, in b);
             case Kind.AspectRatio:
                 return AspectRatioInterpolable(in a, in b);
             case Kind.Grid:
@@ -488,7 +515,7 @@ internal static partial class PropertyAnimator
             case Kind.ClipPath:
                 return ClipPathsInterpolable(a.ClipPath, b.ClipPath);
             case Kind.Transform:
-                return true;
+                return TransformsInterpolable(TransformOf(in a, id), TransformOf(in b, id), default);
             case Kind.Offset:
                 return OffsetInterpolable(id, in a, in b);
             case Kind.Visibility:
@@ -538,6 +565,19 @@ internal static partial class PropertyAnimator
 
         switch (kind)
         {
+            case Kind.RuleWidths:
+                InterpolateRuleWidths(id, in from, in to, progress, ref result);
+                return true;
+            case Kind.RuleColors:
+                InterpolateRuleColors(id, in from, in to, progress, ref result, context.CurrentColor);
+                return true;
+            case Kind.RuleInset:
+            {
+                RuleInset a = GetRuleInset(in from, id), b = GetRuleInset(in to, id);
+                SetRuleInset(ref result, id, new RuleInset(Lerp(a.Px, b.Px, progress), Lerp(a.Percent, b.Percent, progress), a.OverlapJoin, a.HasPercent || b.HasPercent));
+                return true;
+            }
+
             case Kind.Number:
                 SetNumber(ref result, id, Lerp(GetNumber(in from, id), GetNumber(in to, id), progress));
                 return true;
@@ -557,6 +597,12 @@ internal static partial class PropertyAnimator
 
             case Kind.Length:
             {
+                if (AnchorExprOf(in from, id) is not null || AnchorExprOf(in to, id) is not null)
+                {
+                    InterpolateAnchorExpr(id, in from, in to, progress, ref result);
+                    return true;
+                }
+
                 Length la = GetLength(in from, id), lb = GetLength(in to, id);
                 SetLength(ref result, id, LerpLength(la.Kind == LengthKind.Normal ? Length.Zero : la, lb.Kind == LengthKind.Normal ? Length.Zero : lb, progress, NonNegative(id)));
                 if (id == PropertyId.FlexBasis)
@@ -613,6 +659,9 @@ internal static partial class PropertyAnimator
                 return true;
             case Kind.Layered:
                 InterpolateLayered(id, in from, in to, progress, ref result);
+                return true;
+            case Kind.Components:
+                CombineComponents(id, in from, in to, progress, false, ref result);
                 return true;
             case Kind.Radius:
             {

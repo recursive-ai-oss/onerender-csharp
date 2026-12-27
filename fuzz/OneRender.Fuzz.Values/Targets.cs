@@ -30,6 +30,7 @@ internal static class Targets
         ["paint"] = Paint,
         ["motion"] = MotionTarget.Run,
         ["script"] = ScriptTarget.Run,
+        ["temporal"] = TemporalTarget.Run,
     };
 
     private static readonly string[] PropertyNames =
@@ -52,6 +53,7 @@ internal static class Targets
         "rule-break", "column-rule-break", "rule-visibility-items", "rule-overlap", "rule-inset", "column-rule-inset-cap-start",
         "row-rule-inset-junction", "flow-tolerance", "grid-lanes-direction", "grid-lanes-pack",
         "scroll-behavior", "scroll-snap-type", "scroll-snap-align", "scroll-snap-stop", "scroll-margin-top", "scroll-margin", "scroll-padding-top", "scroll-padding",
+        "text-fit",
     ];
 
     private static readonly string[] Displays =
@@ -271,7 +273,7 @@ internal static class Targets
             Rect o = f.ScrollableOverflow;
             if (!double.IsFinite(r.X + r.Y + r.Width + r.Height) || double.IsNaN(o.X + o.Y + o.Width + o.Height))
             {
-                throw new InvalidOperationException("non-finite geometry in " + f);
+                throw new InvalidOperationException("non-finite geometry in " + f + ": border box " + r + ", scrollable overflow " + o);
             }
         }
 
@@ -285,6 +287,22 @@ internal static class Targets
         var options = new PaintOptions(400, 300) { Scroll = scroll };
         var painter = new Painter();
         var retained = new RetainedDisplayList();
+        // Item for item equality holds for paints that leave nothing out: a paint leaves out what a scroll container cannot show, around the
+        // position it was made at, so a list moved by a patch and one painted at the new position differ in what they leave out, not in pixels
+        // (ScrollCullTests compare pixels).
+        Painter.DisableCulling = true;
+        try
+        {
+            PositioningScrollPatches(frags, boxes, scroll, options, painter, retained, salt);
+        }
+        finally
+        {
+            Painter.DisableCulling = false;
+        }
+    }
+
+    private static void PositioningScrollPatches(FragmentTree frags, BoxTree boxes, ScrollState scroll, PaintOptions options, Painter painter, RetainedDisplayList retained, byte salt)
+    {
         painter.Paint(frags, retained, options);
         for (int k = 0; k < 3 && boxes.Count > 0; k++)
         {
@@ -348,7 +366,7 @@ internal static class Targets
 
             if (f.Kind == FragmentKind.Text && (f.TextStart < 0 || f.TextLength < 0 || f.TextStart + f.TextLength > f.Box.Text.Length))
             {
-                throw new InvalidOperationException("text range outside its text in " + f);
+                throw new InvalidOperationException("text range outside its text in " + f + ": " + f.TextStart + "+" + f.TextLength + " of " + f.Box.Text.Length + " [" + f.Box.Text.ToString() + "]");
             }
 
             if (f.Kind == FragmentKind.Line && !f.Parent.IsNull && f.Parent.Kind == FragmentKind.Box && f.Parent.Parent.IsNull && r.Y < -1e-6)

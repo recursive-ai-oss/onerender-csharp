@@ -86,6 +86,33 @@ public class VariableFontTests
         Assert.Equal(300, Axis(Segment(shaper, Request("N", 30, 100)).Face.Face, "wght"));
     }
 
+    [Theory]
+    [InlineData("50% 200%")]
+    [InlineData(null)]
+    public void AWebFontWithAWidthAxisFollowsTheRequestedStretch(string? range)
+    {
+        const string file = "variable/noto-sans/NotoSans-Variable-Subset.ttf";
+        var catalog = new FontCatalog(new MapResolver().Add(file, TestFonts.Data(file)), new DefaultFontAliases());
+        var d = new List<(string, string)>();
+        if (range is not null)
+        {
+            d.Add(("font-stretch", range));
+        }
+
+        catalog.AddFontFace(TestFonts.Rule("W", "url(" + file + ") format(truetype)", [.. d]));
+        var shaper = new TextShaper(catalog);
+        double narrow = 0, wide = 0;
+        foreach (float stretch in new[] { 75f, 100f })
+        {
+            FontRequest r = TestFonts.Request("W", 22, 400, stretch: stretch);
+            ShapedText t = shaper.Shape(Text, r);
+            Assert.Equal(stretch, Axis(t.Segments[0].Face.Face, "wdth"));
+            if (stretch == 75f) { narrow = t.Width; } else { wide = t.Width; }
+        }
+
+        Assert.True(wide > narrow + 1, "100% is wider than 75%");
+    }
+
     [Fact]
     public void AFaceWithAnExplicitWeightStaysAtItsOneWeight()
     {
@@ -199,5 +226,48 @@ public class VariableFontTests
         Assert.True(italic.Face.IsItalic);
         Assert.False(italic.SyntheticItalic);
         Assert.Equal(700, Axis(italic.Face, "wght"));
+    }
+}
+
+/// <summary>An installed variable font is reported as one face at one weight; the request's weight still reaches its weight axis.</summary>
+public class InstalledVariableFontTests
+{
+    [Fact]
+    public void AnInstalledVariableFaceFollowsTheRequestedWeightOnTheFirstShape()
+    {
+        byte[] data = TestFonts.Data("variable/schibsted-grotesk/schibsted-grotesk-latin-arrows-wght.woff2");
+        var system = new FakeSystemFonts();
+        system.Faces.Add(new SystemFontFace("Host Variable", 400, FontStyleKind.Normal, 100, "Host Variable", "HostVariable", () => data));
+        FontCatalog catalog = TestFonts.Defaults(null, system);
+        var shaper = new TextShaper(catalog);
+
+        ShapedText bold = shaper.Shape("Verify", TestFonts.Request("Host Variable", 20, 700));
+        FontFace face = bold.Segments[0].Face.Face;
+        Assert.Equal(700, face.Variations.First(v => v.Tag == "wght").Value);
+        Assert.False(bold.Segments[0].Face.SyntheticBold, "the weight axis supplies the bold, nothing is faked on top");
+
+        ShapedText regular = shaper.Shape("Verify", TestFonts.Request("Host Variable", 20, 400));
+        Assert.Equal(400, regular.Segments[0].Face.Face.Variations.First(v => v.Tag == "wght").Value);
+        Assert.True(bold.Width > regular.Width, "700 is wider than 400");
+    }
+
+    [Fact]
+    public void AnInstalledVariableFaceFollowsTheRequestedStretchAcrossItsWidthAxis()
+    {
+        byte[] data = TestFonts.Data("variable/noto-sans/NotoSans-Variable-Subset.ttf");
+        var system = new FakeSystemFonts();
+        system.Faces.Add(new SystemFontFace("Host Variable", 400, FontStyleKind.Normal, 100, "Host Variable", "HostVariable", () => data));
+        FontCatalog catalog = TestFonts.Defaults(null, system);
+        var shaper = new TextShaper(catalog);
+
+        double previous = 0;
+        foreach (float stretch in new[] { 62.5f, 75f, 87.5f, 100f })
+        {
+            ShapedText t = shaper.Shape("Hamburgefons", TestFonts.Request("Host Variable", 22, 400, stretch: stretch));
+            FontFace face = t.Segments[0].Face.Face;
+            Assert.Equal(stretch, face.Variations.First(v => v.Tag == "wdth").Value);
+            Assert.True(t.Width > previous, "a wider stretch sets wider text: " + stretch);
+            previous = t.Width;
+        }
     }
 }

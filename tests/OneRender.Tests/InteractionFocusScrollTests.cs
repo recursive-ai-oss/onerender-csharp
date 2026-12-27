@@ -292,6 +292,22 @@ public class WheelAndKeyScrollTests
     }
 
     [Fact]
+    public void AWheelTurnTheHostConsumedReachesListenersButScrollsNothing()
+    {
+        InteractivePage p = Ix.Page(Nested, 300, 150);
+        Node inner = Ix.Id(p, "inner");
+        int seen = 0;
+        p.Events.AddEventListener(EventTarget.Of(inner), "wheel", _ => seen++);
+        InputOutcome o = p.HandleWheel(new WheelInput { X = 10, Y = 10, DeltaY = 50, Modifiers = KeyModifiers.Control, HostConsumed = true, Time = 1 });
+        Assert.Equal(0, p.Layout.ScrollTop(inner));
+        Assert.Equal(0, p.Scroll.ViewportY);
+        Assert.Equal(0, (int)(o & InputOutcome.Scrolled));
+        Assert.Equal(1, seen);
+        Wheel(p, 10, 10, 50);
+        Assert.Equal(50, p.Layout.ScrollTop(inner));
+    }
+
+    [Fact]
     public void WheelChainsToTheViewportAtTheLimitOfEveryContainer()
     {
         InteractivePage p = Ix.Page(Nested, 300, 150);
@@ -368,7 +384,8 @@ public class WheelAndKeyScrollTests
         Assert.Equal(220 - (80 * 0.875), p.Layout.ScrollTop(Ix.Id(p, "inner")), 0.01);
         p.Blur();
         p.HandleKey(Ix.Key(" "));
-        Assert.Equal(150 * 0.875, p.Scroll.ViewportY, 0.01);
+        // 131.25 cut down to a whole pixel, as a browser's page step is.
+        Assert.Equal(131, p.Scroll.ViewportY, 0.01);
         p.HandleKey(Ix.Key(" ", m: KeyModifiers.Shift));
         Assert.Equal(0, p.Scroll.ViewportY);
     }

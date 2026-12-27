@@ -9,7 +9,7 @@ internal static partial class ComputedValueText
     private static readonly string[] Overflows = ["visible", "hidden", "clip", "scroll", "auto"];
     private static readonly string[] ClipMarginBoxes = ["padding-box", "content-box", "border-box"];
     private static readonly string[] VerticalAligns = ["baseline", "sub", "super", "text-top", "text-bottom", "middle", "top", "bottom"];
-    private static readonly string[] Collapses = ["collapse", "preserve", "preserve-breaks", "preserve-spaces", "break-spaces"];
+    private static readonly string[] Collapses = ["collapse", "preserve", "preserve-breaks", "preserve-spaces", "break-spaces", "discard"];
     private static readonly string[] TextTransforms = ["none", "capitalize", "uppercase", "lowercase"];
     private static readonly string[] WordBreaks = ["normal", "break-all", "keep-all", "break-word", "auto-phrase", "manual"];
     private static readonly string[] OverflowWraps = ["normal", "break-word", "anywhere"];
@@ -168,7 +168,7 @@ internal static partial class ComputedValueText
             case PropertyId.VerticalAlign: return v.VerticalAlign == VerticalAlignKind.Length ? v.VerticalAlignOffset.ToCss() : v.VerticalAlign == VerticalAlignKind.Center ? "center" : VerticalAligns[(int)v.VerticalAlign];
             case PropertyId.WhiteSpaceCollapse: return Collapses[(int)v.WhiteSpaceCollapse];
             case PropertyId.TextWrapMode: return v.TextWrapMode == TextWrapModeKind.NoWrap ? "nowrap" : "wrap";
-            case PropertyId.TextAlign: return Aligns[(int)v.TextAlign];
+            case PropertyId.TextAlign: return v.TextAlignBlocks ? "-webkit-" + Aligns[(int)v.TextAlign] : Aligns[(int)v.TextAlign];
             case PropertyId.TextIndent:
                 return v.TextIndent.ToCss() + (v.TextIndentHanging ? " hanging" : string.Empty) + (v.TextIndentEachLine ? " each-line" : string.Empty);
             case PropertyId.LetterSpacing: return v.LetterSpacing is { Kind: LengthKind.Px, Value: 0 } ? "normal" : v.LetterSpacing.ToCss();
@@ -217,7 +217,7 @@ internal static partial class ComputedValueText
             case PropertyId.TextAlignLast: return AlignLasts[(int)v.TextAlignLast];
             case PropertyId.TextJustify: return Justifies[(int)v.TextJustify];
             case PropertyId.FlexDirection: return v.FlexDirection switch { FlexDirectionKind.RowReverse => "row-reverse", FlexDirectionKind.Column => "column", FlexDirectionKind.ColumnReverse => "column-reverse", _ => "row" };
-            case PropertyId.FlexWrap: return v.FlexWrap switch { FlexWrapKind.Wrap => "wrap", FlexWrapKind.WrapReverse => "wrap-reverse", _ => "nowrap" };
+            case PropertyId.FlexWrap: return v.FlexWrap switch { FlexWrapKind.Wrap => "wrap", FlexWrapKind.WrapReverse => "wrap-reverse", FlexWrapKind.Balance => "balance", FlexWrapKind.BalanceReverse => "balance wrap-reverse", _ => "nowrap" };
             case PropertyId.FlexGrow: return CssText.Number(v.FlexGrow);
             case PropertyId.FlexShrink: return CssText.Number(v.FlexShrink);
             case PropertyId.FlexBasis: return v.FlexBasisContent ? "content" : v.FlexBasis.ToCss();
@@ -241,11 +241,9 @@ internal static partial class ComputedValueText
             case PropertyId.ColumnWrap: return v.ColumnWrap == ColumnWrapKind.Auto ? "auto" : v.ColumnWrap == ColumnWrapKind.Nowrap ? "nowrap" : "wrap";
             case PropertyId.ColumnFill: return v.ColumnFill == ColumnFillKind.Auto ? "auto" : "balance";
             case PropertyId.ColumnSpan: return v.ColumnSpan == ColumnSpanKind.All ? "all" : "none";
-            case PropertyId.ColumnRuleWidth: return CssText.Px(v.ColumnRuleWidth);
-            case PropertyId.ColumnRuleStyle: return BorderStyles[(int)v.ColumnRuleStyle];
-            case PropertyId.ColumnRuleColor: return v.ColumnRuleColor.ToCss();
-            case PropertyId.GridTemplateColumns: return v.GridTemplateColumns.Written ?? v.GridTemplateColumns.ToString();
-            case PropertyId.GridTemplateRows: return v.GridTemplateRows.Written ?? v.GridTemplateRows.ToString();
+            case PropertyId.ColumnRuleWidth or PropertyId.ColumnRuleStyle or PropertyId.ColumnRuleColor: return GapText(id, in v)!;
+            case PropertyId.GridTemplateColumns: return TrackListText(v.GridTemplateColumns, in v);
+            case PropertyId.GridTemplateRows: return TrackListText(v.GridTemplateRows, in v);
             case PropertyId.GridTemplateAreas: return v.GridTemplateAreas.Text;
             case PropertyId.GridAutoColumns: return string.Join(' ', Array.ConvertAll(v.GridAutoColumns, t => t.ToCss()));
             case PropertyId.GridAutoRows: return string.Join(' ', Array.ConvertAll(v.GridAutoRows, t => t.ToCss()));
@@ -279,6 +277,7 @@ internal static partial class ComputedValueText
             case PropertyId.ScrollBehavior: return v.ScrollBehavior == ScrollBehaviorKind.Smooth ? "smooth" : "auto";
             case PropertyId.ScrollSnapType: return ScrollSnapTypeText(in v);
             case PropertyId.ScrollSnapAlign: return v.ScrollSnapAlignBlock == v.ScrollSnapAlignInline ? ScrollAlignWord(v.ScrollSnapAlignBlock) : ScrollAlignWord(v.ScrollSnapAlignBlock) + " " + ScrollAlignWord(v.ScrollSnapAlignInline);
+            case PropertyId.ScrollInitialTarget: return v.ScrollInitialTarget ? "nearest" : "none";
             case PropertyId.ScrollSnapStop: return v.ScrollSnapStop == ScrollSnapStopKind.Always ? "always" : "normal";
             case PropertyId.ScrollMarginTop: return CssText.Px(v.ScrollMarginTop);
             case PropertyId.ScrollMarginRight: return CssText.Px(v.ScrollMarginRight);
@@ -294,12 +293,17 @@ internal static partial class ComputedValueText
             case PropertyId.FontVariantNumeric: return v.Ext.Features?.Get(FontFeatureSet.Numeric) ?? "normal";
             case PropertyId.FontVariantEastAsian: return v.Ext.Features?.Get(FontFeatureSet.EastAsian) ?? "normal";
             case PropertyId.FontVariantPosition: return v.Ext.Features?.Get(FontFeatureSet.Position) ?? "normal";
+            case PropertyId.FontVariantEmoji: return v.Ext.Features?.Get(FontFeatureSet.Emoji) ?? "normal";
             case PropertyId.FontVariantAlternates: return v.Ext.Features?.Get(FontFeatureSet.Alternates) ?? "normal";
             case PropertyId.FontFeatureSettings: return v.Ext.Features?.Get(FontFeatureSet.Settings) is { } settings ? ComputedStyleSerializer.FeatureSettings(settings) : "normal";
             case PropertyId.TextOverflow: return v.TextOverflow switch { TextOverflowKind.Ellipsis => "ellipsis", TextOverflowKind.Custom => QuoteCssString(v.TextOverflowString ?? string.Empty), _ => "clip" };
-            default: return (id >= PropertyId.TransitionProperty && id <= PropertyId.AnimationPlayState ? MotionText(id, in v) : PaintText(id, in v)) ?? string.Empty;
+            default: return GapText(id, in v) ?? (id >= PropertyId.TransitionProperty && id <= PropertyId.AnimationPlayState ? MotionText(id, in v) : PaintText(id, in v)) ?? string.Empty;
         }
     }
+
+    // The written repeat() stands for an element that is not a grid container; grid lanes report their tracks.
+    private static string TrackListText(GridTrackList list, in ComputedValues v) =>
+        v.Display.Inside == InnerDisplay.GridLanes ? list.ToString() : list.Written ?? list.ToString();
 
     // CSS Overflow 4 §3.2: the box is left out when it is the default (padding-box), and the length when it is zero, unless nothing else would remain.
     private static string OverflowClipMarginText(in ComputedValues v)

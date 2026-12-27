@@ -6,9 +6,8 @@ namespace OneRender.FontPackageTests;
 
 public class MixedScriptPdfTests
 {
-    // One paragraph per script, each set in the opt-in packages' fonts; the extracted text must equal what was written. This page is
-    // the one validated with veraPDF (PDF/UA-1, tools/pdf/run-verapdf-fonts.sh): its Arabic, Devanagari and Thai words need no
-    // multi-glyph clusters.
+    // One paragraph per script, each set in the opt-in packages' fonts; the extracted text must equal what was written. Both pages
+    // are validated with veraPDF (PDF/UA-1, tools/pdf/run-verapdf-fonts.sh).
     private static readonly string[] s_lines =
     [
         "Hello world, the default fonts cover this line.",
@@ -21,9 +20,7 @@ public class MixedScriptPdfTests
         "\U0001F600 \U0001F680 \U0001F1E9\U0001F1EA",
     ];
 
-    // Scripts whose shaping splits a character into several glyphs (Arabic dots, Indic conjuncts, Thai marks). OnePdf writes the text
-    // of such clusters as /ActualText, so extraction is exact, but veraPDF's PDF/UA-1 rule 7.21.7 wants a /ToUnicode entry for every
-    // glyph and reports those glyphs; the page is therefore checked for extraction only.
+    // Scripts whose shaping splits a character into several glyphs (Arabic dots, Indic conjuncts, Thai marks).
     private static readonly string[] s_complexLines =
     [
         "\u0645\u0631\u062D\u0628\u0627 \u0628\u0627\u0644\u0639\u0627\u0644\u0645",

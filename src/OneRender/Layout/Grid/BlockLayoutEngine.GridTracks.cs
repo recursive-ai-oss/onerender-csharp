@@ -1,3 +1,5 @@
+using OneRender.Style;
+
 namespace OneRender.Layout;
 
 public sealed partial class BlockLayoutEngine
@@ -35,6 +37,26 @@ public sealed partial class BlockLayoutEngine
             }
 
             _out.SetGridTracks(cx.Frag, hasCols, cols.Before, cols.Explicit, _trackSizes.AsSpan(0, nc), hasRows, rows.Before, rows.Explicit, _trackSizes.AsSpan(nc, nr));
+        }
+
+        // Only items with a percentage margin are asked for their area's size.
+        for (int k = 0; k < L.CtxCount; k++)
+        {
+            ref GCtx cx = ref L.Ctx[k];
+            for (int i = 0; i < cx.ItemCount; i++)
+            {
+                ref GItem it = ref L.Item[cx.FirstItem + i];
+                if (it.Frag < 0 || !it.HasAreaWidth || cx.LaneAxis >= 0)
+                {
+                    continue;
+                }
+
+                ref readonly ComputedValues v = ref _boxes.Make(it.Box).Values;
+                if (v.MarginLeft.IsPercentage || v.MarginRight.IsPercentage || v.MarginTop.IsPercentage || v.MarginBottom.IsPercentage)
+                {
+                    _out.SetGridAreaBasis(it.Frag, it.AreaWidth);
+                }
+            }
         }
     }
 }

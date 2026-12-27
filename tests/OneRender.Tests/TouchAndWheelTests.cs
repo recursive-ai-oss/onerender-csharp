@@ -1,3 +1,4 @@
+using System.Linq;
 using OneRender.Interaction;
 using OneRender.Style;
 using RecursiveAI.OneHtml;
@@ -40,6 +41,36 @@ public class TouchAndWheelTests
         Assert.Contains("pointercancel", log);
         Assert.DoesNotContain("pointerup", log);
         Assert.True(p.Scroll.ViewportY > 0);
+    }
+
+    [Theory]
+    [InlineData(10, 0, "mousedown mouseup click")]
+    [InlineData(30, 0, "")]
+    [InlineData(30, 30, "")]
+    public void OnlyAContactThatStaysInsideTheSlopClicks(double farthest, double last, string expected)
+    {
+        InteractivePage p = Ix.Page("<button id=t style='width:200px;height:100px;touch-action:none'>b</button>", 300, 200);
+        var log = new List<string>();
+        foreach (string type in new[] { "mousedown", "mouseup", "click" })
+        {
+            p.Events.AddEventListener(EventTarget.Window, type, e => log.Add(e.Type), new EventListenerOptions { Capture = true });
+        }
+
+        p.HandlePointer(Touch(PointerAction.Down, 50, 50, 0));
+        p.HandlePointer(Touch(PointerAction.Move, 50 + farthest, 50, 8));
+        p.HandlePointer(Touch(PointerAction.Up, 50 + last, 50, 16));
+        Assert.Equal(expected, string.Join(' ', log));
+    }
+
+    [Fact]
+    public void AContactLiftedFarFromWhereItWentDownClicksNothing()
+    {
+        InteractivePage p = Ix.Page("<button id=t style='width:200px;height:100px'>b</button>", 300, 200);
+        int clicks = 0;
+        p.Events.AddEventListener(EventTarget.Window, "click", _ => clicks++);
+        p.HandlePointer(Touch(PointerAction.Down, 50, 50, 0));
+        p.HandlePointer(Touch(PointerAction.Up, 90, 50, 16));
+        Assert.Equal(0, clicks);
     }
 
     private static PointerInput Hover(double x, double y, double t) =>
@@ -189,6 +220,47 @@ public class TouchAndWheelTests
         p.HandlePointer(Touch(PointerAction.Down, 10, 10, 0));
         p.HandlePointer(Touch(PointerAction.Up, 10, 10, 8));
         return log;
+    }
+
+    private static PointerInput Finger(PointerAction action, int id, double x) =>
+        new() { Action = action, X = x, Y = 10, Time = id * 1000, PointerType = "touch", PointerId = id, Button = 0, Buttons = action == PointerAction.Down ? MouseButtons.Primary : MouseButtons.None };
+
+    // Pointer Events 3 section 4.1: a host may give every contact a new id, as browsers do, for as long as the page lives.
+    [Theory]
+    [InlineData(PointerAction.Up, 1)]
+    [InlineData(PointerAction.Cancel, 1)]
+    [InlineData(PointerAction.Up, 5)]
+    [InlineData(PointerAction.Cancel, 5)]
+    public void EveryContactWithANewIdGetsItsTouchEvents(PointerAction end, int fingers)
+    {
+        InteractivePage p = Ix.Page("<div id=d style='height:600px'></div>", 300, 200);
+        var starts = new List<int>();
+        int ends = 0, lost = 0, down = 0;
+        var order = new List<string>();
+        p.Events.AddEventListener(EventTarget.Window, "touchstart", e => starts.Add(((TouchEvent)e).Touches.Count));
+        p.Events.AddEventListener(EventTarget.Window, end == PointerAction.Up ? "touchend" : "touchcancel", _ => ends++);
+        p.Events.AddEventListener(EventTarget.Window, "lostpointercapture", _ => lost++);
+        p.Events.AddEventListener(EventTarget.Window, "pointerdown", _ => down++);
+
+        // A finger that stays down throughout keeps its place while the others come and go.
+        p.HandlePointer(Finger(PointerAction.Down, 2, 250));
+        for (int id = 3; id < 43; id += fingers)
+        {
+            for (int i = 0; i < fingers; i++)
+            {
+                p.HandlePointer(Finger(PointerAction.Down, id + i, 10 + (20 * i)));
+            }
+
+            for (int i = 0; i < fingers; i++)
+            {
+                p.HandlePointer(Finger(end, id + i, 10 + (20 * i)));
+            }
+        }
+
+        p.HandlePointer(Finger(end, 2, 250));
+        Assert.Equal(41, starts.Count);
+        Assert.Equal(Enumerable.Range(0, 40).Select(i => 2 + (i % fingers)), starts.Skip(1));
+        Assert.Equal((41, 41, 41), (down, ends, lost));
     }
 
     [Fact]

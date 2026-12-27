@@ -40,6 +40,9 @@ public enum StyledNodeKind : byte
 
     /// <summary>A <c>::scroll-button()</c> of a scroll container that has a parent: a sibling that follows the container (and precedes its <c>::scroll-marker-group</c>), so it takes part in the parent's layout, a flex container's included. The root element's buttons are <see cref="ScrollButton"/> children.</summary>
     ScrollButtonSibling,
+
+    /// <summary>The <c>::scroll-marker</c> of an element (CSS Overflow 5 section 3.3): a child of the <see cref="ScrollMarkerGroup"/> of the nearest scroll container above the element that has one, generated when its <c>content</c> is not none.</summary>
+    ScrollMarker,
 }
 
 /// <summary>Size limits for building a tree from untrusted input. Checked before anything is stored.</summary>
@@ -56,12 +59,23 @@ public sealed class TreeLimits
 
     /// <summary>The most UTF-16 units of text in one tree. Default 33,554,432.</summary>
     public int MaxTextLength { get; init; } = 32 * 1024 * 1024;
+
+    /// <summary>
+    /// The most UTF-16 units of generated text (the text of <c>::before</c>, <c>::after</c> and <c>::marker</c>) a tree built from a
+    /// document holds; a piece that does not fit is left empty, with a diagnostic. One rule on many elements repeats its text for each,
+    /// so this is far below <see cref="MaxTextLength"/>. Text a host sets itself does not count. Default 4,194,304.
+    /// </summary>
+    public int MaxGeneratedTextLength { get; init; } = 4 * 1024 * 1024;
 }
 
 /// <summary>
 /// Lets the host tell the engine what it cannot know itself: the natural size of replaced content such as images.
 /// The engine never loads, decodes or fetches anything.
 /// </summary>
+/// <remarks>
+/// Layout of very deeply nested content may continue on a further thread while the calling thread waits, so this may be called on
+/// another thread than the one that called the engine (see docs/untrusted-input.md).
+/// </remarks>
 public interface IResourceResolver
 {
     /// <summary>Looks up the natural size of replaced content.</summary>
@@ -73,6 +87,15 @@ public interface IResourceResolver
     bool TryGetNaturalSize(ReplacedKind kind, ReadOnlySpan<char> source, out double width, out double height);
 
     /// <summary>
+    /// The same question as <see cref="Painting.IImageSource.AllowsEmbeddedResource"/>, asked of the resolver, so that a page without an image
+    /// source can refuse too. A class that is both is asked once. A class that wraps another resolver must forward it.
+    /// </summary>
+    /// <param name="element">The <c>iframe</c>, <c>object</c> or <c>embed</c> element.</param>
+    /// <param name="address">The attribute's value; made absolute in a nested document or one with a <c>base</c> element.</param>
+    /// <returns>True (the default) to let the element use the address.</returns>
+    bool AllowsEmbeddedResource(RecursiveAI.OneHtml.Node element, string address) => true;
+
+    /// <summary>
     /// Supplies the source text of an HTML document that an <c>iframe</c>, <c>object</c> or <c>embed</c> shows (HTML Standard §4.8.5 to §4.8.7).
     /// The engine lays the document out in the element's content box and paints it into the page's display list.
     /// </summary>
@@ -82,6 +105,19 @@ public interface IResourceResolver
     bool TryGetDocument(string address, out string? html)
     {
         html = null;
+        return false;
+    }
+
+    /// <summary>
+    /// Supplies the source of an SVG file that a <c>use</c> element of an inline svg names (<c>href="icons.svg#name"</c>). The engine asks only for
+    /// files of the document's own origin, never for <c>data:</c> addresses, and asks while it builds the page.
+    /// </summary>
+    /// <param name="address">The reference resolved against the document's base address, without its fragment; as written when there is no base.</param>
+    /// <param name="svg">The file's source decoded to text; at most 2,097,152 characters are read.</param>
+    /// <returns>False when the host has no SVG file at the address. The default implementation returns false, so such a <c>use</c> draws nothing.</returns>
+    bool TryGetSvg(string address, out string? svg)
+    {
+        svg = null;
         return false;
     }
 
@@ -192,6 +228,12 @@ public readonly struct StyledNode : IEquatable<StyledNode>
     /// <summary>The address of replaced content (<c>src</c> of an image, <c>data</c> of an object) as written, or null when there is none.</summary>
     public string? ReplacedSource => T.ReplacedSourceOf(Index);
 
+    /// <summary>What an svg draws itself when it holds foreignObject elements: the part of its markup before the first one (see <c>StyledTree.SetPaintSource</c>); null draws <see cref="ReplacedSource"/>.</summary>
+    internal string? PaintSource => T.PaintSourceOf(Index);
+
+    /// <summary>For a foreignObject, the part of its svg's markup that is drawn above it; null when there is none.</summary>
+    internal string? ForeignTail => T.ForeignTailOf(SourceIndex);
+
     /// <summary>The kind of replaced content an element carries, or <see cref="ReplacedKind.None"/>.</summary>
     public ReplacedKind Replaced => T.ReplacedOf(Index);
 
@@ -202,10 +244,27 @@ public readonly struct StyledNode : IEquatable<StyledNode>
     public double NaturalHeight => T.NaturalHeightOf(Index);
 
     /// <summary>The natural width times the element's effective zoom: CSS Viewport 1 §4 multiplies the natural size of replaced elements by the used zoom. NaN when there is no natural size.</summary>
-    internal double ScaledNaturalWidth => NaturalWidth * Values.Zoom;
+    internal double ScaledNaturalWidth => ViewBoxed(NaturalWidth * Values.Zoom, width: true);
 
     /// <summary>The natural height times the element's effective zoom; see <see cref="ScaledNaturalWidth"/>.</summary>
-    internal double ScaledNaturalHeight => NaturalHeight * Values.Zoom;
+    internal double ScaledNaturalHeight => ViewBoxed(NaturalHeight * Values.Zoom, width: false);
+
+    // The natural size without the view box, for painting, which maps the box's part of the content itself.
+    internal double WholeNaturalWidth => NaturalWidth * Values.Zoom;
+
+    internal double WholeNaturalHeight => NaturalHeight * Values.Zoom;
+
+    // CSS Images 4 `object-view-box`: content with a view box has that box's size as its natural size.
+    private double ViewBoxed(double side, bool width)
+    {
+        ref readonly ComputedValues v = ref Values;
+        if (v.ObjectViewBox.Kind == ViewBoxKind.None)
+        {
+            return side;
+        }
+
+        return v.ObjectViewBox.TryResolve(NaturalWidth * v.Zoom, NaturalHeight * v.Zoom, out var box) ? (width ? box.Width : box.Height) : side;
+    }
 
     /// <summary>The natural aspect ratio (width over height) of replaced content that has a ratio but no size (an <c>svg</c> with only a <c>viewBox</c>), or 0.</summary>
     public double NaturalRatio => T.NaturalRatioOf(Index);

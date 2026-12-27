@@ -15,6 +15,7 @@ public sealed partial class BlockLayoutEngine
         public int Cb; // containing block fragment, -1 for the initial containing block
         public int CbBoxPlus1; // a positioned inline box (box index + 1) whose fragment becomes the containing block once the line has made it; 0 for none
         public bool Fixed;
+        public int Tf; // the transformed ancestor that holds fixed boxes inside this one, -1 for none
         public bool Resolved; // placed early because a later box anchors to something inside it
         public bool ParentRtl;
         public double StaticStart; // parent-relative border-box coordinates of the hypothetical box's margin edges
@@ -31,6 +32,11 @@ public sealed partial class BlockLayoutEngine
         public double AreaH;
         public double FracX;
         public double FracY;
+        // Box Alignment 3 section 4.4: whether alignment on a physical axis is safe, and whether the start edge it falls back to is the far one.
+        public bool SafeX;
+        public bool SafeY;
+        public bool StartRight;
+        public bool StartBottom;
 
         // CSS Align 3 §9.2 (and Position 3 §4): the static-position rectangle of a child of a block container is its content box; set by QueueAbsolute,
         // the height is read from the finished parent fragment when the box is resolved.
@@ -74,9 +80,16 @@ public sealed partial class BlockLayoutEngine
     private void BeginPositioning(BoxTree boxes, in LayoutInput input)
     {
         _absCount = 0;
+        _movedByColumns.Clear();
         _absPre = -1;
         _absForce = false;
         ViewportOverflow.Resolve(boxes, out _, out _, out _vpSource);
+        // The box whose overflow went to the viewport has no bars of its own, whatever it had while the overflow was still its own.
+        if (_vpSource > 0)
+        {
+            boxes.SetBars(_vpSource, 0);
+        }
+
         _icbW = input.AvailableWidth;
         _icbH = input.AvailableHeight;
         _quirks = boxes.Styled.SourceDocument?.Mode == RecursiveAI.OneHtml.QuirksMode.Quirks;
@@ -172,8 +185,8 @@ public sealed partial class BlockLayoutEngine
             AlignKind ja = kv.JustifySelf == AlignKind.Auto ? bv.JustifyItems : kv.JustifySelf;
             AlignKind aa = kv.AlignSelf == AlignKind.Auto ? AlignKind.Normal : kv.AlignSelf; // align-items does not apply to a block container
             bool brtl = bv.Direction == DirectionKind.Rtl;
-            be.FracX = StaticFraction(ja, brtl, kv.Direction == DirectionKind.Rtl);
-            be.FracY = StaticFraction(aa, false, false, false);
+            be.FracX = SelfFraction(ja, in kv, kv.Frame, brtl, inlineAxis: true);
+            be.FracY = SelfFraction(aa, in kv, kv.Frame, false, inlineAxis: false);
             // The start edge is where the box sits anyway; only a different alignment needs the content box.
             be.BlockAreaX = be.FracX != (brtl ? 1 : 0);
             be.BlockAreaY = be.FracY != 0;
@@ -209,6 +222,16 @@ public sealed partial class BlockLayoutEngine
                     ae.StaticStart = f.ContentLeft + (rs - f.BfcLeft);
                     ae.StaticEnd = f.ContentLeft + (re - f.BfcLeft);
                 }
+            }
+
+            // CSS Text 3 §7.2: that line's indent. The reference browser aligns the empty line's point first and then moves it by the whole
+            // indent, so both ends of the range move.
+            Length l = pv.TextIndent;
+            if (l.Kind is LengthKind.Px or LengthKind.Percent or LengthKind.Calc)
+            {
+                double indent = InlineWorker.IndentFor(in pv, true, false, l.Resolve(f.ContentWidth)) * (rtl ? -1 : 1);
+                ae.StaticStart += indent;
+                ae.StaticEnd += indent;
             }
         }
     }
@@ -300,6 +323,7 @@ public sealed partial class BlockLayoutEngine
             Parent = -1,
             Frag = placeholder.Index,
             Cb = -1,
+            Tf = -1,
             Fixed = fixedBox,
             StaticEnd = _icbW,
         };
@@ -314,14 +338,17 @@ public sealed partial class BlockLayoutEngine
         }
 
         // Transforms 1 §2: a transformed ancestor is the containing block of fixed boxes too, so they scroll with it.
-        bool fixedBox = c.Values.Position == PositionKind.Fixed && f.TfFrag < 0;
+        // CSS Position 4, top layer: nothing above an element in it is its containing block.
+        bool topLayer = c.Values.TopLayerOrder > 0;
+        bool fixedBox = c.Values.Position == PositionKind.Fixed && (f.TfFrag < 0 || topLayer);
         _abs[_absCount++] = new AbsEntry
         {
             Box = c.Index,
             Parent = f.Frag,
             Frag = placeholder.Index,
-            Cb = fixedBox ? -1 : (c.Values.Position == PositionKind.Fixed ? f.TfFrag : f.CbFrag),
+            Cb = fixedBox || topLayer ? -1 : (c.Values.Position == PositionKind.Fixed ? f.TfFrag : f.CbFrag),
             Fixed = fixedBox,
+            Tf = topLayer ? -1 : f.TfFrag,
             ParentRtl = (f.Flags & FrameFlags.Rtl) != 0,
             StaticStart = staticStart,
             StaticEnd = staticEnd,
@@ -384,8 +411,9 @@ public sealed partial class BlockLayoutEngine
                 int f = _walk[k];
                 Rect r = _out.BorderBoxOf(f);
                 int p = _out.ParentOf(f);
-                _ox[f] = (p < 0 ? 0 : _ox[p]) + r.X;
-                _oy[f] = (p < 0 ? 0 : _oy[p]) + r.Y;
+                // A box laid out alone starts at the place it has in the page (zero in a layout of the page), so every sum below is the page's.
+                _ox[f] = (p < 0 ? _seedX : _ox[p]) + r.X;
+                _oy[f] = (p < 0 ? _seedY : _oy[p]) + r.Y;
                 _stamp[f] = _stampNo;
             }
         }
@@ -399,7 +427,7 @@ public sealed partial class BlockLayoutEngine
     /// </summary>
     private void ResolveAbsolutes()
     {
-        if (_absCount == 0 || _out.Count == 0)
+        if ((_absCount == 0 && _copiedOverflowCount == 0) || _out.Count == 0)
         {
             return;
         }
@@ -425,6 +453,7 @@ public sealed partial class BlockLayoutEngine
             ResolveOne(e);
         }
 
+        ApplyCopiedOverflow(0);
         PropagateAbsoluteOverflow();
     }
 
@@ -434,7 +463,7 @@ public sealed partial class BlockLayoutEngine
     /// </summary>
     private void ResolveAbsolutesFrom(int from, int firstFragment, bool includeIcb)
     {
-        if (_absCount <= from || _out.Count == 0)
+        if ((_absCount <= from && _copiedOverflowCount == 0) || _out.Count == 0)
         {
             return;
         }
@@ -462,6 +491,7 @@ public sealed partial class BlockLayoutEngine
             }
         }
 
+        any |= ApplyCopiedOverflow(firstFragment);
         if (!any)
         {
             return;
@@ -606,6 +636,12 @@ public sealed partial class BlockLayoutEngine
         }
 
         bool cbRtl = _boxes.Root.Values.Direction == DirectionKind.Rtl;
+        if (a.Cb < 0 && !a.Fixed && _outerCb >= 0)
+        {
+            // The containing block lies above the box that is laid out alone (BlockLayoutEngine.Relayout.cs): its padding box in the page as it stands.
+            (cbx, cby, cbw, cbh, cbRtl) = (_outerCbX, _outerCbY, _outerCbW, _outerCbH, _outerCbRtl);
+        }
+
         double gridPbX = 0, gridPbY = 0, gridPbW = 0, gridPbH = 0;
         bool gridPb = false;
         if (a.Cb >= 0)
@@ -676,6 +712,17 @@ public sealed partial class BlockLayoutEngine
             }
         }
 
+        // CSS Position 4, top layer: the static-position rectangle of an element in it is its containing block, wherever it sits in the tree.
+        if (v.TopLayerOrder > 0 && a.Cb < 0)
+        {
+            a.StaticStart = cbx - px;
+            a.StaticEnd = cbx + cbw - px;
+            a.StaticTop = cby - py;
+            a.StaticAlign = 0;
+            a.StaticBottom = false;
+            a.ParentRtl = cbRtl;
+        }
+
         // CSS Anchor Positioning 1: the anchor functions, the position area and the alignment that goes with it are settled against the
         // containing block before any size is read.
         // The box a shifted alignment stays inside (Anchor Positioning 1 §4.1) is the containing block of the box, which for a grid child is the
@@ -683,6 +730,11 @@ public sealed partial class BlockLayoutEngine
         double cb0x = gridPb ? gridPbX : cbx, cb0y = gridPb ? gridPbY : cby, cb0w = gridPb ? gridPbW : cbw, cb0h = gridPb ? gridPbH : cbh;
         // Anchored boxes work in the frame their containing block's content is laid out in; a box turned into page axes (above) is not.
         bool anchored = an is not null && cbFrame == v.Frame;
+        if (!anchored && AnchorScrollState is { AutoIsZero.Count: > 0 } kept)
+        {
+            kept.AutoIsZero.Remove(_boxes.NodeIndexOf(a.Box));
+        }
+
         if (anchored)
         {
             _anCbFrag = a.Cb;
@@ -691,13 +743,13 @@ public sealed partial class BlockLayoutEngine
             AnchorBegin(a.Box, an!, tactics, ref anchoredCopy, ref cbx, ref cby, ref cbw, ref cbh, cbRtl);
         }
 
-        double pl = Pad(v.PaddingLeft, cbw), pr = Pad(v.PaddingRight, cbw), pt = Pad(v.PaddingTop, cbw), pb = Pad(v.PaddingBottom, cbw);
+        double pl = Pad(v.PaddingLeft, cbw), pr = Pad(v.PaddingRight, cbw), pt = BlockPad(v.PaddingTop, cbw), pb = BlockPad(v.PaddingBottom, cbw);
         double ph = pl + pr + v.BorderLeftWidth + v.BorderRightWidth;
         double pv = pt + pb + v.BorderTopWidth + v.BorderBottomWidth;
         double mlv = v.MarginLeft.IsAuto ? double.NaN : MarginPx(v.MarginLeft, cbw);
         double mrv = v.MarginRight.IsAuto ? double.NaN : MarginPx(v.MarginRight, cbw);
-        double mtv = v.MarginTop.IsAuto ? double.NaN : MarginPx(v.MarginTop, cbw);
-        double mbv = v.MarginBottom.IsAuto ? double.NaN : MarginPx(v.MarginBottom, cbw);
+        double mtv = v.MarginTop.IsAuto ? double.NaN : BlockMargin(v.MarginTop, cbw);
+        double mbv = v.MarginBottom.IsAuto ? double.NaN : BlockMargin(v.MarginBottom, cbw);
         double left = InsetPx(v.Left, cbw), right = InsetPx(v.Right, cbw);
         double top = InsetPx(v.Top, cbh), bottom = InsetPx(v.Bottom, cbh);
         if (anchored)
@@ -729,6 +781,14 @@ public sealed partial class BlockLayoutEngine
                 // Box Alignment 3 §9: centered in its static position rectangle, the box has room for twice the distance from the rectangle's
                 // center to the nearer edge of the containing block, and an orthogonal box's lines (its height) fit that room.
                 double islandBasis = cbh;
+                if (v.Height.Kind == LengthKind.Auto && (v.OwnFrame == FlowFrame.HorizontalTb) != (v.Frame == FlowFrame.HorizontalTb))
+                {
+                    // CSS Position 3 §5.3: an orthogonal box's lines fit the inset-modified containing block (the flow root takes its own
+                    // margins off the room it is given).
+                    double fromStatic = double.IsNaN(top) && double.IsNaN(bottom) && !a.StaticInArea && !a.HasArea ? Math.Max(0, a.StaticBottom ? cby + cbh - (py + a.StaticTop) : py + a.StaticTop - cby) : 0;
+                    islandBasis = Math.Max(0, cbh - fromStatic - (double.IsNaN(top) ? 0 : top) - (double.IsNaN(bottom) ? 0 : bottom));
+                }
+
                 if (a.HasArea && !a.StaticInArea && !a.HasGridArea && a.FracY == 0.5 && double.IsNaN(top) && double.IsNaN(bottom) && !double.IsNaN(a.AreaH))
                 {
                     double cy = py + a.AreaY + (a.AreaH / 2) - cby;
@@ -736,13 +796,17 @@ public sealed partial class BlockLayoutEngine
                 }
 
                 MeasureFlowRoot(c, new Fragment(_out, a.Frag), in v, cbw, islandBasis, ph, pv, availContent, double.NaN, out sizeW, out replacedH);
-                // CSS Position 3 §5.3: an auto size with both insets given fills what they leave, whichever way the content flows.
-                if (v.Width.Kind == LengthKind.Auto && !double.IsNaN(left) && !double.IsNaN(right))
+                // CSS Position 3 §5.3: an auto size with both insets given fills what they leave, whichever way the content flows, unless a
+                // self-alignment other than normal or stretch keeps it at its content size so there is room to align it in.
+                bool fillW = v.Width.Kind == LengthKind.Auto && !double.IsNaN(left) && !double.IsNaN(right)
+                    && (!AlignsAwayFromStretch(v.JustifySelf) || v.JustifySelf is AlignKind.Baseline or AlignKind.LastBaseline);
+                bool fillH = v.Height.Kind == LengthKind.Auto && !double.IsNaN(top) && !double.IsNaN(bottom) && !AlignsAwayFromStretch(v.AlignSelf);
+                if (fillW)
                 {
                     sizeW = Math.Max(0, cbw - left - right - (double.IsNaN(mlv) ? 0 : mlv) - (double.IsNaN(mrv) ? 0 : mrv) - ph);
                 }
 
-                if (v.Height.Kind == LengthKind.Auto && !double.IsNaN(top) && !double.IsNaN(bottom))
+                if (fillH)
                 {
                     replacedH = Math.Max(0, cbh - top - bottom - (double.IsNaN(mtv) ? 0 : mtv) - (double.IsNaN(mbv) ? 0 : mbv) - pv);
                 }
@@ -751,8 +815,8 @@ public sealed partial class BlockLayoutEngine
                 {
                     // CSS Sizing 4 §5.1 and CSS Position 3 §5.3: of an orthogonal root's two axes, the one the insets or the style left
                     // definite gives the other through the preferred ratio (physical, width over height).
-                    bool wDef = v.Width.Kind == LengthKind.Px || (v.Width.Kind == LengthKind.Auto && !double.IsNaN(left) && !double.IsNaN(right));
-                    bool hDef = v.Height.Kind == LengthKind.Px || (v.Height.Kind == LengthKind.Auto && !double.IsNaN(top) && !double.IsNaN(bottom));
+                    bool wDef = v.Width.Kind == LengthKind.Px || fillW;
+                    bool hDef = v.Height.Kind == LengthKind.Px || fillH;
                     bool boxRatio = v.BoxSizing == BoxSizingKind.BorderBox && !v.AspectRatioAuto;
                     if (wDef && !hDef)
                     {
@@ -774,24 +838,26 @@ public sealed partial class BlockLayoutEngine
         {
             // CSS Position 3 §5.3: a form control is semi-replaced; with both insets given an automatic size fills the space (the
             // widget width only stands in for auto).
-            if (v.Width.Kind == LengthKind.Stretch || (v.WidthIsIntrinsic && !double.IsNaN(left) && !double.IsNaN(right)))
+            // CSS Position 3 §5.3 and Sizing 4 §4.2: a stretch size, minimum or maximum is the room the given insets and margins leave.
+            double stretchW = double.NaN;
+            if (v.Width.Kind == LengthKind.Stretch || v.MinWidth.Kind == LengthKind.Stretch || v.MaxWidth.Kind == LengthKind.Stretch
+                || (v.WidthIsIntrinsic && !double.IsNaN(left) && !double.IsNaN(right)))
             {
                 // With both insets auto the static position stands in for the start inset (or the end inset in a right-to-left parent).
                 double staticInset = 0;
-                if (double.IsNaN(left) && double.IsNaN(right) && v.Width.Kind == LengthKind.Stretch && !a.StaticInArea && !a.HasArea)
+                if (double.IsNaN(left) && double.IsNaN(right) && !a.StaticInArea && !a.HasArea)
                 {
                     staticInset = a.ParentRtl ? Math.Max(0, (cbx + cbw) - (px + a.StaticEnd)) : Math.Max(0, px + a.StaticStart - cbx);
                 }
 
-                sizeW = Math.Max(0, cbw - staticInset - (double.IsNaN(left) ? 0 : left) - (double.IsNaN(right) ? 0 : right) - (double.IsNaN(mlv) ? 0 : mlv) - (double.IsNaN(mrv) ? 0 : mrv) - ph);
-            }
-            else
-            {
-                sizeW = ResolveWidthLength(c, v.Width, cbw, ph, v.BoxSizing, availContent, isMin: false);
+                stretchW = Math.Max(0, cbw - staticInset - (double.IsNaN(left) ? 0 : left) - (double.IsNaN(right) ? 0 : right) - (double.IsNaN(mlv) ? 0 : mlv) - (double.IsNaN(mrv) ? 0 : mrv) - ph);
             }
 
-            minW = ResolveWidthLength(c, v.MinWidth, cbw, ph, v.BoxSizing, availContent, isMin: true);
-            maxW = ResolveWidthLength(c, v.MaxWidth, cbw, ph, v.BoxSizing, availContent, isMin: false);
+            sizeW = v.Width.Kind == LengthKind.Stretch || (v.WidthIsIntrinsic && !double.IsNaN(left) && !double.IsNaN(right))
+                ? stretchW
+                : ResolveWidthLength(c, v.Width, cbw, ph, v.BoxSizing, availContent, isMin: false);
+            minW = v.MinWidth.Kind == LengthKind.Stretch ? stretchW : ResolveWidthLength(c, v.MinWidth, cbw, ph, v.BoxSizing, availContent, isMin: true);
+            maxW = v.MaxWidth.Kind == LengthKind.Stretch ? stretchW : ResolveWidthLength(c, v.MaxWidth, cbw, ph, v.BoxSizing, availContent, isMin: false);
             if (double.IsNaN(minW))
             {
                 minW = 0;
@@ -834,10 +900,15 @@ public sealed partial class BlockLayoutEngine
             if (double.IsNaN(sizeW))
             {
                 GetIntrinsic(c, out fitMin, out fitMax);
-                if (c.Kind == BoxKind.Container && c.Context == FormattingContext.Table && !double.IsNaN(left) && !double.IsNaN(right))
+                // CSS Overflow 3 §3.2: a scrollbar takes room inside the box, so a size that comes from the content grows by it.
+                double gutter = GutterWidth(c.Index, in v);
+                fitMin += gutter;
+                fitMax += gutter;
+                if (c.Kind == BoxKind.Container && c.Context == FormattingContext.Table && (!double.IsNaN(left) || !double.IsNaN(right)))
                 {
                     // CSS Tables 3 §3.4: an auto-width table is shrink-to-fit even when both insets are given; it does not stretch like a block.
-                    double room = cbw - left - right - (double.IsNaN(mlv) ? 0 : mlv) - (double.IsNaN(mrv) ? 0 : mrv) - ph;
+                    // Negative insets give it no more room than the containing block has, as browsers size it.
+                    double room = cbw - Math.Max(0, (double.IsNaN(left) ? 0 : left) + (double.IsNaN(right) ? 0 : right)) - (double.IsNaN(mlv) ? 0 : mlv) - (double.IsNaN(mrv) ? 0 : mrv) - ph;
                     sizeW = Math.Min(fitMax, Math.Max(fitMin, Math.Max(0, room)));
                 }
                 else if ((anchored ? _anShrinkX : AlignsAwayFromStretch(v.JustifySelf)) && !double.IsNaN(left) && !double.IsNaN(right))
@@ -933,6 +1004,13 @@ public sealed partial class BlockLayoutEngine
             _absMl = ml;
             _absMr = mr;
             _absH = heightFromRatio ? double.NaN : usedH;
+            if (island && shrinkH && !heightKnown && !heightFromRatio && v.Height.Kind == LengthKind.Auto && (v.OwnFrame == FlowFrame.HorizontalTb) != (v.Frame == FlowFrame.HorizontalTb))
+            {
+                // An orthogonal box aligned within its insets keeps the length its lines were fitted to above; laying it out against the
+                // containing block would let them run past the insets.
+                _absH = replacedH;
+            }
+
         }
         else if (v.Width.Kind == LengthKind.Stretch || v.Height.Kind == LengthKind.Stretch)
         {
@@ -942,7 +1020,9 @@ public sealed partial class BlockLayoutEngine
             _absRepH = double.IsNaN(usedH) ? replacedH : usedH;
         }
 
+        _tfOverride = a.Tf;
         RunIndependent(c, parent, cbw, stretchIndefinite ? double.NaN : cbh, out _);
+        _tfOverride = -1;
         _absPre = -1;
         _absForce = false;
         _absLimits = false;
@@ -986,24 +1066,19 @@ public sealed partial class BlockLayoutEngine
         {
             // CSS Align 3 §9.2 and Position 3 §4.2: a box with both insets given and no auto margins on an axis is aligned within the
             // inset-modified containing block by align-self / justify-self; free space the alignment leaves is not the margins'.
-            if (!double.IsNaN(left) && !double.IsNaN(right) && !double.IsNaN(mlv) && !double.IsNaN(mrv))
+            bool scrolls = a.Cb >= 0 && !a.Fixed && _boxes.Make(_out.BoxOf(a.Cb)).Values.IsScrollContainer;
+            if (!double.IsNaN(left) && !double.IsNaN(right) && !double.IsNaN(mlv) && !double.IsNaN(mrv) && v.JustifySelf is not (AlignKind.Normal or AlignKind.Auto or AlignKind.Stretch))
             {
-                double fx = StaticFraction(v.JustifySelf == AlignKind.Auto ? AlignKind.Normal : v.JustifySelf, cbRtl, v.Direction == DirectionKind.Rtl);
-                double free = cbw - left - right - bb.Width - mlv - mrv;
-                if (fx != (cbRtl ? 1 : 0) && !(v.JustifySelfOverflow == AlignOverflowKind.Safe && free < 0) && v.JustifySelf is not (AlignKind.Normal or AlignKind.Auto or AlignKind.Stretch))
-                {
-                    x = cbx + left + mlv + (free * fx) - px;
-                }
+                double fx = SelfFraction(v.JustifySelf, in v, v.Frame, cbRtl, inlineAxis: true);
+                double p = AlignInInsets(cbRtl ? Math.Min(left, cbw - right) : left, Math.Max(0, cbw - left - right), cbw, bb.Width + mlv + mrv, fx, cbRtl, v.JustifySelfOverflow, scrolls, anchored);
+                x = cbx + p + mlv - px;
             }
 
-            if (!double.IsNaN(top) && !double.IsNaN(bottom) && !double.IsNaN(mtv) && !double.IsNaN(mbv))
+            if (!double.IsNaN(top) && !double.IsNaN(bottom) && !double.IsNaN(mtv) && !double.IsNaN(mbv) && v.AlignSelf is not (AlignKind.Normal or AlignKind.Auto or AlignKind.Stretch))
             {
-                double fy = StaticFraction(v.AlignSelf == AlignKind.Auto ? AlignKind.Normal : v.AlignSelf, false, false, false);
-                double free = cbh - top - bottom - bb.Height - mtv - mbv;
-                if (fy != 0 && !(v.AlignSelfOverflow == AlignOverflowKind.Safe && free < 0) && v.AlignSelf is not (AlignKind.Normal or AlignKind.Auto or AlignKind.Stretch))
-                {
-                    y = cby + top + mtv + (free * fy) - py;
-                }
+                double fy = SelfFraction(v.AlignSelf, in v, v.Frame, false, inlineAxis: false);
+                double p = AlignInInsets(top, Math.Max(0, cbh - top - bottom), cbh, bb.Height + mtv + mbv, fy, false, v.AlignSelfOverflow, scrolls, anchored);
+                y = cby + p + mtv - py;
             }
         }
 
@@ -1032,15 +1107,21 @@ public sealed partial class BlockLayoutEngine
             {
                 double freeX = aw - bb.Width - ml - mr;
                 // CSS Align 3 §4.4: `safe` falls back to start alignment when the box would overflow the alignment container.
-                double fracX = freeX < 0 && v.JustifySelfOverflow == AlignOverflowKind.Safe ? (a.ParentRtl ? 1 : 0) : a.FracX;
-                x = ax + (freeX * fracX) + ml;
+                x = ax + (freeX * a.FracX) + ml;
+                if (freeX < 0 && a.SafeX && Leaves(x - ml, bb.Width + ml + mr, cbx - px, cbw))
+                {
+                    x = ax + (a.StartRight ? freeX : 0) + ml;
+                }
             }
 
             if (double.IsNaN(top) && double.IsNaN(bottom))
             {
                 double freeY = ah - bb.Height - mt - (double.IsNaN(mbv) ? 0 : mbv);
-                double fracY = freeY < 0 && v.AlignSelfOverflow == AlignOverflowKind.Safe ? 0 : a.FracY;
-                y = ay + (freeY * fracY) + mt;
+                y = ay + (freeY * a.FracY) + mt;
+                if (freeY < 0 && a.SafeY && Leaves(y - mt, ah - freeY, cby - py, cbh))
+                {
+                    y = ay + (a.StartBottom ? freeY : 0) + mt;
+                }
             }
         }
 
@@ -1056,9 +1137,13 @@ public sealed partial class BlockLayoutEngine
         _ox[a.Frag] = ox + x;
         _oy[a.Frag] = oy + y;
         FillOrigins(Math.Max(before, 0), _out.Count);
-        _cbOf[a.Frag] = a.Fixed ? -2 : (a.Cb >= 0 ? a.Cb : 0);
+        _cbOf[a.Frag] = a.Fixed || (a.Cb < 0 && _aloneRun) ? -2 : (a.Cb >= 0 ? a.Cb : 0);
         MoveToEffectInline(a, frag);
     }
+
+    // Safe alignment of a box at its static position gives way only when the aligned box would leave its containing block (Box Alignment 3
+    // section 4.4; an alignment that merely overflows the static-position rectangle stays).
+    private static bool Leaves(double start, double size, double cbStart, double cbSize) => start < cbStart - 0.01 || start + size > cbStart + cbSize + 0.01;
 
     // CSS2 Appendix E and CSS Will Change 1 section 3: an inline box that makes a stacking context (will-change: opacity, say) paints what is
     // inside it, an absolutely positioned descendant included, in that context. The box was queued under its parent block's fragment, which
@@ -1138,6 +1223,50 @@ public sealed partial class BlockLayoutEngine
         }
     }
 
+    // CSS Align 3 §4.4.1.2: where the margin box of an aligned positioned box starts, from the containing block's start-of-axis edge. With no
+    // overflow keyword, and with safe, a box that fits the inset-modified containing block stays inside it; a larger one covers it while staying
+    // inside the overflow limit (that rectangle joined with the containing block, without end where the containing block scrolls); a box too large
+    // for that starts at the limit's start side. unsafe honours the alignment whatever happens.
+    private static double AlignInInsets(double start, double room, double cb, double size, double fraction, bool startAtEnd, AlignOverflowKind overflow, bool scrolls, bool anchored)
+    {
+        double wanted = start + ((room - size) * fraction);
+        if (overflow == AlignOverflowKind.Unsafe || (anchored && !(overflow == AlignOverflowKind.Safe && room < size)))
+        {
+            return wanted;
+        }
+
+        if (anchored)
+        {
+            return startAtEnd ? start + room - size : start;
+        }
+
+        if (size <= room)
+        {
+            return wanted;
+        }
+
+        double low = Math.Min(0, start), high = Math.Max(cb, start + room);
+        if (scrolls)
+        {
+            if (startAtEnd)
+            {
+                low = double.NegativeInfinity;
+            }
+            else
+            {
+                high = double.PositiveInfinity;
+            }
+        }
+
+        if (size <= high - low)
+        {
+            double covering = Math.Clamp(wanted, start + room - size, Math.Max(start + room - size, start));
+            return Math.Min(Math.Max(covering, low), high - size);
+        }
+
+        return startAtEnd ? high - size : low;
+    }
+
     private static void SolveCore(
         double cb, double start, double end, double size, double ms, double me, double extra,
         double staticStart, double staticEnd, bool staticFromStart, bool startWins, bool negativeCenter,
@@ -1145,6 +1274,19 @@ public sealed partial class BlockLayoutEngine
         out double usedStart, out double usedSize, out double usedMs, out double usedMe, double center = double.NaN)
     {
         bool sAuto = double.IsNaN(start), eAuto = double.IsNaN(end), zAuto = double.IsNaN(size);
+        // CSS Position 3 §4.1: insets that leave less than nothing give way at the end side (the weaker one) until the room is empty.
+        if (!sAuto && !eAuto && cb - start - end < 0)
+        {
+            if (startWins)
+            {
+                end = cb - start;
+            }
+            else
+            {
+                start = cb - end;
+            }
+        }
+
         if (!sAuto && !eAuto && !zAuto)
         {
             double free = cb - start - end - size - extra;
@@ -1328,6 +1470,73 @@ public sealed partial class BlockLayoutEngine
         return false;
     }
 
+    // Positioned boxes whose containing block is outside a multi-column container they lie in, with what they reach: the columns have
+    // still to move them.
+    private readonly List<(int Box, Rect Overflow)> _movedByColumns = [];
+
+    // Whether a multi-column container lies between a positioned box and its containing block.
+    private bool InColumnsBelow(int box, int cbBox)
+    {
+        for (int x = _boxes.ParentOf(box), n = 0; x >= 0 && x != cbBox && n < 100_000; x = _boxes.ParentOf(x), n++)
+        {
+            if (_boxes.Make(x).Values.IsMulticol)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    // CSS Overflow 3 section 2.2 with Break 3 section 5: a box counts where its fragment is, so once the columns are applied its
+    // ancestors reach it there and not where it stood in the uncut strip.
+    private void ApplyMovedOverflow()
+    {
+        foreach ((int index, Rect ov) in _movedByColumns)
+        {
+            Fragment f = _out.FragmentOf(_boxes.Make(index));
+            if (f.IsNull)
+            {
+                continue;
+            }
+
+            Rect bb = _out.BorderBoxOf(f.Index);
+            double l = bb.X + ov.X, t = bb.Y + ov.Y, r = bb.X + ov.Right, b = bb.Y + ov.Bottom;
+            bool contained = false;
+            PositionKind position = _boxes.Make(index).Values.Position;
+            int a = _out.ParentOf(f.Index);
+            for (int steps = 0; a >= 0 && steps < 100_000; steps++, a = _out.ParentOf(a))
+            {
+                Rect ar = _out.BorderBoxOf(a);
+                if ((FragmentKind)_out.KindOf(a) == FragmentKind.Box)
+                {
+                    Box box = _boxes.Make(_out.BoxOf(a));
+                    ref readonly ComputedValues v = ref box.Values;
+                    contained |= v.CreatesTransformContext || v.CreatesFilterContainingBlock || (position == PositionKind.Absolute && v.Position != PositionKind.Static);
+                    // A clip below the containing block does not cut a positioned box.
+                    if (contained && box.Index != _vpSource && v.OverflowX != OverflowKind.Visible && v.OverflowY != OverflowKind.Visible)
+                    {
+                        break;
+                    }
+                }
+
+                Rect o = _out.OverflowOf(a);
+                double nl = Math.Min(o.X, l), nt = Math.Min(o.Y, t), nr = Math.Max(o.Right, r), nb = Math.Max(o.Bottom, b);
+                if (nl != o.X || nt != o.Y || nr != o.Right || nb != o.Bottom)
+                {
+                    _out.SetScrollableOverflow(new Fragment(_out, a), new Rect(nl, nt, nr - nl, nb - nt));
+                }
+
+                l += ar.X;
+                t += ar.Y;
+                r += ar.X;
+                b += ar.Y;
+            }
+        }
+
+        _movedByColumns.Clear();
+    }
+
     private void PropagateAbsoluteOverflow()
     {
         // Descendants before ancestors. Fragment indices do not guarantee that (see FillOrigins), so walk the tree in post-order.
@@ -1360,6 +1569,11 @@ public sealed partial class BlockLayoutEngine
 
             if (box.Index != _vpSource)
             {
+                if (v.ContainsOverflow)
+                {
+                    ov = new Rect(0, 0, bb.Width, bb.Height);
+                }
+
                 if (v.OverflowX != OverflowKind.Visible)
                 {
                     ov = new Rect(0, ov.Y, bb.Width, ov.Height);
@@ -1374,6 +1588,19 @@ public sealed partial class BlockLayoutEngine
             // A box's border box is always inside its own scrollable overflow (replaced boxes record none).
             double ul = Math.Min(ov.X, 0), ut = Math.Min(ov.Y, 0);
             ov = new Rect(ul, ut, Math.Max(ov.Right, bb.Width) - ul, Math.Max(ov.Bottom, bb.Height) - ut);
+            if (abs && v.HasTransform)
+            {
+                // CSS Overflow 3 §2.2: a transformed box counts where it is drawn, not where it was laid out.
+                double tl = ov.X, tt = ov.Y, tr = ov.Right, tb = ov.Bottom;
+                TransformOverflow(in v, bb.Width, bb.Height, ref tl, ref tt, ref tr, ref tb);
+                ov = new Rect(tl, tt, tr - tl, tb - tt);
+            }
+
+            if (abs && target >= 0 && InColumnsBelow(box.Index, _out.BoxOf(target)))
+            {
+                _movedByColumns.Add((box.Index, ov));
+                continue;
+            }
 
             double dx, dy;
             if (abs)
@@ -1400,16 +1627,40 @@ public sealed partial class BlockLayoutEngine
                 }
             }
 
+            if (_boxes.Make(_out.BoxOf(target)).Values.SkipsContents)
+            {
+                // CSS Containment 2 §4: skipped contents, positioned boxes included, add nothing to the box's own scrollable overflow.
+                continue;
+            }
+
+            if (_boxes.Make(_out.BoxOf(target)) is { Values.IsMulticol: true, Context: FormattingContext.Block or FormattingContext.FlowRoot })
+            {
+                // What a multi-column container holds is still in the coordinates of the uncut strip here; applying the columns
+                // adds what the fragments reach (CSS Multi-column 1 §8).
+                _dirty[target] = 1;
+                if (abs)
+                {
+                    ObserveScrollbarsAfterAbsolutes(target);
+                }
+
+                continue;
+            }
+
             Rect t = _out.OverflowOf(target);
             double l = Math.Min(t.X, ov.X + dx), tp = Math.Min(t.Y, ov.Y + dy);
             double r = Math.Max(t.Right, ov.Right + dx), b = Math.Max(t.Bottom, ov.Bottom + dy);
             Box scroller = _boxes.Make(_out.BoxOf(target));
-            if ((target == 0 || scroller.Index == _vpSource || scroller.Values.IsScrollContainer) && scroller.Values.Direction == DirectionKind.Rtl
+            if (((target == 0 && !_aloneRun) || scroller.Index == _vpSource || scroller.Values.IsScrollContainer) && scroller.Values.Direction == DirectionKind.Rtl
                 && scroller.Values.Frame == FlowFrame.HorizontalTb)
             {
                 // CSS Overflow 3 §2.2: overflow past the inline-start edge cannot be scrolled to, so in a right-to-left scroller it never
                 // lengthens the scrollable area on the right.
                 r = t.Right;
+            }
+
+            if (abs && target != 0 && scroller.Values.IsScrollContainer && EntirelyUnreachable(scroller, target, new Rect(ov.X + dx, ov.Y + dy, ov.Width, ov.Height)))
+            {
+                (l, tp, r, b) = (t.X, t.Y, t.Right, t.Bottom);
             }
 
             _out.SetScrollableOverflow(new Fragment(_out, target), new Rect(l, tp, r - l, b - tp));
@@ -1419,6 +1670,23 @@ public sealed partial class BlockLayoutEngine
                 ObserveScrollbarsAfterAbsolutes(target);
             }
         }
+    }
+
+    // CSS Overflow 3 §2.2: a box that lies wholly before a start edge of the scroll container can never be scrolled to, so it does not
+    // lengthen the scrollable area on the other axis either. The area is in the frame the container's content is laid out in.
+    private bool EntirelyUnreachable(Box scroller, int fragment, Rect area)
+    {
+        ref readonly ComputedValues v = ref scroller.Values;
+        bool flowsLeft = v.Direction == DirectionKind.Rtl, flowsUp = false;
+        if (v.Frame == FlowFrame.HorizontalTb && v.WritingMode == WritingModeKind.HorizontalTb)
+        {
+            ScrollRange.Origin(in v, scroller.Context == FormattingContext.Flex, out flowsLeft, out flowsUp);
+        }
+
+        Rect box = _out.BorderBoxOf(fragment);
+        Insets border = _out.BorderOf(fragment);
+        return (flowsLeft ? area.X >= box.Width - border.Right : area.Right <= border.Left)
+            || (flowsUp ? area.Y >= box.Height - border.Bottom : area.Bottom <= border.Top);
     }
 
     private static bool IndefiniteContainingBlockHeight(Box cb) =>

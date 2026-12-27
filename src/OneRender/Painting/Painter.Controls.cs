@@ -1,6 +1,7 @@
 using OneRender.Forms;
 using OneRender.Layout;
 using OneRender.Style;
+using OneRender.Tree;
 
 namespace OneRender.Painting;
 
@@ -46,7 +47,7 @@ public sealed partial class Painter
                 : (c.A > 0.99f && (Near(c, 239, 239, 239) || Near(c, 229, 229, 229) || Near(c, 245, 245, 245))) || (Math.Abs(c.A - 0.3f) < 0.02f && Near(c, 239, 239, 239));
 
     // Whether a control's own border and background are the ones its native look replaces.
-    private static NativeLook LookOf(in ComputedValues v, bool square)
+    private NativeLook LookOf(in ComputedValues v, bool square)
     {
         // A builder control with no frame of its own gets the native one the user agent style sheet would give an HTML control.
         if (v.NativeFrame)
@@ -65,6 +66,13 @@ public sealed partial class Painter
             case ControlKind.Progress:
             case ControlKind.Meter:
                 return NativeLook.Overlay;
+            case ControlKind.DateIndicator:
+            case ControlKind.ClockIndicator:
+                return NativeLook.Overlay;
+            case ControlKind.Temporal when _formTheme == FormTheme.Android:
+                // A phone's date field has the 1 px frame of a drop-down, on the field face.
+                return IsDefaultFrame(in v, square, 1, BorderStyleKind.Solid, field: true) ? NativeLook.Replace : NativeLook.None;
+            case ControlKind.Temporal:
             case ControlKind.TextField:
             case ControlKind.Password:
                 return IsDefaultFrame(in v, square, 2, BorderStyleKind.Inset, field: true) ? NativeLook.Replace : NativeLook.None;
@@ -81,19 +89,26 @@ public sealed partial class Painter
         }
     }
 
-    private static bool IsDefaultFrame(in ComputedValues v, bool square, double width, BorderStyleKind style, bool field)
+    private bool IsDefaultFrame(in ComputedValues v, bool square, double width, BorderStyleKind style, bool field)
     {
-        if (!square || v.Background.HasImages || !IsDefaultFill(v.BackgroundColor, field, v.DarkScheme))
+        // Under forced colors the fill and the lines are system colors of the host's palette, not the probe colors the checks below know, so the
+        // widths and styles alone say whether the author left the frame to the user agent.
+        bool forced = _boxes.Styled.Styles.ForcedColors;
+        if (!square || v.Background.HasImages || (!forced && !IsDefaultFill(v.BackgroundColor, field, v.DarkScheme)))
         {
             return false;
         }
 
-        return Math.Abs(v.BorderTopWidth - width) < 0.01 && Math.Abs(v.BorderRightWidth - width) < 0.01
-            && Math.Abs(v.BorderBottomWidth - width) < 0.01 && Math.Abs(v.BorderLeftWidth - width) < 0.01
+        // At a ratio that is not a whole number the used border is the default width rounded down to a device pixel
+        // (2 px is 1.905 px at 2.625), and it is still the default frame.
+        return IsDefaultWidth(v.BorderTopWidth, width) && IsDefaultWidth(v.BorderRightWidth, width)
+            && IsDefaultWidth(v.BorderBottomWidth, width) && IsDefaultWidth(v.BorderLeftWidth, width)
             && v.BorderTopStyle == style && v.BorderRightStyle == style && v.BorderBottomStyle == style && v.BorderLeftStyle == style
-            && IsDefaultBorderColor(v.BorderTopColor, v.DarkScheme) && IsDefaultBorderColor(v.BorderRightColor, v.DarkScheme)
-            && IsDefaultBorderColor(v.BorderBottomColor, v.DarkScheme) && IsDefaultBorderColor(v.BorderLeftColor, v.DarkScheme);
+            && (forced || (IsDefaultBorderColor(v.BorderTopColor, v.DarkScheme) && IsDefaultBorderColor(v.BorderRightColor, v.DarkScheme)
+            && IsDefaultBorderColor(v.BorderBottomColor, v.DarkScheme) && IsDefaultBorderColor(v.BorderLeftColor, v.DarkScheme)));
     }
+
+    private bool IsDefaultWidth(double actual, double width) => Math.Abs(actual - width) < 0.01 || Math.Abs(actual - SnapWidth(width)) < 0.01;
 
     private ItemId ControlId(int f, int index) => Id2(f, ControlPart, index);
 
@@ -134,13 +149,15 @@ public sealed partial class Painter
         PaintColor cur = new(v.Color.R, v.Color.G, v.Color.B, v.Color.A);
         PaintColor fill = ToColor(v.BackgroundColor, cur);
         PaintColor frameLine = ToColor(v.BorderTopColor, cur);
-        if (v.BorderTopColor.IsButtonBorder)
+        // Under forced colors the computed colors (system colors of the host's palette) are what is drawn, not the probe colors of the default look.
+        bool forced = _boxes.Styled.Styles.ForcedColors;
+        if (v.BorderTopColor.IsButtonBorder && !forced)
         {
             // Chrome computes a button's border color as ButtonBorder but paints its native look with the probe colors (#767676, #6b6b6b dark).
             frameLine = v.DarkScheme ? Rgb(107, 107, 107) : Rgb(118, 118, 118);
         }
 
-        if (v.NativeFrame)
+        if (v.NativeFrame && !forced)
         {
             NativeFrameColors(in v, out fill, out frameLine);
         }
@@ -148,7 +165,7 @@ public sealed partial class Painter
         // Probe: an enabled drop-down's face is the field color (white, #3b3b3b dark) whatever its computed background (#efefef, #6b6b6b) says.
         if (v.Control == ControlKind.SelectMenu && !v.MenulistFace && v.BackgroundColor.A > 0.99f && (v.ControlState & ControlStates.Disabled) == 0)
         {
-            fill = FormPalette.For(v.DarkScheme).Face;
+            fill = Pal(v.DarkScheme).Face;
         }
 
         if (!fill.IsTransparent)
@@ -160,21 +177,22 @@ public sealed partial class Painter
         float w = SnapWidth(1);
         var side = new BorderSide(w, BorderStyle.Solid, line);
         _list.DrawBorder(ControlId(f, 1), r, radii, side, side, side, side);
-        if (v.Control == ControlKind.SelectMenu)
+        if (v.Control == ControlKind.SelectMenu || (v.Control == ControlKind.Temporal && _formTheme == FormTheme.Android))
         {
             PaintSelectArrow(f, in v, r, cur);
         }
         else if (v.Control == ControlKind.TextArea && !v.ResizeNone && v.OverflowX is OverflowKind.Visible or OverflowKind.Auto or OverflowKind.Scroll or OverflowKind.Clip)
         {
-            PaintResizer(f, r, FormPalette.For(v.DarkScheme));
+            bool rtl = v.Direction == DirectionKind.Rtl && v.WritingMode == WritingModeKind.HorizontalTb;
+            PaintResizer(f, rtl ? r.X + 1 : r.X + r.Width - 1, r.Y + r.Height - 1, Pal(v.DarkScheme), v.DarkScheme, rtl);
         }
     }
 
     // The face and line of a builder control's native frame, read from Chrome 156: fields are white (a washed-out grey when disabled), buttons
     // #efefef (#f5f5f5 pressed, a translucent grey when disabled), a drop-down's disabled face is rgba(239,239,239,.3).
-    private static void NativeFrameColors(in ComputedValues v, out PaintColor fill, out PaintColor line)
+    private void NativeFrameColors(in ComputedValues v, out PaintColor fill, out PaintColor line)
     {
-        FormPalette pal = FormPalette.For(v.DarkScheme);
+        FormPalette pal = Pal(v.DarkScheme);
         bool disabled = (v.ControlState & ControlStates.Disabled) != 0;
         bool dark = v.DarkScheme;
         switch (v.Control)
@@ -207,8 +225,16 @@ public sealed partial class Painter
     // Probe: the chevron is 8 px wide and 4.5 px tall with 2 px strokes, its tip 9 px in from the right edge.
     private void PaintSelectArrow(int f, in ComputedValues v, in RectF r, PaintColor cur)
     {
+        if (Ios)
+        {
+            PaintIosSelectArrow(f, in v, r, cur);
+            return;
+        }
+
         // Probe: the chevron sits on a whole pixel row, the one at or above the box's middle (a 19 px box at y 20 and a 26 px box at y 20 give rows 26-32 and 30-36).
         float right = r.X + r.Width, cy = MathF.Floor(r.Y + (r.Height / 2));
+        // Chrome for Android draws the strokes two device pixels thick at a ratio of 2.625 (the arms keep their length), not two CSS px.
+        float stroke = _formTheme == FormTheme.Android && _dpr > 1 ? (float)(2 / _dpr) : 2f;
         PaintColor c = ToColor(v.Color, cur);
         if ((v.ControlState & ControlStates.Disabled) != 0)
         {
@@ -219,18 +245,125 @@ public sealed partial class Painter
         }
 
         // Probe: the chevron's arms run at 45 degrees, 4 px across each, and its outer tip is 5.6 px below the top of the strokes.
-        FillPolyline3(ControlId(f, 2), right - 13f, cy - 2.4f, right - 9f, cy + 1.6f, right - 5f, cy - 2.4f, 2f, c);
+        // In a right-to-left drop-down the arrow sits against the left edge, mirrored (Chrome's capture).
+        if (v.Direction == DirectionKind.Rtl && v.WritingMode == WritingModeKind.HorizontalTb)
+        {
+            float left = r.X;
+            FillPolyline3(ControlId(f, 2), left + 5f, cy - 2.4f, left + 9f, cy + 1.6f, left + 13f, cy - 2.4f, stroke, c);
+            return;
+        }
+
+        FillPolyline3(ControlId(f, 2), right - 13f, cy - 2.4f, right - 9f, cy + 1.6f, right - 5f, cy - 2.4f, stroke, c);
     }
 
-    // Probe: two diagonal 1 px strokes in the bottom right corner, 7 px and 3 px long, 3.5 px in from the edges (#666 light, #171717 dark),
-    // each followed by a lighter stroke one pixel to the right (white, #b0b0b0 dark).
-    private void PaintResizer(int f, in RectF r, FormPalette pal)
+    // Probe (Chrome, light scheme, 1x, on white and on #eee): two diagonal strokes of whole pixels in the corner of the padding box, 7 and 3 pixels
+    // long, the first pixel 3 px in from the right edge and 9 px up from the bottom, each followed by a lighter stroke one pixel to the right.
+    // The dark stroke is black at 60% and the light one white at 60% (so #666 and white over white, and darker and lighter over a grey).
+    // The dark scheme keeps the colors measured earlier (#171717, #b0b0b0).
+    // In a right-to-left box the handle is the mirror image in the bottom left corner, one pixel lower (Chrome's capture): `right` then is the padding box's left edge.
+    private void PaintResizer(int f, float right, float bottom, FormPalette pal, bool dark, bool rtl = false)
     {
-        float right = r.X + r.Width, bottom = r.Y + r.Height;
-        FillLine(ControlId(f, 2), right - 3.5f, bottom - 9.5f, right - 9.5f, bottom - 3.5f, 1f, pal.ResizerDark);
-        FillLine(ControlId(f, 3), right - 3.5f, bottom - 5.5f, right - 5.5f, bottom - 3.5f, 1f, pal.ResizerDark);
-        FillLine(ControlId(f, 4), right - 2.5f, bottom - 9.5f, right - 8.5f, bottom - 3.5f, 1f, pal.ResizerLight);
-        FillLine(ControlId(f, 5), right - 2.5f, bottom - 5.5f, right - 4.5f, bottom - 3.5f, 1f, pal.ResizerLight);
+        if (_noResizeHandle)
+        {
+            return;
+        }
+
+        PaintColor ink = dark ? pal.ResizerDark : new PaintColor(0f, 0f, 0f, 0.6f);
+        PaintColor rim = dark ? pal.ResizerLight : new PaintColor(1f, 1f, 1f, 0.6f);
+        if (_smallResizeHandle)
+        {
+            PaintSmallResizer(f, right, bottom, ink, rim, rtl);
+            return;
+        }
+
+        Span<byte> vb = stackalloc byte[5 * 10];
+        Span<float> cd = stackalloc float[8 * 10];
+        for (int pass = 0; pass < 2; pass++)
+        {
+            int cells = 0;
+            for (int k = 0; k < 10; k++)
+            {
+                // The long stroke is seven cells going down and left from (R-3, B-9); the short one three from (R-3, B-5).
+                int step = k < 7 ? k : k - 7;
+                float cx = rtl ? right + 1 + step - pass : right - 3 - step + pass;
+                float cy = (k < 7 ? bottom - 9 + k : bottom - 5 + (k - 7)) + (rtl ? 1 : 0);
+                int v0 = cells * 5, c0 = cells * 8;
+                vb[v0] = (byte)PathVerb.Move;
+                vb[v0 + 1] = vb[v0 + 2] = vb[v0 + 3] = (byte)PathVerb.Line;
+                vb[v0 + 4] = (byte)PathVerb.Close;
+                cd[c0] = cx;
+                cd[c0 + 1] = cy;
+                cd[c0 + 2] = cx + 1;
+                cd[c0 + 3] = cy;
+                cd[c0 + 4] = cx + 1;
+                cd[c0 + 5] = cy + 1;
+                cd[c0 + 6] = cx;
+                cd[c0 + 7] = cy + 1;
+                cells++;
+            }
+
+            _list.FillPath(ControlId(f, 2 + pass), vb, cd, pass == 0 ? ink : rim);
+        }
+    }
+
+    // Offsets in device pixels from the padding box's bottom-right corner (x to the right, y down) of the cells of the handle Chrome for Android
+    // draws on a touch-only host: a small cross-like mark of eight dark cells and two lighter ones, read off a device-pixel capture.
+    private static readonly sbyte[] SmallHandleInk = [-5, -6, -6, -5, -5, -5, -4, -5, -6, -4, -5, -4, -3, -4, -5, -3];
+    private static readonly sbyte[] SmallHandleRim = [-4, -4, -4, -3];
+
+    // CSS UI 4 §5.1 leaves the glyph to the user agent. A host with no fine pointer gets the phone-sized mark, one device pixel per cell, so it is
+    // as large on screen at any device pixel ratio.
+    private void PaintSmallResizer(int f, float right, float bottom, PaintColor ink, PaintColor rim, bool rtl)
+    {
+        Span<byte> vb = stackalloc byte[5 * 8];
+        Span<float> cd = stackalloc float[8 * 8];
+        for (int pass = 0; pass < 2; pass++)
+        {
+            sbyte[] cells = pass == 0 ? SmallHandleInk : SmallHandleRim;
+            int n = cells.Length / 2;
+            double cell = 1 / _dpr;
+            double ox = Math.Floor((right * _dpr) + 0.5) / _dpr, oy = Math.Floor((bottom * _dpr) + 0.5) / _dpr;
+            for (int k = 0; k < n; k++)
+            {
+                int dx = cells[k * 2], dy = cells[(k * 2) + 1];
+                // Mirrored in a right-to-left box, where the handle sits in the bottom-left corner.
+                float cx = (float)(ox + ((rtl ? -dx - 1 : dx) * cell)), cy = (float)(oy + (dy * cell));
+                float c1 = cx + (float)cell, c2 = cy + (float)cell;
+                int v0 = k * 5, c0 = k * 8;
+                vb[v0] = (byte)PathVerb.Move;
+                vb[v0 + 1] = vb[v0 + 2] = vb[v0 + 3] = (byte)PathVerb.Line;
+                vb[v0 + 4] = (byte)PathVerb.Close;
+                cd[c0] = cx; cd[c0 + 1] = cy; cd[c0 + 2] = c1; cd[c0 + 3] = cy;
+                cd[c0 + 4] = c1; cd[c0 + 5] = c2; cd[c0 + 6] = cx; cd[c0 + 7] = c2;
+            }
+
+            _list.FillPath(ControlId(f, 2 + pass), vb[..(n * 5)], cd[..(n * 8)], pass == 0 ? ink : rim);
+        }
+    }
+
+    // CSS UI 4 §5.1: a scroll container with `resize` draws the handle in the corner of its padding box, above its content and bars. A textarea's
+    // handle belongs to its native frame and is drawn with its border.
+    private bool IsElementBox(int box)
+    {
+        StyledNode node = _boxes.Make(box).Node;
+        return !node.IsNull && node.Kind == StyledNodeKind.Element;
+    }
+
+    private void PaintBoxResizer(int f, in ComputedValues v)
+    {
+        // CSS UI 4 §5.1: resize applies to elements, not to generated content.
+        if (v.Ext.Resize == 0 || v.Control == ControlKind.TextArea || v.Visibility != VisibilityKind.Visible || !IsElementBox(_tree.BoxOf(f))
+            || v.OverflowX is not (OverflowKind.Hidden or OverflowKind.Scroll or OverflowKind.Auto)
+            || v.OverflowY is not (OverflowKind.Hidden or OverflowKind.Scroll or OverflowKind.Auto))
+        {
+            return;
+        }
+
+        Rect bb = _tree.BorderBoxOf(f);
+        Insets border = _tree.BorderOf(f);
+        bool rtl = v.Direction == DirectionKind.Rtl && v.WritingMode == WritingModeKind.HorizontalTb;
+        double right = Snap(rtl ? _absX[f] + border.Left : _absX[f] + bb.Width - border.Right), bottom = Snap(_absY[f] + bb.Height - border.Bottom);
+        PaintResizer(f, C(right), C(bottom), Pal(v.DarkScheme), v.DarkScheme, rtl);
     }
 
     // ------------------------------------------------------------------ native parts over the CSS box
@@ -251,6 +384,12 @@ public sealed partial class Painter
                 break;
             case ControlKind.Radio:
                 PaintRadio(f, in v, r, disabled);
+                break;
+            case ControlKind.DateIndicator:
+                PaintCalendarIcon(f, in v, r, disabled);
+                break;
+            case ControlKind.ClockIndicator:
+                PaintClockIcon(f, in v, r, disabled);
                 break;
             case ControlKind.Range:
                 if (v.WritingMode != WritingModeKind.HorizontalTb)
@@ -273,7 +412,13 @@ public sealed partial class Painter
             case ControlKind.RangeThumb:
                 // The thumb is drawn where layout put it, not snapped to device pixels (measured from Chrome's rendering).
                 Rect tb = _tree.BorderBoxOf(f);
-                PaintRangeThumb(f, new RectF(C(_absX[f]), C(_absY[f]), C(tb.Width), C(tb.Height)), disabled ? FormPalette.For(v.DarkScheme).DisabledRangeAccent : AccentOf(in v, FormPalette.For(v.DarkScheme)));
+                if (Ios)
+                {
+                    PaintIosThumb(f, new RectF(C(_absX[f]), C(_absY[f]), C(tb.Width), C(tb.Height)), v.DarkScheme, disabled);
+                    break;
+                }
+
+                PaintRangeThumb(f, new RectF(C(_absX[f]), C(_absY[f]), C(tb.Width), C(tb.Height)), disabled ? Pal(v.DarkScheme).DisabledRangeAccent : AccentOf(in v, Pal(v.DarkScheme)));
                 break;
             case ControlKind.Progress:
                 {
@@ -351,7 +496,9 @@ public sealed partial class Painter
         }
         else
         {
-            var bar = new RectF(r.X, r.Y + (r.Height / 4), r.Width, r.Height / 2);
+            // Half the content box high and centered, its edges on whole pixels as the native bar's are (Chrome: 7 px in a 14 px box).
+            float barTop = MathF.Round(r.Y + (r.Height / 4), MidpointRounding.AwayFromZero), barBottom = MathF.Round(r.Y + (r.Height * 0.75f), MidpointRounding.AwayFromZero);
+            var bar = new RectF(r.X, barTop, r.Width, Math.Max(0, barBottom - barTop));
             _list.FillRect(ControlId(f, 10), bar, BarGradient(bar, Rgb(0xdd, 0xdd, 0xdd), Rgb(0xee, 0xee, 0xee), Rgb(0xcc, 0xcc, 0xcc)));
             if (t > 0)
             {
@@ -382,12 +529,29 @@ public sealed partial class Painter
     // that is white or dark by the accent's contrast (an indeterminate box has a bar instead).
     private void PaintCheckbox(int f, in ComputedValues v, in RectF outer, bool disabled)
     {
-        FormPalette pal = FormPalette.For(v.DarkScheme);
+        if (Ios)
+        {
+            PaintIosCheckbox(f, in v, outer, disabled);
+            return;
+        }
+
+        FormPalette pal = Pal(v.DarkScheme);
         // Probe: a checkbox stretched by a grid or flex container still draws 13 px square, centered in its box.
         float side13 = Math.Min(outer.Width, outer.Height);
         var r = new RectF(outer.X + ((outer.Width - side13) / 2), outer.Y + ((outer.Height - side13) / 2), side13, side13);
         bool on = (v.ControlState & (ControlStates.Checked | ControlStates.Indeterminate)) != 0;
         var radii = CornerRadii.Uniform(2f);
+        if ((v.ControlState & ControlStates.Indeterminate) != 0 && (v.ControlState & ControlStates.Checked) == 0 && _formTheme == FormTheme.Android)
+        {
+            // Chrome for Android draws a mixed box as an unchecked one with a grey bar, not as a filled one.
+            PaintColor ink = disabled ? pal.DisabledBorder : pal.Border;
+            _list.FillRoundedRect(ControlId(f, 0), r, radii, disabled ? pal.DisabledFace : pal.Face);
+            var edge = new BorderSide(SnapWidth(1), BorderStyle.Solid, ink);
+            _list.DrawBorder(ControlId(f, 1), r, radii, edge, edge, edge, edge);
+            _list.FillRoundedRect(ControlId(f, 2), new RectF(r.X + (r.Width * 0.2f), r.Y + (r.Height / 2) - 1f, r.Width * 0.6f, 2f), CornerRadii.Uniform(1f), ink);
+            return;
+        }
+
         if (on)
         {
             PaintColor accent = AccentOf(in v, pal);
@@ -411,11 +575,82 @@ public sealed partial class Painter
         _list.DrawBorder(ControlId(f, 1), r, radii, side, side, side, side);
     }
 
+    // The picker indicator of a date input: a 13 px calendar page, a heavier header band and two binding rings (measured from Chrome's rendering).
+    private static PaintColor IconColor(in ComputedValues v, bool disabled) =>
+        v.DarkScheme ? (disabled ? Rgb(110, 110, 110) : Rgb(200, 200, 200)) : (disabled ? Rgb(170, 170, 170) : Rgb(0, 0, 0));
+
+    // Chrome 156 draws the calendar from the font size as a 12.5 x 13.7 px page at 16 px (read from its capture at 12 to 48 px): a 1.25 px outline
+    // whose top 3 px are a solid header, and two binding tabs standing 1.2 px above it, centred in the indicator. The sizes scale with the font.
+    private void PaintCalendarIcon(int f, in ComputedValues v, in RectF box, bool disabled)
+    {
+        PaintColor c = IconColor(in v, disabled);
+        float u = (float)(v.FontSize / 16.0);
+        float w = 12.5f * u, h = 13.7f * u;
+        float x = box.X + ((box.Width - w) / 2);
+        float y = box.Y + (box.Height / 2) - (0.95f * u) - (h / 2);
+        // The outline is filled rather than bordered: a border width is floored to whole device pixels, and this one scales with the font.
+        float top = y + (1.2f * u), stroke = 1.25f * u;
+        _list.FillRect(ControlId(f, 0), new RectF(x, top, stroke, 12.5f * u), c);
+        _list.FillRect(ControlId(f, 4), new RectF(x + w - stroke, top, stroke, 12.5f * u), c);
+        _list.FillRect(ControlId(f, 5), new RectF(x, top + (12.5f * u) - stroke, w, stroke), c);
+        _list.FillRect(ControlId(f, 1), new RectF(x, top, w, 3f * u), c);
+        _list.FillRect(ControlId(f, 2), new RectF(x + (1.87f * u), y, 1.38f * u, 2.4f * u), c);
+        _list.FillRect(ControlId(f, 3), new RectF(x + w - (1.87f * u) - (1.38f * u), y, 1.38f * u, 2.4f * u), c);
+    }
+
+    // An arrow of the picker's header: 14 px wide and 16 px tall, centred in its cell. Measured on Chrome's date picker.
+    // The month arrows of the date picker have no text: they are drawn (Chrome's are thin and wide, a 2 px grey stem under a darker open head).
+    private void PaintPickerArrow(int f, in ComputedValues v, in RectF box, bool up, bool disabled)
+    {
+        float cx = box.X + (box.Width / 2), cy = box.Y + (box.Height / 2);
+        PaintColor stem = v.DarkScheme ? Rgb(190, 190, 190) : Rgb(136, 136, 136);
+        PaintColor head = v.DarkScheme ? Rgb(235, 235, 235) : Rgb(52, 52, 52);
+        if (disabled)
+        {
+            stem = head = v.DarkScheme ? Rgb(95, 95, 95) : Rgb(198, 198, 198);
+        }
+
+        float tip = up ? cy - 8 : cy + 8, dir = up ? 1 : -1;
+        _list.FillRect(ControlId(f, 0), new RectF(cx - 1, up ? tip : cy - 8, 2, 16), stem);
+        // Each arm of the head is a 1.4 px stroke at 45 degrees, 7 px long.
+        for (int side = 0; side < 2; side++)
+        {
+            float sx = side == 0 ? -1 : 1;
+            float x1 = cx, y1 = tip, x2 = cx + (sx * 7), y2 = tip + (dir * 7);
+            float nx = 0.7f * sx * 0.7071f, ny = 0.7f * dir * 0.7071f;
+            string d = string.Create(System.Globalization.CultureInfo.InvariantCulture, $"M{x1 - nx:0.##} {y1 + ny:0.##}L{x1 + nx:0.##} {y1 - ny:0.##}L{x2 + nx:0.##} {y2 - ny:0.##}L{x2 - nx:0.##} {y2 + ny:0.##}Z");
+            var path = new PathBuffer();
+            _ = PathDataParser.Parse(d, path, 0, 0, out _);
+            _list.FillPath(ControlId(f, 1 + side), path.Verbs, path.Coords, head, FillRule.NonZero);
+        }
+    }
+
+    // The picker indicator of a time input: a clock face 0.89 em across with a 1.4 px ring, an hour hand and a minute hand that bends away from
+    // it toward the lower right, as one stroke (read from Chrome 156's capture at 12 to 48 px).
+    private void PaintClockIcon(int f, in ComputedValues v, in RectF box, bool disabled)
+    {
+        PaintColor c = IconColor(in v, disabled);
+        float u = (float)(v.FontSize / 16.0);
+        float d = Math.Max(8f, 14.2f * u);
+        float x = box.X + ((box.Width - d) / 2), y = box.Y + ((box.Height - d) / 2);
+        var face = new RectF(x, y, d, d);
+        var side = new BorderSide(Math.Max(1.2f, 1.4f * u), BorderStyle.Solid, c);
+        _list.DrawBorder(ControlId(f, 0), face, CornerRadii.Uniform(d / 2), side, side, side, side);
+        float cx = x + (d / 2) - (0.25f * u), cy = y + (d / 2);
+        FillPolyline3(ControlId(f, 1), cx, cy - (3.5f * u), cx, cy + (0.6f * u), cx + (3.3f * u), cy + (2.5f * u), 1.06f * u, c);
+    }
+
     // Probe: a 13 px circle; unchecked is the field color with a 1 px ring, checked is a 1 px accent ring, 2 px of the field color, then an accent
     // dot 7 px across.
     private void PaintRadio(int f, in ComputedValues v, in RectF r, bool disabled)
     {
-        FormPalette pal = FormPalette.For(v.DarkScheme);
+        if (Ios)
+        {
+            PaintIosRadio(f, in v, r, disabled);
+            return;
+        }
+
+        FormPalette pal = Pal(v.DarkScheme);
         float d = Math.Min(r.Width, r.Height);
         var box = new RectF(r.X + ((r.Width - d) / 2), r.Y + ((r.Height - d) / 2), d, d);
         var radii = CornerRadii.Uniform(d / 2);
@@ -438,7 +673,13 @@ public sealed partial class Painter
     // itself through PaintRangeThumb, so an author-styled track or thumb replaces either one independently.
     private void PaintRange(int f, in ComputedValues v, in RectF r, in RectF content, bool disabled, bool rtl)
     {
-        FormPalette pal = FormPalette.For(v.DarkScheme);
+        if (Ios)
+        {
+            PaintIosRange(f, in v, r, content, disabled, rtl);
+            return;
+        }
+
+        FormPalette pal = Pal(v.DarkScheme);
         float cy = r.Y + (r.Height / 2);
         PaintColor accent = disabled ? pal.DisabledRangeAccent : AccentOf(in v, pal);
         float travel = Math.Max(0, content.Width - 16f);
@@ -507,12 +748,18 @@ public sealed partial class Painter
     // Probe: like the range track; the filled part reaches the border (the accent over the track, with the border's ring over it), with a square end.
     private void PaintProgress(int f, in ComputedValues v, in RectF r)
     {
-        FormPalette pal = FormPalette.For(v.DarkScheme);
+        if (Ios)
+        {
+            PaintIosProgress(f, in v, r);
+            return;
+        }
+
+        FormPalette pal = Pal(v.DarkScheme);
         float cy = r.Y + (r.Height / 2);
         var track = new RectF(r.X, cy - 4f, r.Width, 8f);
         PaintColor accent = AccentOf(in v, pal);
-        PaintTrack(f, track, pal.TrackFillFor(accent), pal.TrackBorderFor(accent), 0);
-        PaintColor ring = pal.FilledRing(accent);
+        PaintTrack(f, track, pal.TrackFillFor(accent), pal.ForcedProgressLine ?? pal.TrackBorderFor(accent), 0);
+        PaintColor ring = pal.ForcedProgressLine ?? pal.FilledRing(accent);
         if ((v.ControlState & ControlStates.Indeterminate) != 0)
         {
             // Probe: an indeterminate bar shows a chunk a fifth of the track wide, starting a quarter of the way along.
@@ -527,12 +774,22 @@ public sealed partial class Painter
     // red in the even-less-good one (#107c10, #ffb900, #d83b01 light; #74b374, #f2c812, #e98f6d dark).
     private void PaintMeter(int f, in ComputedValues v, in RectF r)
     {
-        FormPalette pal = FormPalette.For(v.DarkScheme);
-        float cy = r.Y + (r.Height / 2);
-        var track = new RectF(r.X, cy - 4f, r.Width, 8f);
+        if (Ios)
+        {
+            PaintIosMeter(f, in v, r);
+            return;
+        }
+
+        FormPalette pal = Pal(v.DarkScheme);
+
+        // The bar is half as high as the control and centered, its edges on whole pixels (probed on Chrome 156: 7 px in a 14 px control, 10 in
+        // 20, 15 in 30, 5 in 9, 12 in 24).
+        float cy = r.Y + (r.Height / 2), half = r.Height / 4;
+        float top = MathF.Round(cy - half, MidpointRounding.AwayFromZero), bottom = MathF.Round(cy + half, MidpointRounding.AwayFromZero);
+        var track = new RectF(r.X, top, r.Width, Math.Max(0, bottom - top));
         PaintTrack(f, track, pal.MeterFill, pal.MeterBorder, 0);
         PaintColor c = (v.ControlState & ControlStates.MeterBad) != 0 ? pal.MeterBad : (v.ControlState & ControlStates.MeterSuboptimum) != 0 ? pal.MeterSuboptimum : pal.MeterOptimum;
-        var inner = new RectF(track.X + 1f, track.Y + 1f, Math.Max(0, track.Width - 2f), 6f);
+        var inner = new RectF(track.X + 1f, track.Y + 1f, Math.Max(0, track.Width - 2f), Math.Max(0, track.Height - 2f));
         PaintFilledPart(f, inner, c, inner.Width * (float)Math.Clamp(v.ControlFraction, 0, 1), 2, PaintColor.Transparent);
     }
 

@@ -67,7 +67,7 @@ internal sealed partial class Fragmenter
     private void UnshiftRelative(FragmentTree tree, int root, double colW)
     {
         _t = tree;
-        _boxes = tree.Boxes;
+        UseBoxes(tree.Boxes);
         // Vertical writing modes cut the strip along the other axis, and inline-level boxes carry their offset in their line: both keep the baked offset.
         if (tree.BoxOf(root) < 0 || _boxes.Make(tree.BoxOf(root)).Values.WritingMode != WritingModeKind.HorizontalTb)
         {
@@ -168,7 +168,7 @@ internal sealed partial class Fragmenter
                     {
                         Box ab = _boxes.Make(tree.BoxOf(a));
                         ref readonly ComputedValues v = ref ab.Values;
-                        clip = v.OverflowX != OverflowKind.Visible && v.OverflowY != OverflowKind.Visible;
+                        clip = ab.Index != _viewportSource && v.OverflowX != OverflowKind.Visible && v.OverflowY != OverflowKind.Visible;
                     }
 
                     if (clip)

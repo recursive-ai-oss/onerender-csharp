@@ -28,7 +28,7 @@ internal sealed partial class InlineWorker
     private const int MaxChars = 1 << 22;     // processed characters of one paragraph; more are dropped
     private const int MaxChunk = 1024;        // longest text shaped as one run, so the shaped-run cache can hold every run
 
-    private enum EK : byte
+    internal enum EK : byte
     {
         Text,
         Open,
@@ -40,7 +40,7 @@ internal sealed partial class InlineWorker
     }
 
     [Flags]
-    private enum EF : ushort
+    internal enum EF : ushort
     {
         None = 0,
         Wrap = 1,
@@ -48,15 +48,12 @@ internal sealed partial class InlineWorker
         EmergencyMeasure = 4,
         Rtl = 8,
         Br = 16,
-        WsPercent = 32,
         NoEdge = 64,
         Abs = 128,
 
-        /// <summary>The last character of this text has no letter-spacing after it: spacing goes between characters of one element only (CSS Text 4 letter-spacing).</summary>
-        LsEnd = 256,
     }
 
-    private struct Elem
+    internal struct Elem
     {
         public EK Kind;
         public EF Flags;
@@ -73,8 +70,7 @@ internal sealed partial class InlineWorker
         public double Ml;    // Atomic: left margin
         public double Mt;    // Atomic: top margin
         public double Ls;    // letter-spacing
-        public double LsT;   // Text with LsEnd: the spacing after its last character (what the closest common ancestor of it and the next text gives)
-        public double Ws;    // word-spacing (px, or percent when WsPercent)
+        public double Ws;    // word-spacing in px
         public int Frag;     // Atomic: fragment index, -1 when none
         public double Tail;  // Text: kerning with the first character of the text that follows in another inline box, added to the last cluster's advance
         public bool OutMarker; // Open: an outside list marker, which takes no room in the line (its content ends where the line starts); Atomic: the same for an atomic marker
@@ -117,9 +113,14 @@ internal sealed partial class InlineWorker
     private byte[] _gs = new byte[257];
     private int _n;
     private bool _prevSpace;
+    private bool _spaceWraps; // whether the last collapsible space could be broken after
+    // When _cTo is not negative, AddText collects only [_cFrom, _cTo) of its box's text: a window of hard lines laid out alone.
+    private int _cFrom;
+    private int _cTo = -1;
     private int _segPos = -1; // index of the space a collapsed segment break put in the text, while it is the last character
     private int _paraLevel;
     private readonly Dictionary<int, int> _shyBox = []; // character before a soft hyphen -> the text box the soft hyphen is in
+    private readonly Dictionary<int, int> _shySrc = []; // character before a soft hyphen -> the soft hyphen's offset in its own text box
     private bool[] _paraRtl = new bool[16]; // per character: whether its paragraph resolved right-to-left (unicode-bidi: plaintext)
 
     private Elem[] _raw = new Elem[32];
@@ -137,7 +138,10 @@ internal sealed partial class InlineWorker
 
     private void ResetState(Box container, IFontProvider fonts, IAtomicInlineHost? host, bool layout, CancellationToken ct)
     {
+        ReturnBorrowed();
         _besideFloat = false;
+        _fit = 1;
+        _fitN = 0;
         _boxes = container.Tree!;
         _container = container;
         _fonts = fonts;
@@ -147,11 +151,15 @@ internal sealed partial class InlineWorker
         _n = 0;
         _wstN = 0;
         _shyBox.Clear();
+        _shySrc.Clear();
         _hasMarkerEnd = false;
         _rawN = 0;
         _elN = 0;
         _prevSpace = false;
+        _cFrom = 0;
+        _cTo = -1;
         _tick = 0;
+        _widthBound = false;
         if (_bdepth.Length < _boxes.Count)
         {
             _bdepth = new int[Math.Max(_boxes.Count, _bdepth.Length * 2)];
@@ -170,6 +178,7 @@ internal sealed partial class InlineWorker
         Array.Resize(ref _src, size);
         Array.Resize(ref _cf, size);
         Array.Resize(ref _asp, size);
+        Array.Resize(ref _tr, size);
         Array.Resize(ref _lv, size);
         _opp = new byte[size + 1];
         _soft = new byte[size + 1];
@@ -231,8 +240,29 @@ internal sealed partial class InlineWorker
             a = char.ConvertToUtf32(_t[before - 1], _t[before]);
         }
 
-        int b = char.IsHighSurrogate(s[after]) && after + 1 < s.Length ? char.ConvertToUtf32(s[after], s[after + 1]) : s[after];
-        return IsEastAsianFwh(a) && IsEastAsianFwh(b) && !IsHangul(a) && !IsHangul(b);
+        int b = char.IsHighSurrogate(s[after]) && after + 1 < s.Length && char.IsLowSurrogate(s[after + 1]) ? char.ConvertToUtf32(s[after], s[after + 1]) : s[after];
+        if (IsHangul(a) || IsHangul(b))
+        {
+            return false;
+        }
+
+        // Text 4 leaves the rule to the user agent. The reference browser also removes a break next to a fullwidth, wide or halfwidth
+        // punctuation mark, symbol or space (U+3002, U+FF5E, U+3000, ...) whatever the character on its other side is; a break
+        // between such text and Latin letters, digits or currency signs still stays a space (evidence: docs/layout-conventions.md).
+        return IsEastAsianFwh(a) && IsEastAsianFwh(b) || IsWideNonLetter(a) || IsWideNonLetter(b);
+    }
+
+    private static bool IsWideNonLetter(int cp)
+    {
+        if (!IsEastAsianFwh(cp))
+        {
+            return false;
+        }
+
+        UnicodeCategory cat = CharUnicodeInfo.GetUnicodeCategory(cp);
+        return cat is not (UnicodeCategory.UppercaseLetter or UnicodeCategory.LowercaseLetter or UnicodeCategory.TitlecaseLetter
+            or UnicodeCategory.ModifierLetter or UnicodeCategory.OtherLetter or UnicodeCategory.NonSpacingMark or UnicodeCategory.SpacingCombiningMark
+            or UnicodeCategory.EnclosingMark or UnicodeCategory.DecimalDigitNumber or UnicodeCategory.LetterNumber or UnicodeCategory.OtherNumber);
     }
 
     private static bool IsDefaultIgnorable(char c) =>
@@ -416,6 +446,7 @@ internal sealed partial class InlineWorker
                         break;
                     }
 
+                    _widthBound = true;
                     if ((flags & BoxTraits.OutOfFlow) != 0)
                     {
                         if (ch.Values.Floating == FloatKind.None)
@@ -439,7 +470,7 @@ internal sealed partial class InlineWorker
                         // Intrinsic sizes count a float like an atomic inline on the line (CSS Sizing 3 §5.2).
                         int fp = Put('￼', -1, 0);
                         AddRaw(EK.Atomic, ch.Index, fb, fp, 1);
-                        _prevSpace = false;
+                        // The float does not come between the white space around it (CSS Text 3 section 4.1.1).
                         break;
                     }
 
@@ -461,6 +492,7 @@ internal sealed partial class InlineWorker
                         _bdepth[ch.Index] = _sp;
                         int mp = Put('\uFFFC', -1, CfMarkerEnd);
                         _hasMarkerEnd = true;
+                        _widthBound = true;
                         AddRaw(EK.Atomic, ch.Index, ch.Index, mp, 1);
                         EmitClose(ch);
                         _prevSpace = false;
@@ -563,6 +595,7 @@ internal sealed partial class InlineWorker
         e.Outer = margin;
         e.W = margin + inner;
         e.OutMarker = (b.Flags & BoxTraits.OutsideRichMarker) != 0;
+        _widthBound |= e.OutMarker || DependsOnRoom(in v);
         if ((b.Flags & BoxTraits.Continuation) != 0)
         {
             // A later piece of an inline box split around a block continues the box: no start edge (CSS2 §9.2.1.1, slice).
@@ -572,6 +605,9 @@ internal sealed partial class InlineWorker
         }
         PutBidiOpen(in v);
     }
+
+    private static bool DependsOnRoom(in ComputedValues v) =>
+        !(v.MarginLeft.IsPx && v.MarginRight.IsPx && v.PaddingLeft.IsPx && v.PaddingRight.IsPx);
 
     private void EmitClose(Box b)
     {
@@ -621,7 +657,8 @@ internal sealed partial class InlineWorker
         CaseMapping.Tailoring? tailoring = null;
         _greekDialytika = false;
         _dutchJ = false;
-        for (int i = 0; i < s.Length && _n < MaxChars; i++)
+        int stop = _cTo >= 0 ? Math.Min(_cTo, s.Length) : s.Length;
+        for (int i = _cFrom; i < stop && _n < MaxChars; i++)
         {
             char c = s[i];
             if (c == ContentList.LeaderStart)
@@ -650,6 +687,12 @@ internal sealed partial class InlineWorker
                 continue;
             }
 
+            if (mode == WhiteSpaceCollapseKind.Discard && c is ' ' or '\t' or '\n' or '\r')
+            {
+                // CSS Text 4 section 3.1: discard removes every document white space character and segment break of the text.
+                continue;
+            }
+
             if (c is ' ' or '\t' or '\n' or '\r')
             {
                 // CSS Text 3 section 2.1: full-width maps a space (after white-space processing) to the ideographic space.
@@ -674,6 +717,13 @@ internal sealed partial class InlineWorker
                         int sp = Put(spaceChar, i, (byte)(collapse ? CfCollapsible | CfWordSep : keepFlag));
                         _segPos = segmentBreak && collapse ? sp : -1;
                         _prevSpace = collapse;
+                        _spaceWraps = v.TextWrapMode == TextWrapModeKind.Wrap;
+                    }
+                    else if (!_spaceWraps && v.TextWrapMode == TextWrapModeKind.Wrap && _n > 0 && (_cf[_n - 1] & CfCollapsible) != 0)
+                    {
+                        // CSS Text 3 section 4.1.2: a space that collapses away still leaves its break opportunity, also after one that
+                        // may not be broken at.
+                        _cf[_n - 1] |= CfWbr;
                     }
                     else if (segmentBreak && collapse && _n > 0 && _t[_n - 1] == ' ')
                     {
@@ -724,12 +774,13 @@ internal sealed partial class InlineWorker
                 {
                     _cf[_n - 1] |= CfShy;
                     _shyBox[_n - 1] = tb.Index;
+                    _shySrc[_n - 1] = i;
                 }
 
                 continue;
             }
 
-            byte flags = c == '\u00A0' ? CfWordSep : (byte)0;
+            byte flags = IsWordSeparator(s, i) ? CfWordSep : (byte)0;
             if (IsOtherSpaceSeparator(c))
             {
                 // CSS Text 4 sections 4.1.2 and 4.1.3: the other space separators hang at the end of a line like preserved spaces, and under
@@ -801,7 +852,8 @@ internal sealed partial class InlineWorker
                 or System.Globalization.UnicodeCategory.ModifierLetter or System.Globalization.UnicodeCategory.OtherLetter or System.Globalization.UnicodeCategory.DecimalDigitNumber;
         }
 
-        return last is '\'' or '\u2019' && _n > 1 && char.IsLetterOrDigit(_t[_n - 2]);
+        // UAX #29 MidLetter: a middle dot (Catalan "cancel·lar") joins the letters on both sides like an apostrophe does.
+        return last is '\'' or '\u2019' or '\u00B7' or '\u0387' or '\u2027' && _n > 1 && char.IsLetterOrDigit(_t[_n - 2]);
     }
 
     // Writes the separator that word-space-transform makes of a U+200B (or of a wbr element): U+0020 or U+3000.

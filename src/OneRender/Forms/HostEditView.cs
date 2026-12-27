@@ -1,3 +1,4 @@
+using OneRender.Tree;
 using OneRender.Painting;
 
 namespace OneRender.Forms;
@@ -32,6 +33,9 @@ public sealed class HostEditView
     /// </summary>
     public int CaretEdge { get; internal set; }
 
+    // True when the caret stands at the end of a wrapped line although its offset is also the start of the next one.
+    internal bool CaretUpstream;
+
     /// <summary>True while the caret is drawn: the selection is collapsed and the blink phase is on.</summary>
     public bool CaretVisible { get; internal set; }
 
@@ -42,6 +46,11 @@ public sealed class HostEditView
 
     /// <summary>The line height used for a caret in an empty element, in CSS px.</summary>
     public double LineHeight { get; internal set; }
+
+    // The ascent of the caret's font and the half-leading above its glyphs in a line of the element's line height, in CSS px: where a caret with no
+    // text beside it stands in its line.
+    internal double CaretAscent;
+    internal double CaretLeading;
 
     /// <summary>How many text nodes the selection highlight covers.</summary>
     public int SegmentCount { get; internal set; }
@@ -58,11 +67,28 @@ public sealed class HostEditView
     /// <summary>End of the preedit.</summary>
     public int CompositionEnd { get; internal set; }
 
+    /// <summary>
+    /// True while the view carries the page's selected text (a selection that is not in an editing host and not collapsed). The painter then fills the selected
+    /// text with its <c>::selection</c> background, draws it in the <c>::selection</c> color and tints selected images, as a browser does; the selection is
+    /// a range of document positions, so its size is not bounded.
+    /// </summary>
+    public bool HasSelectionRange { get; internal set; }
+
+    // The range as two boundary points in document order. A point is a text node's index with an offset into its data; a point that is not in a text node
+    // is the index of the first node after it in document order with offset 0 (int.MaxValue after the last), so one comparison of (index, offset) places
+    // any text before, in or after the range. The end is exclusive.
+    internal int RangeStartSource, RangeStartOffset, RangeEndSource, RangeEndOffset;
+
+    // The highlight of a text's parent element, or null to use the browser defaults; set by the page that owns the view.
+    internal Func<StyledNode, SelectionHighlight>? Highlights;
+
     internal void Clear()
     {
+        HasSelectionRange = false;
         CaretTextSource = -1;
         CaretElementSource = -1;
         CaretEdge = 0;
+        CaretUpstream = false;
         CaretOffset = 0;
         CaretVisible = false;
         SegmentCount = 0;
@@ -84,3 +110,11 @@ public sealed class HostEditView
         return true;
     }
 }
+
+/// <summary>What <c>::selection</c> gives the text of one element: the highlight fill and the color the selected glyphs are drawn in.</summary>
+/// <param name="Background">The fill behind the selected text; transparent for none.</param>
+/// <param name="Foreground">The color of the selected glyphs; transparent to keep the text's own color.</param>
+/// <param name="Selectable">False when <c>user-select</c> keeps the text out of the selection.</param>
+/// <param name="Default">True when no <c>::selection</c> rule applies and the colors are the browser's.</param>
+/// <param name="Paint">The rules as a highlight layer, with their decorations and shadows; null when they give nothing to paint.</param>
+internal readonly record struct SelectionHighlight(PaintColor Background, PaintColor Foreground, bool Selectable, bool Default = false, HighlightPaint? Paint = null);

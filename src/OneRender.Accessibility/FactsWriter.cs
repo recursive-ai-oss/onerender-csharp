@@ -191,6 +191,54 @@ internal sealed class FactsWriter
         return new Rect(_absX[f.Index], _absY[f.Index], r.Width, r.Height);
     }
 
+    private HitTester? _hits;
+    private double _scrollX, _scrollY;
+
+    // SVG 2 §13.5: the HTML inside a foreignObject is laid out in a box the svg's user space then places, so its bounds are the box the
+    // drawing shows (the bounding box of the transformed box), as getBoundingClientRect reports. Any other element keeps its layout box.
+    private bool InForeignObject(StyledNode s)
+    {
+        for (StyledNode a = s; !a.IsNull; a = a.Parent)
+        {
+            int src = a.SourceIndex;
+            if (src < 0)
+            {
+                continue;
+            }
+
+            Node n = _doc.GetNode(src);
+            if (!n.IsNull && n.IsElement && n.Namespace == ElementNamespace.Svg && n.LocalName.Equals("foreignObject", StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    // The rectangle of a fragment in the facts' document coordinates, mapped through the foreignObject placement when the fragment is inside one.
+    private Rect Placed(Fragment f, Rect layoutRect, bool inForeign)
+    {
+        if (!inForeign)
+        {
+            return layoutRect;
+        }
+
+        if (_hits is null)
+        {
+            _hits = new HitTester(_fragments, _page.Scroll, _page.Options.ViewportWidth, _page.Options.ViewportHeight);
+            _hits.Rebuild();
+            Fragment root = _fragments.Root;
+            Rect rootBox = Absolute(root);
+            Rect shown = _hits.ToViewport(root, rootBox);
+            _scrollX = rootBox.X - shown.X;
+            _scrollY = rootBox.Y - shown.Y;
+        }
+
+        Rect v = _hits.ToViewport(f, layoutRect);
+        return new Rect(v.X + _scrollX, v.Y + _scrollY, v.Width, v.Height);
+    }
+
     // The union of the border boxes of every fragment of a node's box and its pieces, and the first fragment.
     private bool BoxBounds(StyledNode s, out Rect bounds, out Fragment first)
     {
@@ -202,11 +250,12 @@ internal sealed class FactsWriter
         }
 
         bool any = false;
+        bool inForeign = InForeignObject(s);
         for (Box box = _page.Boxes.PrincipalBox(s); !box.IsNull; box = box.NextPiece)
         {
             for (Fragment f = _fragments.FragmentOf(box); !f.IsNull; f = f.NextOfBox)
             {
-                Rect r = Absolute(f);
+                Rect r = Placed(f, Absolute(f), inForeign);
                 if (!any)
                 {
                     first = f;
@@ -597,6 +646,7 @@ internal sealed class FactsWriter
         _textBoxScratch.Clear();
         WhiteSpaceCollapseKind collapse = textNode.Values.WhiteSpaceCollapse;
         bool keepBreaks = collapse is WhiteSpaceCollapseKind.Preserve or WhiteSpaceCollapseKind.PreserveBreaks or WhiteSpaceCollapseKind.BreakSpaces;
+        bool inForeign = InForeignObject(styleOwner);
         for (int k = 0; k < count; k++)
         {
             Fragment f = _textFragments[at + k];
@@ -607,7 +657,7 @@ internal sealed class FactsWriter
                 continue;
             }
 
-            Rect r = Absolute(f);
+            Rect r = Placed(f, Absolute(f), inForeign);
             union = any ? union.Union(r) : r;
             any = true;
             _textBoxScratch.Add(new TextBox(start, length, Finite(r)));

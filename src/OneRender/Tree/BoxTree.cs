@@ -30,6 +30,12 @@ public sealed partial class BoxTree : IStyleHolder
     private int[] _nodeBox = [];
     // Which scrollbars layout gave each scroll container (see Layout/Scrollbars.cs); written by layout, read by paint, hit testing and scroll ranges.
     private byte[] _bars = new byte[64];
+
+    /// <summary>
+    /// Set while container queries have not settled after several layouts: an automatic scrollbar that was shown stays. A query that hides what
+    /// made a bar appear, so that the bar leaves and the query answers back, has no other consistent result (CSS Containment 3, size containment).
+    /// </summary>
+    internal bool HoldScrollbars { get; set; }
     private int[] _oldStamp = new int[64];
     private byte[] _fresh = new byte[64];
     private int[] _freeBox = new int[64];
@@ -74,6 +80,9 @@ public sealed partial class BoxTree : IStyleHolder
     /// <summary>The styled tree the boxes were generated from.</summary>
     public StyledTree Styled { get; }
 
+    // The sizes boxes had, for contain-intrinsic-size: auto; set by the page that lays these boxes out.
+    internal OneRender.Layout.RememberedSizes? Remembered { get; set; }
+
     /// <summary>The number of boxes, including boxes that were removed again (collapsed white space) and are no longer reachable.</summary>
     public int Count => _count;
 
@@ -113,9 +122,61 @@ public sealed partial class BoxTree : IStyleHolder
     internal StyleId StyleOf(int i) => new(_style[i]);
 
     // Layout swaps a box's style for the length of a trial (an anchor fallback option) and puts it back.
-    internal void SetStyleRow(int i, StyleId row) => _style[i] = row.Index;
+    internal void SetStyleRow(int i, StyleId row)
+    {
+        _style[i] = row.Index;
+        StyleEdits++;
+    }
+
+    // Counts those swaps, so that what was derived from a box's styles during a layout is not used across one.
+    internal int StyleEdits { get; private set; }
+
+    /// <summary>Where a foreignObject's box sits in its svg's user space (SVG 2 §13.5), in the box's own zoomed pixels.</summary>
+    /// <param name="OriginX">The offset of the user-space origin from the box's left edge: minus the object's x.</param>
+    /// <param name="OriginY">The offset of the user-space origin from the box's top edge: minus the object's y.</param>
+    /// <param name="ViewportWidth">The width of the nearest svg viewport in user space, which <c>view-box</c> references.</param>
+    /// <param name="ViewportHeight">The height of the nearest svg viewport.</param>
+    internal readonly record struct ForeignFrame(double OriginX, double OriginY, double ViewportWidth, double ViewportHeight);
+
+    private readonly Dictionary<int, ForeignFrame> _foreignFrames = [];
+
+    internal void SetForeignFrame(int box, in ForeignFrame frame) => _foreignFrames[box] = frame;
+
+    internal bool TryForeignFrame(int box, out ForeignFrame frame)
+    {
+        frame = default;
+        return _foreignFrames.Count > 0 && _foreignFrames.TryGetValue(box, out frame);
+    }
 
     internal StyledNode NodeOf(int i) => Styled.Make(_node[i]);
+
+    // The body element's box, whose background, overflow and direction the root takes (CSS Backgrounds 3 §2.11.2, Overflow 3 §3.3,
+    // Writing Modes 4 §8). It is a child of the root box, or sits below anonymous boxes, as in a root with display: table.
+    internal Box BodyBox()
+    {
+        for (int c = _count == 0 ? -1 : _first[0]; c >= 0;)
+        {
+            if (_node[c] >= 0 && (BoxKind)_kind[c] == BoxKind.Container && string.Equals(NodeOf(c).TagName, "body", StringComparison.OrdinalIgnoreCase))
+            {
+                return new Box(this, c);
+            }
+
+            if (((BoxTraits)_flags[c] & BoxTraits.Anonymous) != 0 && _first[c] >= 0)
+            {
+                c = _first[c];
+                continue;
+            }
+
+            while (c > 0 && _next[c] < 0)
+            {
+                c = _parent[c];
+            }
+
+            c = c > 0 ? _next[c] : -1;
+        }
+
+        return default;
+    }
 
     internal int ParentOf(int i) => _parent[i];
 
@@ -134,6 +195,9 @@ public sealed partial class BoxTree : IStyleHolder
     internal byte BarsOf(int i) => (uint)i < (uint)_bars.Length ? _bars[i] : (byte)0;
 
     internal void SetBars(int i, byte bars) => _bars[i] = bars;
+
+    /// <summary>Whether any box, the viewport aside, has a scroll bar.</summary>
+    internal bool HasBoxBars => _bars.AsSpan(0, Math.Min(Count, _bars.Length)).ContainsAnyExcept((byte)0);
 
     /// <summary>The scrollbars the viewport has after the last layout (bits of <c>ScrollbarBits</c>).</summary>
     internal byte ViewportBars { get; set; }
@@ -202,8 +266,31 @@ public sealed partial class BoxTree : IStyleHolder
         _next[i] = -1;
         _prev[i] = -1;
         _nextPiece[i] = -1;
-        if (parent >= 0)
+        if (parent >= 0 && parent == _placeParent && _placeBefore >= 0)
         {
+            // Made in the middle of a list of children (see TryRegenerateWindow).
+            int before = _placeBefore;
+            _placeBefore = -2;
+            int pv = _prev[before];
+            _prev[i] = pv;
+            _next[i] = before;
+            _prev[before] = i;
+            if (pv >= 0)
+            {
+                _next[pv] = i;
+            }
+            else
+            {
+                _first[parent] = i;
+            }
+        }
+        else if (parent >= 0)
+        {
+            if (parent == _placeParent)
+            {
+                _placeBefore = -2;
+            }
+
             _prev[i] = _last[parent];
             if (_last[parent] >= 0)
             {
@@ -247,9 +334,19 @@ public sealed partial class BoxTree : IStyleHolder
         _next[i] = -1;
     }
 
-    private void Grow()
+    // As StyledTree.SetDocument: one allocation for the boxes of a big page, a little over one for each styled node.
+    private void Reserve(int styledNodes)
     {
-        int n = _kind.Length * 2;
+        if (styledNodes >= ColumnCapacity.Large && _kind.Length < styledNodes)
+        {
+            Grow(styledNodes + (styledNodes / 8));
+        }
+    }
+
+    private void Grow() => Grow(_kind.Length * 2);
+
+    private void Grow(int n)
+    {
         Array.Resize(ref _kind, n);
         Array.Resize(ref _level, n);
         Array.Resize(ref _ctx, n);
@@ -270,6 +367,7 @@ public sealed partial class BoxTree : IStyleHolder
         {
             Array.Resize(ref _dirty, n);
             Array.Resize(ref _hazard, n);
+            Array.Resize(ref _usesBlockSize, n);
         }
     }
 }

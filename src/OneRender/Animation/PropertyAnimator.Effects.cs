@@ -1,4 +1,6 @@
 using System.Numerics;
+using RecursiveAI.OneHtml.Css;
+using ClipPathKind = OneRender.Style.ClipPathKind;
 using System.Text;
 using OneRender.Painting;
 using OneRender.Style;
@@ -43,43 +45,80 @@ internal static partial class PropertyAnimator
 
         TransformFunction[] fa = a.Functions, fb = b.Functions;
         int n = Math.Max(fa.Length, fb.Length);
-        bool match = true;
-        for (int i = 0; i < n && match; i++)
+        // The functions that pair up from the start interpolate one by one (CSS Transforms 1 section 10); from the first pair that does not,
+        // what is left of each list becomes one matrix.
+        int paired = 0;
+        while (paired < n && (paired >= fa.Length || paired >= fb.Length || Compatible(fa[paired], fb[paired])))
         {
-            if (i < fa.Length && i < fb.Length)
-            {
-                match = Compatible(fa[i], fb[i]);
-            }
+            paired++;
         }
 
         int slot = SlotOf(id);
         TransformSpec? work = scratch?.Working[slot];
-        if (!match)
+        if (paired < n && id == PropertyId.Rotate)
         {
-            TransformFunction? only = work is { Functions.Length: 1 } && work.Functions[0].Kind == TransformKind.Matrix ? work.Functions[0] : null;
+            // CSS Transforms 2 section 12: rotations about different axes interpolate as quaternions, and stay a rotation.
+            if (work is not { Functions.Length: 1 } || work.Functions[0].Kind != TransformKind.Rotate)
+            {
+                work = new TransformSpec([new TransformFunction { Kind = TransformKind.Rotate }], string.Empty);
+                if (scratch is not null)
+                {
+                    scratch.Working[slot] = work;
+                }
+            }
+
+            SlerpRotations(work.Functions[0], fa[0], fb[0], t);
+            work.Touch();
+            return work;
+        }
+
+        // A matrix that cannot be decomposed leaves the two lists as discrete values (CSS Transforms 1 section 11).
+        if (!TransformsInterpolable(a, b, in ctx))
+        {
+            return t < 0.5 ? a : b;
+        }
+
+        if (paired < n)
+        {
             Span<double> ma = stackalloc double[16];
             Span<double> mb = stackalloc double[16];
             Span<double> mr = stackalloc double[16];
-            TransformMath.Load(a.ToMatrix(ctx.ReferenceWidth, ctx.ReferenceHeight), ma);
-            TransformMath.Load(b.ToMatrix(ctx.ReferenceWidth, ctx.ReferenceHeight), mb);
+            TransformMath.Load(Product(fa, paired, in ctx), ma);
+            TransformMath.Load(Product(fb, paired, in ctx), mb);
             if (!TransformMath.InterpolateMatrices(ma, mb, t, mr))
             {
                 return t < 0.5 ? a : b;
             }
 
-            if (only is null)
+            bool kept = work is not null && work.Functions.Length == paired + 1 && work.Functions[paired].Kind == TransformKind.Matrix;
+            for (int i = 0; i < paired && kept; i++)
             {
-                work = new TransformSpec([new TransformFunction { Kind = TransformKind.Matrix }], string.Empty);
+                kept = work!.Functions[i].Kind == fa[i].Kind;
+            }
+
+            if (!kept)
+            {
+                var fresh = new TransformFunction[paired + 1];
+                for (int i = 0; i < paired; i++)
+                {
+                    fresh[i] = new TransformFunction { Kind = fa[i].Kind };
+                }
+
+                fresh[paired] = new TransformFunction { Kind = TransformKind.Matrix };
+                work = new TransformSpec(fresh, string.Empty);
                 if (scratch is not null)
                 {
                     scratch.Working[slot] = work;
                 }
-
-                only = work.Functions[0];
             }
 
-            only.M = TransformMath.Store(mr);
-            work!.Touch();
+            for (int i = 0; i < paired; i++)
+            {
+                LerpFunction(work!.Functions[i], fa[i], fb[i], t, in ctx);
+            }
+
+            work!.Functions[paired].M = TransformMath.Store(mr);
+            work.Touch();
             return work;
         }
 
@@ -116,6 +155,40 @@ internal static partial class PropertyAnimator
 
         work!.Touch();
         return work;
+    }
+
+    // The matrix of the functions from index first on, in the order TransformSpec.ToMatrix multiplies them.
+    private static System.Numerics.Matrix4x4 Product(TransformFunction[] functions, int first, in InterpolationContext ctx)
+    {
+        System.Numerics.Matrix4x4 product = System.Numerics.Matrix4x4.Identity;
+        for (int i = first; i < functions.Length; i++)
+        {
+            product = functions[i].ToMatrix(ctx.ReferenceWidth, ctx.ReferenceHeight) * product;
+        }
+
+        return product;
+    }
+
+    // Whether every matrix that interpolating the two lists needs can be decomposed, that is, has an inverse.
+    private static bool TransformsInterpolable(TransformSpec a, TransformSpec b, in InterpolationContext ctx)
+    {
+        TransformFunction[] fa = a.Functions, fb = b.Functions;
+        int n = Math.Max(fa.Length, fb.Length);
+        for (int i = 0; i < n; i++)
+        {
+            TransformFunction? x = i < fa.Length ? fa[i] : null, y = i < fb.Length ? fb[i] : null;
+            if (x is not null && y is not null && !Compatible(x, y))
+            {
+                return TransformMath.Invertible(Product(fa, i, in ctx)) && TransformMath.Invertible(Product(fb, i, in ctx));
+            }
+
+            if ((x?.Kind == TransformKind.Matrix && !TransformMath.Invertible(x.M)) || (y?.Kind == TransformKind.Matrix && !TransformMath.Invertible(y.M)))
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     private static TransformKind KindOfPair(TransformFunction? a, TransformFunction? b) => (a ?? b)!.Kind;
@@ -212,6 +285,51 @@ internal static partial class PropertyAnimator
         }
     }
 
+    // ---------------------------------------------------------------------------------------------------------------- rotations
+
+    // The unit quaternion (x, y, z, w) of a rotation.
+    private static (double X, double Y, double Z, double W) Quaternion(TransformFunction f)
+    {
+        double length = Math.Sqrt((f.A * f.A) + (f.B * f.B) + (f.C * f.C));
+        double s = length > 0 ? Math.Sin(f.Angle / 2) / length : 0;
+        return (f.A * s, f.B * s, f.C * s, length > 0 ? Math.Cos(f.Angle / 2) : 1);
+    }
+
+    private static void SetRotation(TransformFunction f, (double X, double Y, double Z, double W) q)
+    {
+        double length = Math.Sqrt((q.X * q.X) + (q.Y * q.Y) + (q.Z * q.Z));
+        double angle = 2 * Math.Atan2(length, q.W);
+        bool still = length < 1e-9;
+        f.A = still ? 0 : q.X / length;
+        f.B = still ? 0 : q.Y / length;
+        f.C = still ? 1 : q.Z / length;
+        f.Angle = still ? 0 : angle;
+    }
+
+    // The rotation of first applied around second, as the list [first second] would compose them.
+    private static void ComposeRotations(TransformFunction result, TransformFunction first, TransformFunction second)
+    {
+        (double ax, double ay, double az, double aw) = Quaternion(first);
+        (double bx, double by, double bz, double bw) = Quaternion(second);
+        SetRotation(result, (
+            (aw * bx) + (ax * bw) + (ay * bz) - (az * by),
+            (aw * by) - (ax * bz) + (ay * bw) + (az * bx),
+            (aw * bz) + (ax * by) - (ay * bx) + (az * bw),
+            (aw * bw) - (ax * bx) - (ay * by) - (az * bz)));
+    }
+
+    private static void SlerpRotations(TransformFunction result, TransformFunction from, TransformFunction to, double t)
+    {
+        (double X, double Y, double Z, double W) a = Quaternion(from), b = Quaternion(to);
+        double dot = Math.Clamp((a.X * b.X) + (a.Y * b.Y) + (a.Z * b.Z) + (a.W * b.W), -1, 1);
+        double theta = Math.Acos(dot), sin = Math.Sin(theta);
+
+        // Equal or opposite quaternions leave no arc to follow: the first stands until halfway.
+        double wa = sin > 1e-9 ? Math.Sin((1 - t) * theta) / sin : t < 0.5 ? 1 : 0;
+        double wb = sin > 1e-9 ? Math.Sin(t * theta) / sin : 1 - wa;
+        SetRotation(result, ((a.X * wa) + (b.X * wb), (a.Y * wa) + (b.Y * wb), (a.Z * wa) + (b.Z * wb), (a.W * wa) + (b.W * wb)));
+    }
+
     // ---------------------------------------------------------------------------------------------------------------- shadows
 
     private static bool ShadowsInterpolable(ShadowList a, ShadowList b)
@@ -255,6 +373,78 @@ internal static partial class PropertyAnimator
         }
 
         return new ShadowList(items);
+    }
+
+    // CSS Values 4 section 3.3: accumulation sums shadow by shadow, the shorter list padded with transparent shadows.
+    private static ShadowList AccumulateShadows(ShadowList a, ShadowList b, ColorValue current)
+    {
+        var items = new ShadowSpec[Math.Max(a.Items.Length, b.Items.Length)];
+        for (int i = 0; i < items.Length; i++)
+        {
+            if (i >= a.Items.Length || i >= b.Items.Length)
+            {
+                items[i] = i < a.Items.Length ? a.Items[i] : b.Items[i];
+                continue;
+            }
+
+            ShadowSpec x = a.Items[i], y = b.Items[i];
+            items[i] = new ShadowSpec(AddColors(x.Color.Resolve(current), y.Color.Resolve(current)), x.OffsetX + y.OffsetX, x.OffsetY + y.OffsetY,
+                x.Blur + y.Blur, x.Spread + y.Spread, x.Inset);
+        }
+
+        return new ShadowList(items);
+    }
+
+    // Filter Effects 1 section "Addition" and "Accumulation": add appends the lists; accumulate sums function by function around each
+    // function's identity when the lists agree, and replaces otherwise.
+    private static FilterSpec CombineFilters(FilterSpec a, FilterSpec b, bool accumulate)
+    {
+        if (a.IsNone)
+        {
+            return b;
+        }
+
+        if (b.IsNone)
+        {
+            return a;
+        }
+
+        if (!accumulate)
+        {
+            return a.Functions.Length + b.Functions.Length <= FilterSpec.MaxFunctions
+                ? new FilterSpec([.. a.Functions, .. b.Functions], a.Text + " " + b.Text)
+                : b;
+        }
+
+        if (!FiltersInterpolable(a, b))
+        {
+            return b;
+        }
+
+        var fns = new FilterFunction[Math.Max(a.Functions.Length, b.Functions.Length)];
+        var sb = new StringBuilder();
+        for (int i = 0; i < fns.Length; i++)
+        {
+            FilterKind kind = i < a.Functions.Length ? a.Functions[i].Kind : b.Functions[i].Kind;
+            FilterFunction x = i < a.Functions.Length ? a.Functions[i] : Identity(kind);
+            FilterFunction y = i < b.Functions.Length ? b.Functions[i] : Identity(kind);
+            double amount = x.Amount + y.Amount - NeutralAmount(kind);
+            amount = kind switch
+            {
+                FilterKind.Grayscale or FilterKind.Invert or FilterKind.Opacity or FilterKind.Sepia => Math.Clamp(amount, 0, 1),
+                FilterKind.HueRotate => amount,
+                _ => Math.Max(0, amount),
+            };
+            fns[i] = new FilterFunction(kind, amount, x.OffsetX + y.OffsetX, x.OffsetY + y.OffsetY, x.Color, null);
+            if (i > 0)
+            {
+                sb.Append(' ');
+            }
+
+            sb.Append(FilterText(fns[i]));
+        }
+
+        return new FilterSpec(fns, sb.ToString());
     }
 
     // ---------------------------------------------------------------------------------------------------------------- filters
@@ -333,7 +523,7 @@ internal static partial class PropertyAnimator
     private static string FilterText(FilterFunction f) => f.Kind switch
     {
         FilterKind.Blur => "blur(" + CssText.Px(f.Amount) + ")",
-        FilterKind.HueRotate => "hue-rotate(" + CssText.Number(f.Amount) + "rad)",
+        FilterKind.HueRotate => "hue-rotate(" + CssText.Number(f.Amount * 180 / Math.PI) + "deg)",
         FilterKind.DropShadow => "drop-shadow(" + f.Color.ToCss() + " " + CssText.Px(f.OffsetX) + " " + CssText.Px(f.OffsetY) + " " + CssText.Px(f.Amount) + ")",
         FilterKind.Url => "url(\"" + f.Url + "\")",
         _ => FilterNames[(int)f.Kind] + "(" + CssText.Number(f.Amount) + ")",
@@ -344,6 +534,8 @@ internal static partial class PropertyAnimator
     // CSS Shapes 1 §"Interpolation of basic shapes": the same shape function with the same number of values and the same reference box.
     private static bool ClipPathsInterpolable(ClipPathSpec a, ClipPathSpec b)
     {
+        a = AsInset(a);
+        b = AsInset(b);
         if (a.Kind != ClipPathKind.Shape || b.Kind != ClipPathKind.Shape || a.Shape != b.Shape || a.Box != b.Box)
         {
             return false;
@@ -352,7 +544,7 @@ internal static partial class PropertyAnimator
         switch (a.Shape)
         {
             case ShapeKind.Inset:
-                return a.Radii.Length == b.Radii.Length && AllLengths(a.Lengths) && AllLengths(b.Lengths) && AllLengths(a.Radii) && AllLengths(b.Radii);
+                return (a.Radii.Length == b.Radii.Length || a.Radii.Length == 0 || b.Radii.Length == 0) && AllLengths(a.Lengths) && AllLengths(b.Lengths) && AllLengths(a.Radii) && AllLengths(b.Radii);
             case ShapeKind.Circle:
             case ShapeKind.Ellipse:
                 return a.RadiusKeyX == 0 && a.RadiusKeyY == 0 && b.RadiusKeyX == 0 && b.RadiusKeyY == 0 && AllLengths(a.Lengths) && AllLengths(b.Lengths)
@@ -366,18 +558,20 @@ internal static partial class PropertyAnimator
         }
     }
 
-    // CSS Shapes 2 path(): two paths interpolate when they have the same commands in the same order.
-    private static bool PathsHaveSameStructure(string? a, string? b)
+    private static ClipPathSpec Rounded(ClipPathSpec s)
     {
-        if (a is null || b is null)
+        if (s.Radii.Length != 0)
         {
-            return false;
+            return s;
         }
 
-        var pa = new PathBuffer();
-        var pb = new PathBuffer();
-        return PathDataParser.Parse(a, pa, 0, 0, out _) && PathDataParser.Parse(b, pb, 0, 0, out _) && SameStructure(pa, pb);
+        var square = new Length[8];
+        Array.Fill(square, Length.Zero);
+        return new ClipPathSpec(ClipPathKind.Shape, s.Text) { Shape = s.Shape, Box = s.Box, Lengths = s.Lengths, Radii = square };
     }
+
+    // CSS Shapes 2 path(): two paths interpolate when they have the same commands in the same order.
+    private static bool PathsHaveSameStructure(string? a, string? b) => a is not null && b is not null && PathInterpolation.Matches(a, b);
 
     private static bool AllLengths(Length[] items)
     {
@@ -403,20 +597,52 @@ internal static partial class PropertyAnimator
         return r;
     }
 
+    // CSS Shapes 1 §4: rect() and xywh() interpolate as the inset() they are equivalent to.
+    private static ClipPathSpec AsInset(ClipPathSpec s)
+    {
+        if (s.Kind != ClipPathKind.Shape || s.Shape is not (ShapeKind.Rect or ShapeKind.Xywh) || s.Lengths.Length != 4)
+        {
+            return s;
+        }
+
+        Length[] l = s.Lengths;
+        Length[] insets = s.Shape == ShapeKind.Xywh
+            ? [l[1], FromFarEdge(l[0], l[2]), FromFarEdge(l[1], l[3]), l[0]]
+            : [l[0].IsAuto ? Length.Zero : l[0], l[1].IsAuto ? Length.Zero : FromFarEdge(l[1], Length.Zero), l[2].IsAuto ? Length.Zero : FromFarEdge(l[2], Length.Zero), l[3].IsAuto ? Length.Zero : l[3]];
+        return new ClipPathSpec(ClipPathKind.Shape, ShapeText.Inset(insets, s.Radii)) { Shape = ShapeKind.Inset, Box = s.Box, Lengths = insets, Radii = s.Radii };
+    }
+
+    // 100% - a - b.
+    private static Length FromFarEdge(Length a, Length b)
+    {
+        bool zero = b.Kind == LengthKind.Px && b.Value == 0;
+        if (a.Kind == LengthKind.Percent && (zero || b.Kind == LengthKind.Percent))
+        {
+            return Length.FromPercent(100 - a.Value - (zero ? 0 : b.Value));
+        }
+
+        string text = "calc(100% - " + UnzoomedCss(a) + (zero ? string.Empty : " - " + UnzoomedCss(b)) + ")";
+        return CssQuantity.TryParse(CssTree.ParseComponentValueList(text).Values, QuantityKinds.LengthPercentage, out CssQuantity q)
+            ? new Length(LengthKind.Calc, 0, new CalcValue(q, LengthContext.Default, AnimZoom))
+            : Length.Zero;
+    }
+
     private static ClipPathSpec LerpClipPaths(ClipPathSpec a, ClipPathSpec b, double t)
     {
+        a = AsInset(a);
+        b = AsInset(b);
+        if (a.Shape == ShapeKind.Inset && a.Radii.Length != b.Radii.Length)
+        {
+            (a, b) = (Rounded(a), Rounded(b));
+        }
+
         var sb = new StringBuilder();
         switch (a.Shape)
         {
             case ShapeKind.Path:
             {
                 // The data stays in the units it was written in; the shape keeps the zoom that scales it when it is drawn.
-                var pa = new PathBuffer();
-                var pb = new PathBuffer();
-                PathDataParser.Parse(a.PathData!, pa, 0, 0, out _);
-                PathDataParser.Parse(b.PathData!, pb, 0, 0, out _);
-                MixPaths(pa, pb, t, new PathBuffer(), sb);
-                string d = sb.ToString();
+                string d = PathInterpolation.Mix(a.PathData!, b.PathData!, t);
                 string boxText = a.Box == GeometryBox.BorderBox ? string.Empty : " " + OffsetPathSpec.CoordBoxName(a.Box);
                 return new ClipPathSpec(ClipPathKind.Shape, "path(" + (a.EvenOdd ? "evenodd, " : string.Empty) + "\"" + d + "\")" + boxText) { Shape = ShapeKind.Path, Box = a.Box, PathData = d, PathZoom = a.PathZoom, EvenOdd = a.EvenOdd };
             }

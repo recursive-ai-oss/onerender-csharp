@@ -96,12 +96,22 @@ public readonly struct Length : IEquatable<Length>
     public static Length Normal => new(LengthKind.Normal, 0);
 
     /// <summary>A length in px.</summary>
-    /// <param name="px">The size; NaN becomes 0.</param>
-    public static Length FromPx(double px) => new(LengthKind.Px, double.IsNaN(px) ? 0 : px);
+    /// <param name="px">The size; NaN becomes 0, and a size beyond ±<see cref="MaxMagnitude"/> (or infinite) is held at that limit.</param>
+    public static Length FromPx(double px) => new(LengthKind.Px, Clamp(px));
 
     /// <summary>A percentage.</summary>
     /// <param name="percent">The number as written (50 for <c>50%</c>); NaN becomes 0.</param>
-    public static Length FromPercent(double percent) => new(LengthKind.Percent, double.IsNaN(percent) ? 0 : percent);
+    public static Length FromPercent(double percent) => new(LengthKind.Percent, Clamp(percent));
+
+    /// <summary>
+    /// The largest size, in px, a length or percentage keeps. CSS Values 4 section 5.1 lets an implementation hold a number it cannot
+    /// represent at its limit; without this a width such as <c>1e911px</c> reads as infinity and the geometry built from it is NaN.
+    /// The limit is the one other browsers use for layout units.
+    /// </summary>
+    internal const double MaxMagnitude = 33554428;
+
+    /// <summary>A number held to ±<see cref="MaxMagnitude"/>; NaN becomes 0.</summary>
+    internal static double Clamp(double v) => double.IsNaN(v) ? 0 : Math.Clamp(v, -MaxMagnitude, MaxMagnitude);
 
     /// <summary>True for <see cref="LengthKind.Auto"/>.</summary>
     public bool IsAuto => Kind == LengthKind.Auto;
@@ -198,12 +208,16 @@ internal sealed class CalcValue(CssQuantity quantity, in LengthContext context, 
     public CalcValue Scaled(double factor) => new(_quantity, in _context, _zoom * factor);
 
     /// <summary>The value, NaN when a percentage of an indefinite basis is part of it.</summary>
-    public double ResolveRaw(double percentBasis) => _zoom == 1 ? _quantity.Resolve(in _context, percentBasis) : _zoom * _quantity.Resolve(in _context, percentBasis / _zoom);
+    public double ResolveRaw(double percentBasis)
+    {
+        double v = _zoom == 1 ? _quantity.Resolve(in _context, percentBasis) : _zoom * _quantity.Resolve(in _context, percentBasis / _zoom);
+        return double.IsNaN(v) ? v : Math.Clamp(v, -Length.MaxMagnitude, Length.MaxMagnitude);
+    }
 
     public double Resolve(double percentBasis)
     {
         double v = _zoom == 1 ? _quantity.Resolve(in _context, percentBasis) : _zoom * _quantity.Resolve(in _context, percentBasis / _zoom);
-        return double.IsNaN(v) ? 0 : v;
+        return Length.Clamp(v);
     }
 
     // CSS Values 4 §10.10 / CSSOM: a font- or viewport-relative term is absolute in the computed value, so it is written in px.

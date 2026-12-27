@@ -340,6 +340,19 @@ internal sealed partial class StyleComputer
                 continue;
             }
 
+            if (cv.Kind == ComponentValueKind.Function && haveTag && !haveValue)
+            {
+                if (!TryMathNumber(cv, out double computed))
+                {
+                    return false;
+                }
+
+                tags.Add(tag!);
+                values.Add((float)Math.Clamp(computed, -1e9, 1e9));
+                haveValue = true;
+                continue;
+            }
+
             if (cv.Kind != ComponentValueKind.Token)
             {
                 return false;
@@ -385,7 +398,28 @@ internal sealed partial class StyleComputer
             return false;
         }
 
-        _r.FontVariationSettings = new FontVariationSettings(tags.ToArray(), values.ToArray());
+        // CSS Fonts 4 section 6.2: the computed value keeps the last of a repeated tag, in the order of the tags.
+        var last = new SortedDictionary<string, float>(StringComparer.Ordinal);
+        for (int i = 0; i < tags.Count; i++)
+        {
+            last[tags[i]] = values[i];
+        }
+
+        _r.FontVariationSettings = new FontVariationSettings([.. last.Keys], [.. last.Values]);
+        return true;
+    }
+
+    // A math function where a number is wanted, worked out in the element's length context (CSS Values 4 section 10).
+    private bool TryMathNumber(ComponentValue function, out double value)
+    {
+        value = 0;
+        if (!CssQuantity.TryParse(ListOf(function), QuantityKinds.Number, out CssQuantity q))
+        {
+            return false;
+        }
+
+        value = q.Calc is not null ? q.Calc.Resolve(in _ctx, 0) : q.Value;
+        value = double.IsNaN(value) ? 0 : value;
         return true;
     }
 
@@ -407,14 +441,14 @@ internal sealed partial class StyleComputer
             case PropertyId.BackdropFilter: d.BackdropFilter = s.BackdropFilter; break;
             case PropertyId.ClipPath: d.ClipPath = s.ClipPath; break;
             case PropertyId.Clip: d.ClipRect = s.ClipRect; break;
-            case PropertyId.MaskImage: { MaskSpec m = d.Mask.Copy(); m.Images = s.Mask.Images; d.Mask = m; break; }
-            case PropertyId.MaskMode: { MaskSpec m = d.Mask.Copy(); m.Modes = s.Mask.Modes; d.Mask = m; break; }
-            case PropertyId.MaskRepeat: { MaskSpec m = d.Mask.Copy(); m.Repeats = s.Mask.Repeats; d.Mask = m; break; }
-            case PropertyId.MaskPosition: { MaskSpec m = d.Mask.Copy(); m.PositionsX = s.Mask.PositionsX; m.PositionsY = s.Mask.PositionsY; d.Mask = m; break; }
-            case PropertyId.MaskSize: { MaskSpec m = d.Mask.Copy(); m.Sizes = s.Mask.Sizes; d.Mask = m; break; }
-            case PropertyId.MaskOrigin: { MaskSpec m = d.Mask.Copy(); m.Origins = s.Mask.Origins; d.Mask = m; break; }
-            case PropertyId.MaskClip: { MaskSpec m = d.Mask.Copy(); m.Clips = s.Mask.Clips; d.Mask = m; break; }
-            case PropertyId.MaskComposite: { MaskSpec m = d.Mask.Copy(); m.Composites = s.Mask.Composites; d.Mask = m; break; }
+            case PropertyId.MaskImage when d.Mask.Images != s.Mask.Images: { MaskSpec m = d.Mask.Copy(); m.Images = s.Mask.Images; d.Mask = m; break; }
+            case PropertyId.MaskMode when d.Mask.Modes != s.Mask.Modes: { MaskSpec m = d.Mask.Copy(); m.Modes = s.Mask.Modes; d.Mask = m; break; }
+            case PropertyId.MaskRepeat when d.Mask.Repeats != s.Mask.Repeats: { MaskSpec m = d.Mask.Copy(); m.Repeats = s.Mask.Repeats; d.Mask = m; break; }
+            case PropertyId.MaskPosition when d.Mask.PositionsX != s.Mask.PositionsX || d.Mask.PositionsY != s.Mask.PositionsY: { MaskSpec m = d.Mask.Copy(); m.PositionsX = s.Mask.PositionsX; m.PositionsY = s.Mask.PositionsY; d.Mask = m; break; }
+            case PropertyId.MaskSize when d.Mask.Sizes != s.Mask.Sizes: { MaskSpec m = d.Mask.Copy(); m.Sizes = s.Mask.Sizes; d.Mask = m; break; }
+            case PropertyId.MaskOrigin when d.Mask.Origins != s.Mask.Origins: { MaskSpec m = d.Mask.Copy(); m.Origins = s.Mask.Origins; d.Mask = m; break; }
+            case PropertyId.MaskClip when d.Mask.Clips != s.Mask.Clips: { MaskSpec m = d.Mask.Copy(); m.Clips = s.Mask.Clips; d.Mask = m; break; }
+            case PropertyId.MaskComposite when d.Mask.Composites != s.Mask.Composites: { MaskSpec m = d.Mask.Copy(); m.Composites = s.Mask.Composites; d.Mask = m; break; }
             case PropertyId.MixBlendMode: d.MixBlendMode = s.MixBlendMode; break;
             case PropertyId.Isolation: d.Isolate = s.Isolate; break;
             case PropertyId.WillChange: d.WillChange = s.WillChange; d.WillChangeEffects = s.WillChangeEffects; d.WillChangeContainingBlock = s.WillChangeContainingBlock; d.WillChangeFilterContainingBlock = s.WillChangeFilterContainingBlock; d.WillChangeGroup = s.WillChangeGroup; d.WillChangeZIndex = s.WillChangeZIndex; d.WillChangePosition = s.WillChangePosition; break;
@@ -492,7 +526,7 @@ internal sealed partial class StyleComputer
         return seg.Length == 1 && TryLengthPart(seg[0], allowPercent ? LengthAllow.Percent : LengthAllow.Length, out l);
     }
 
-    private static bool AngleOf(ComponentValue[] seg, out double rad)
+    private bool AngleOf(ComponentValue[] seg, out double rad)
     {
         rad = 0;
         return seg.Length == 1 && TryAnglePart(seg[0], out rad);
@@ -929,24 +963,24 @@ internal sealed partial class StyleComputer
             return true;
         }
 
-        int n = SplitParts(v);
-        if (n < 1 || n > 32)
+        if (!SplitCommas(v, out List<ComponentValue[]> items, 33) || items.Count > 32)
         {
             return false;
         }
 
+        int n = items.Count;
         var text = new StringBuilder();
         bool effects = false, group = false, containing = false, filterContaining = false, zIndex = false, position = false;
         for (int i = 0; i < n; i++)
         {
-            ComponentValue p = _parts[i];
-            if (!IsIdent(p))
+            if (items[i].Length != 1 || !IsIdent(items[i][0]))
             {
                 return false;
             }
 
+            ComponentValue p = items[i][0];
             string name = p.Raw.ToString().ToLowerInvariant();
-            if (name is "none" or "all" or "auto" or "scroll-position" or "contents")
+            if (name is "none" or "all" or "auto" or "will-change")
             {
                 return false;
             }

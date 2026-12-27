@@ -18,6 +18,9 @@ public sealed partial class InteractivePage
         Element,
         DocumentSelection,
         ControlSelection,
+
+        // A drag the host brought in from outside the page: no source element, no dragstart, no dragend.
+        External,
     }
 
     // A node of the page that survives edits: the mutable node on a page that follows a mutable document (its snapshot is replaced on every
@@ -50,6 +53,7 @@ public sealed partial class InteractivePage
     {
         public DragDataStore Store = new();
         public DragSourceKind Kind;
+        public bool External => Kind == DragSourceKind.External;
         public DragRef Source;
         public bool SourceIsLink;
 
@@ -179,7 +183,7 @@ public sealed partial class InteractivePage
             return false;
         }
 
-        if (ComparePoints(tn, to, sn, so) < 0 || ComparePoints(tn, to, en, eo) >= 0)
+        if (!SameTree(tn, sn) || ComparePoints(tn, to, sn, so) < 0 || ComparePoints(tn, to, en, eo) >= 0)
         {
             return false;
         }
@@ -248,7 +252,9 @@ public sealed partial class InteractivePage
                 {
                     // The press never became a drag: do now what the press would have done to the selection.
                     outcome |= EditPointerDown(hit.Node, in down, ct);
-                    outcome |= HostPointerDown(hit.Node, in down);
+                    // A press inside the selection starts none, so the host is not asked.
+                    outcome |= HostPointerDown(hit.Node, in down, ask: false);
+                    outcome |= PagePointerDown(hit.Node, in down, ask: false);
                 }
             }
         }
@@ -267,14 +273,14 @@ public sealed partial class InteractivePage
 
         switch (input.Action)
         {
-            case PointerAction.Up when input.Button == 0:
+            case PointerAction.Up when input.Button == 0 && !s.External:
                 outcome |= EndDrag(s, in input, cancel: false, ct);
                 break;
             case PointerAction.Cancel:
                 outcome |= EndDrag(s, in input, cancel: true, ct);
                 break;
             case PointerAction.Move or PointerAction.Leave:
-                if ((input.Buttons & MouseButtons.Primary) == 0 && input.Action == PointerAction.Move)
+                if ((input.Buttons & MouseButtons.Primary) == 0 && input.Action == PointerAction.Move && !s.External)
                 {
                     // The button went up where the host could not tell us.
                     outcome |= EndDrag(s, in input, cancel: false, ct);
@@ -318,7 +324,10 @@ public sealed partial class InteractivePage
 
         var s = new DragSession { Kind = _pendingKind, Source = source, Last = p, LastIterationTime = p.Time };
         FillDefaultData(s, source);
-        if (!FireDrag("dragstart", s, source, in p, DragDataMode.ReadWrite, "none", cancelable: true, default, out _))
+        // The drag processing model starts the operation where the pointer went down; the move that crossed the start distance only
+        // decides when. Chrome reports that press point in dragstart, and the rest of the operation follows the pointer from here.
+        PointerInput atPress = p with { X = _pendingDown.X, Y = _pendingDown.Y };
+        if (!FireDrag("dragstart", s, source, in atPress, DragDataMode.ReadWrite, "none", cancelable: true, default, out _))
         {
             return InputOutcome.DefaultPrevented | FlushStates(ct);
         }
@@ -600,7 +609,7 @@ public sealed partial class InteractivePage
         bool notCanceled;
         try
         {
-            notCanceled = _events.Dispatch(e, EventTarget.Of(tn));
+            notCanceled = _events.Dispatch(e, TargetOf(tn));
         }
         finally
         {
@@ -717,7 +726,9 @@ public sealed partial class InteractivePage
         outcome |= RunEdit(t =>
         {
             t.SetSelection(_editHost!, off, off, true, time);
-            return t.Insert(_editHost!, text, "insertFromDrop", text, TextEditor.EditKind.Other, time);
+            bool inserted = t.Insert(_editHost!, text, "insertFromDrop", text, TextEditor.EditKind.Other, time);
+            t.NoteDrop();
+            return inserted;
         }, time, ct);
         int delta = es.Editor.Length - before;
         if (delta > 0)
@@ -753,7 +764,7 @@ public sealed partial class InteractivePage
         if (!CaretPositionFromPoint(p.X, p.Y, out point, out offset) || !HostOf(point).Equals(host))
         {
             MutableNode hm = _snap!.ToMutable(host);
-            var dom = new HostDom(_mutable!, hm, HostIsPlain(host), IsBlockMutable, PreservesSpacesMutable);
+            var dom = NewHostDom(host, hm);
             DomPoint end = dom.End();
             point = SnapNode(end.Node);
             offset = end.Offset;
@@ -763,7 +774,7 @@ public sealed partial class InteractivePage
             }
         }
 
-        if (s.Range is { } r && TryNodeOf(r.StartNode, out Node rs) && TryNodeOf(r.EndNode, out Node re)
+        if (s.Range is { } r && TryNodeOf(r.StartNode, out Node rs) && TryNodeOf(r.EndNode, out Node re) && SameTree(point, rs)
             && ComparePoints(point, offset, rs, r.StartOffset) >= 0 && ComparePoints(point, offset, re, r.EndOffset) <= 0)
         {
             // Dropped on the text that is being dragged: nothing moves.

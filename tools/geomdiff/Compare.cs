@@ -348,6 +348,8 @@ internal static class EngineSide
             ViewportHeight = vp.Height,
             BaseUrl = page.Url,
             PrefersDarkColorScheme = PrefersDark,
+            // Chrome captures with script execution disabled, so noscript content is part of the page there.
+            ScriptingEnabled = false,
             Scrollbars = ScrollbarSetting,
             Images = images,
             Replaced = images,
@@ -369,7 +371,7 @@ internal static class EngineSide
                     box[i] = double.IsNaN(box[i]) ? NonFiniteStandIn : Math.CopySign(NonFiniteStandIn, box[i]);
                 }
             }
-            cap.Elements.Add(new ElementRecord { Path = b.Path, Tag = b.Tag, Box = box });
+            cap.Elements.Add(new ElementRecord { Path = b.Path, Tag = b.Tag.ToLowerInvariant(), Box = box });
         }
         return cap;
     }

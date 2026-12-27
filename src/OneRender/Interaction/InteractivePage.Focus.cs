@@ -4,6 +4,7 @@ using OneRender.Tree;
 using RecursiveAI.OneHtml;
 using RecursiveAI.OneHtml.Css;
 using RecursiveAI.OneHtml.Mutation;
+using RecursiveAI.OneHtml.Selectors;
 using H = RecursiveAI.OneHtml.Events;
 
 namespace OneRender.Interaction;
@@ -47,7 +48,7 @@ public sealed partial class InteractivePage
             }
         }
 
-        InputOutcome outcome = element.IsNull ? InputOutcome.None : LeaveFrameFocus(cancellationToken);
+        InputOutcome outcome = LeaveFrameFocus(cancellationToken);
         outcome |= SetFocus(element, reason, scrollIntoView);
         return outcome | FlushStates(cancellationToken);
     }
@@ -106,6 +107,25 @@ public sealed partial class InteractivePage
         }
     }
 
+    /// <summary>
+    /// Sets the sequential focus navigation starting point (HTML §6.6.5): where <see cref="MoveFocus"/> begins when no element is focused, and
+    /// where keyboard scrolling starts. A pointer press sets it to the node pressed; a host moves it after it scrolls to a fragment, so Tab
+    /// continues from the target. Focusing an element makes the focused element the start instead, and moving focus with Tab clears this point.
+    /// The point follows its node through edits and is cleared when the node leaves the document.
+    /// </summary>
+    /// <param name="node">Any node of this page, focusable or not; the null node clears the starting point.</param>
+    /// <exception cref="ArgumentException"><paramref name="node"/> belongs to another document.</exception>
+    public void SetNavigationStart(Node node)
+    {
+        FlushPending();
+        if (!node.IsNull && !ReferenceEquals(node.Document, _page.Document))
+        {
+            throw new ArgumentException("The node belongs to another document.", nameof(node));
+        }
+
+        _navigationStart = node;
+    }
+
     /// <summary>Removes focus from the focused element (<c>blur()</c>).</summary>
     /// <param name="cancellationToken">Cancels a restyle that follows.</param>
     /// <returns>What happened.</returns>
@@ -122,25 +142,83 @@ public sealed partial class InteractivePage
     {
         FlushPending();
         _lastInputWasPointer = false;
-        Node from = _focused.IsNull ? _navigationStart : _focused;
+        if (_focused.IsNull && FocusedFrame() is { } inner)
+        {
+            // Sequential navigation goes on inside the frame that has focus, and comes back out past its first or last stop.
+            inner._inFrameTab = true;
+            inner._leftByTab = false;
+            InputOutcome within;
+            try
+            {
+                within = FromFrame(inner.MoveFocus(forward, cancellationToken));
+            }
+            finally
+            {
+                inner._inFrameTab = false;
+            }
+
+            return inner._leftByTab ? within | LeaveFrameByTab(forward, cancellationToken) : within;
+        }
+
+        return MoveFocusFrom(default, forward, cancellationToken);
+    }
+
+    // Tab left the focused frame: navigation goes on from the frame's element.
+    private InputOutcome LeaveFrameByTab(bool forward, CancellationToken cancellationToken)
+    {
+        Node holder = Renode(_focusHolder);
+        // The next stop may be another frame, so whether this window gets focus again is decided there.
+        bool away = _windowLeftForFrame;
+        _windowLeftForFrame = false;
+        InputOutcome left = LeaveFrameFocus(cancellationToken);
+        _windowLeftForFrame = away;
+        return left | MoveFocusFrom(holder, forward, cancellationToken);
+    }
+
+    private InputOutcome MoveFocusFrom(Node exited, bool forward, CancellationToken cancellationToken)
+    {
+        Node from = !exited.IsNull ? exited : _focused.IsNull ? _navigationStart : _focused;
         bool wasBlurred = _pageBlurred && _focused.IsNull;
         Node next = NextTabStop(from, forward);
         InputOutcome o;
-        if (next.IsNull && !_focused.IsNull && _orderCount > 0 && !_io.WrapTabNavigation)
+        if (next.IsNull && _inFrameTab)
+        {
+            // Past the end of a frame's document: the embedding page takes over.
+            _leftByTab = true;
+            _navigationStart = default;
+            return SetFocus(default, FocusReason.Keyboard, scroll: false) | FlushStates(cancellationToken);
+        }
+
+        Node current = exited.IsNull ? _focused : exited;
+        if (next.IsNull && !current.IsNull && _orderCount > 0 && !_io.WrapTabNavigation)
         {
             // HTML §6.6.5 "sequential focus navigation": past the last (or before the first) stop focus leaves the document for the user
             // agent's own interface, so the element blurs and so does the window. A page with no interface of its own (the default host) gets
             // the focus straight back when going backwards, at the last stop; going forwards the page stays unfocused until the next Tab.
+            Node leaving = current;
+            _navigationStart = default;
             o = SetFocus(default, FocusReason.Keyboard, scroll: false);
-            FireWindowFocus("blur", _lastTime);
+            if (!_windowLeftForFrame)
+            {
+                FireWindowFocus("blur", _lastTime);
+            }
+
+            _windowLeftForFrame = false;
             _pageBlurred = true;
-            if (!forward)
+
+            // The only stop of the page is the control just left: going back around would land on it again, so the focus stays out of the page.
+            if (!forward && !_order[_orderCount - 1].Equals(leaving))
             {
                 FireWindowFocus("focus", _lastTime);
                 _pageBlurred = false;
                 next = _order[_orderCount - 1];
+                if (TryTabIntoFrame(next, forward, cancellationToken, out InputOutcome entered))
+                {
+                    return o | entered;
+                }
+
                 o |= SetFocus(next, FocusReason.Keyboard, scroll: true);
-                _navigationStart = default;
+                EnterScrollParts(next, forward);
             }
 
             return o | FlushStates(cancellationToken);
@@ -152,16 +230,33 @@ public sealed partial class InteractivePage
         }
 
         _pageBlurred = false;
+        if (!IsFrameStop(next))
+        {
+            ReturnToWindow();
+        }
+
+        if (TryTabIntoFrame(next, forward, cancellationToken, out InputOutcome into))
+        {
+            return into;
+        }
+
         o = SetFocus(next, FocusReason.Keyboard, scroll: true);
         if (!next.IsNull)
         {
             _navigationStart = default;
+            EnterScrollParts(next, forward);
         }
 
         return o | FlushStates(cancellationToken);
     }
 
     private bool _pageBlurred;
+
+    private bool IsFrameStop(Node stop)
+    {
+        StyledNode node = stop.IsNull ? default : _page.Styled.FindBySource(stop.Index);
+        return !node.IsNull && TryLiveFrameOf(node, out _);
+    }
 
     // True when some listener of the type sits on the event's path (a node up to the root, the document or the window), so nothing is built for
     // an event nobody hears.
@@ -192,15 +287,28 @@ public sealed partial class InteractivePage
         _events.Dispatch(e, EventTarget.Window);
     }
 
-    /// <summary>The elements in sequential navigation order right now (copying; for tools and tests, not for frames).</summary>
+    /// <summary>The elements in sequential navigation order right now (copying; for tools and tests, not for frames). Pending edits are shown first.</summary>
     /// <returns>The tab stops.</returns>
     public Node[] GetTabOrder()
     {
+        FlushPending();
         BuildTabOrder(default, true);
         return _order.AsSpan(0, _orderCount).ToArray();
     }
 
-    private bool IsFocusableNode(Node n) => FocusRules.IsFocusable(n, _page.Styled);
+    private bool IsFocusableNode(Node n) => FocusRules.IsFocusable(n, _page.Styled, _fallbackHidden ??= FallbackHidden);
+
+    private Func<Node, bool, bool>? _fallbackHidden;
+
+    // What a canvas keeps as fallback content has no box, so the cascade is asked directly whether author styles hide it (display: none,
+    // visibility: hidden), the way they would on a rendered element.
+    private bool FallbackHidden(Node n, bool self)
+    {
+        Node inSnapshot = InSnapshot(n);
+        ComputedStyle s = _live is not null ? _live.GetStyle(inSnapshot) : _view.GetStyle(inSnapshot);
+        // display: none hides the whole subtree; visibility inherits, so the element's own computed value already has its ancestors in it.
+        return !s.Display.IsRendered || (self && s.Visibility != VisibilityValue.Visible);
+    }
 
     // The element a focus request lands on: the node itself when it is focusable, its focus delegate when it is a shadow host whose root
     // delegates focus (HTML §6.6.4), and nothing otherwise. A host that already contains the focus keeps it.
@@ -255,6 +363,13 @@ public sealed partial class InteractivePage
             {
                 return target;
             }
+
+            // A press on an open dialog outside its controls leaves focus on the dialog (the reference browser does so for modal and
+            // non-modal ones alike), not on the page behind it.
+            if (FocusRules.IsHtml(e, "dialog") && FocusRules.HasAttribute(e, "open"))
+            {
+                return e;
+            }
         }
 
         return default;
@@ -279,6 +394,7 @@ public sealed partial class InteractivePage
         };
 
         int token = ++_focusToken;
+        _focusPart = -1;
         if (!old.IsNull)
         {
             EndEditing(old, _lastTime);
@@ -291,6 +407,13 @@ public sealed partial class InteractivePage
 
         // The page's own state is final before the events run, so listeners that query the page see the new focus.
         _focused = target;
+        if (_mutable is null && !target.IsNull && !HostOf(target).IsNull)
+        {
+            // Text in an editing host is edited as DOM mutations, which a page made from parsed HTML has no document for yet.
+            EnsureMutableLayer();
+        }
+
+        MediaFocusMoved(old, target);
         _focusReason = reason;
         _focusVisible = !target.IsNull && visible;
         MarkDirty();
@@ -307,14 +430,31 @@ public sealed partial class InteractivePage
         MutableNode oldM = old.IsNull ? default : _bridge.ToMutable(old);
         MutableNode newM = target.IsNull ? default : _bridge.ToMutable(target);
         MutableDocument doc = _bridge.Doc;
+        // The document fires blur and focusout itself when the focused element is removed from it, and then has no focused element: those
+        // events are not fired a second time for the focus fixup.
+        if (!oldM.IsNull && H.Focus.FocusedElement(doc).IsNull)
+        {
+            oldM = default;
+        }
+
 
         // Script reads :focus-visible from the document (the host decides it, HTML §6.6.4 "focus-visible" heuristics), so it is written before
         // any event of this move runs.
         doc.FocusSource = _focusVisible || reason == FocusReason.Keyboard ? FocusSource.Keyboard : FocusSource.PointingDevice;
         doc.FocusVisible = _focusVisible;
-        // HTML §6.6.4 focus update steps: OneHtml records the new focus before blur and focusout run, so a listener that asks
-        // document.activeElement or :focus sees the new state.
-        H.Focus.Update(doc, oldM, newM, _lastTime, _bridge);
+        // HTML §6.6.4 focus update steps: the old element has lost the focus when blur and focusout run, and the new one is designated
+        // after them, so their listeners see no focused element.
+        bool pending = _focusPending;
+        _focusPending = !newM.IsNull;
+        try
+        {
+            H.Focus.UpdateInOrder(doc, oldM, newM, _focusInOutAfter ? H.FocusEventOrder.FocusInOutAfter : H.FocusEventOrder.Standard, null, _lastTime, _bridge);
+        }
+        finally
+        {
+            _focusLeaving = false;
+            _focusPending = pending;
+        }
 
         _bridge.ThrowPendingCancel();
         target = Renode(target);
@@ -329,7 +469,7 @@ public sealed partial class InteractivePage
             // places a selection in it (selectionchange).
             if (reason == FocusReason.Keyboard && !_edit.Editor.IsCollapsed && IsListenedAt(target, "select"))
             {
-                FireSimple("select", true, false, target, _lastTime);
+                _deferredSelect = target;
             }
 
             if (IsListenedAt(target, "selectionchange"))
@@ -341,6 +481,7 @@ public sealed partial class InteractivePage
         }
 
         InputOutcome o = InputOutcome.FocusChanged;
+        o |= RefreshPickerFocus(old, target, reason, default);
         if (scroll && !target.IsNull)
         {
             o |= ScrollIntoViewCore(target);
@@ -362,6 +503,7 @@ public sealed partial class InteractivePage
         // (An edited parsed page keeps its edits in a second snapshot with the same node numbering; the order reads that one.)
         H.ShadowDom.SequentialFocusOrder(Snapshot.Root, _tabScratch, _isFocusableFn ??= IsFocusableNode);
         ApplyReadingFlow(_tabScratch);
+        _tabScratch.RemoveAll(static n => FocusRules.IsHtml(n, "dialog") && !FocusRules.TryGetTabIndex(n, out _));
         int count = _tabScratch.Count;
         if (_order.Length < count)
         {
@@ -558,7 +700,7 @@ public sealed partial class InteractivePage
             return _order[next];
         }
 
-        if (!_io.WrapTabNavigation)
+        if (!_io.WrapTabNavigation || _inFrameTab)
         {
             return default;
         }

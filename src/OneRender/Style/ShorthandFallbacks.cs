@@ -9,7 +9,7 @@ namespace OneRender.Style;
 internal static partial class ShorthandFallbacks
 {
     /// <summary>The shorthands this class expands, for callers that look at the cascade's declarations.</summary>
-    public static readonly string[] Names = ["border-radius", "overflow", "flex", "flex-flow", "place-items", "place-content", "place-self", "columns", "column-rule", "row-rule", "rule", "rule-width", "rule-style", "rule-color", "rule-break", "rule-visibility-items", "column-rule-inset", "row-rule-inset", "rule-inset", "column-rule-inset-cap", "column-rule-inset-junction", "column-rule-inset-start", "column-rule-inset-end", "row-rule-inset-cap", "row-rule-inset-junction", "row-rule-inset-start", "row-rule-inset-end", "rule-inset-cap", "rule-inset-junction", "rule-inset-start", "rule-inset-end", "page-break-before", "page-break-after", "page-break-inside", "grid-area", "grid-row", "grid-column", "grid-template", "grid", "border-image", "mask", "offset", "line-clamp", "-webkit-line-clamp", "position-try", "corner-shape", "corner-top-shape", "corner-right-shape", "corner-bottom-shape", "corner-left-shape", "text-emphasis"];
+    public static readonly string[] Names = ["border-radius", "overflow", "flex", "flex-flow", "place-items", "place-content", "place-self", "columns", "column-rule", "row-rule", "rule", "rule-width", "rule-style", "rule-color", "rule-break", "rule-visibility-items", "column-rule-inset", "row-rule-inset", "rule-inset", "column-rule-inset-cap", "column-rule-inset-junction", "column-rule-inset-start", "column-rule-inset-end", "row-rule-inset-cap", "row-rule-inset-junction", "row-rule-inset-start", "row-rule-inset-end", "rule-inset-cap", "rule-inset-junction", "rule-inset-start", "rule-inset-end", "grid-area", "grid-row", "grid-column", "grid-template", "grid", "border-image", "mask", "offset", "line-clamp", "-webkit-line-clamp", "position-try", "corner-shape", "corner-top-shape", "corner-right-shape", "corner-bottom-shape", "corner-left-shape", "text-emphasis"];
 
     /// <summary>
     /// The shorthands the OneHtml cascade expands to longhands itself. The cascade front end reads their longhands and never these names; the
@@ -126,11 +126,6 @@ internal static partial class ShorthandFallbacks
             return ExpandGaps(name, value, output);
         }
 
-        if (name.StartsWith("page-break-", StringComparison.OrdinalIgnoreCase))
-        {
-            return ExpandPageBreak(name, value, output);
-        }
-
         if (name.EndsWith("line-clamp", StringComparison.OrdinalIgnoreCase))
         {
             return ExpandLineClamp(name.StartsWith('-'), value, output);
@@ -219,21 +214,6 @@ internal static partial class ShorthandFallbacks
         if (name.EndsWith("line-clamp", StringComparison.OrdinalIgnoreCase))
         {
             return new[] { PropertyId.MaxLines, PropertyId.BlockEllipsis, PropertyId.Continue };
-        }
-
-        if (name.Equals("page-break-before", StringComparison.OrdinalIgnoreCase))
-        {
-            return new[] { PropertyId.BreakBefore };
-        }
-
-        if (name.Equals("page-break-after", StringComparison.OrdinalIgnoreCase))
-        {
-            return new[] { PropertyId.BreakAfter };
-        }
-
-        if (name.Equals("page-break-inside", StringComparison.OrdinalIgnoreCase))
-        {
-            return new[] { PropertyId.BreakInside };
         }
 
         return new[] { PropertyId.OverflowX, PropertyId.OverflowY };
@@ -597,51 +577,6 @@ internal static partial class ShorthandFallbacks
     }
 
     private static readonly string[] RuleStyles = ["none", "hidden", "dotted", "dashed", "solid", "double", "groove", "ridge", "inset", "outset"];
-
-    // Fragmentation 3 §3.4: page-break-before/after/inside are legacy shorthands of break-before/after/inside; always means page.
-    private static bool ExpandPageBreak(string name, ComponentValueList value, List<(PropertyId, ComponentValueList)> output)
-    {
-        string? word = null;
-        foreach (ComponentValue part in value)
-        {
-            if (part.IsWhitespace)
-            {
-                continue;
-            }
-
-            if (word is not null || part.Kind != ComponentValueKind.Token || part.Token.Kind != CssTokenKind.Ident)
-            {
-                return false;
-            }
-
-            word = part.Raw.ToString();
-        }
-
-        if (word is null)
-        {
-            return false;
-        }
-
-        bool inside = name.EndsWith("inside", StringComparison.OrdinalIgnoreCase);
-        if (word.Equals("always", StringComparison.OrdinalIgnoreCase))
-        {
-            if (inside)
-            {
-                return false;
-            }
-
-            word = "page";
-        }
-        else if (!(word.Equals("auto", StringComparison.OrdinalIgnoreCase) || word.Equals("avoid", StringComparison.OrdinalIgnoreCase)
-            || (!inside && (word.Equals("left", StringComparison.OrdinalIgnoreCase) || word.Equals("right", StringComparison.OrdinalIgnoreCase)))))
-        {
-            return false;
-        }
-
-        PropertyId id = inside ? PropertyId.BreakInside : name.EndsWith("before", StringComparison.OrdinalIgnoreCase) ? PropertyId.BreakBefore : PropertyId.BreakAfter;
-        output.Add((id, Text(word)));
-        return true;
-    }
 
     // CSS Overflow 4 section 5.1: line-clamp is none | [ <integer [1,inf]> || auto || <'block-ellipsis'> ] -webkit-legacy?, and section 5.1.1:
     // -webkit-line-clamp is none | <integer [1,inf]>, which sets continue to -webkit-legacy and block-ellipsis to ellipsis.

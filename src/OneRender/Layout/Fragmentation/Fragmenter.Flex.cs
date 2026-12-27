@@ -66,6 +66,7 @@ internal sealed partial class Fragmenter
     private int[] _utrack = new int[16];
     private readonly double[] _sz = new double[2];
     private double _uReach;
+    private bool _uOpened;
     private int _uColsLeft;
     private double _uL0;
     private double _uH;
@@ -103,8 +104,10 @@ internal sealed partial class Fragmenter
             return false;
         }
 
-        bool column = fv.FlexDirection is FlexDirectionKind.Column or FlexDirectionKind.ColumnReverse;
-        bool wrap = fv.FlexWrap != FlexWrapKind.NoWrap;
+        // A grid's first and last rows count as the first and last lines of a wrapping flex row do (CSS Grid 2 section 13).
+        bool grid = fb.Context == FormattingContext.Grid;
+        bool column = !grid && fv.FlexDirection is FlexDirectionKind.Column or FlexDirectionKind.ColumnReverse;
+        bool wrap = grid || fv.FlexWrap != FlexWrapKind.NoWrap;
         var pick = new List<int>();
         if (!column)
         {
@@ -324,6 +327,9 @@ internal sealed partial class Fragmenter
         return double.IsNaN(m) ? 0 : m;
     }
 
+    // As BlockLayoutEngine cuts a top or bottom margin, so that both place a box alike.
+    private static double BlockMargin(Length l, double basis) => LayoutUnits.Cut(MarginPx(l, basis));
+
     /// <summary>
     /// Looks for the first flex container the last plan cuts through and unfolds it.
     /// </summary>
@@ -363,6 +369,12 @@ internal sealed partial class Fragmenter
 
             RowRecord row = _rows[plan.RowStart + r];
             double h = row.H;
+            if (inp.Balance && !inp.Wrap && !inp.Nested && plan.RowCount == 1 && UnfoldHeight(inp.Box) is double known && !double.IsNaN(known))
+            {
+                h = known;
+            }
+
+            _ufH = h;
             if (!(h >= 1) || h >= 1e29 || row.FkCount == 0)
             {
                 continue;
@@ -405,7 +417,18 @@ internal sealed partial class Fragmenter
             int bStart = _ufBN;
             // Fragmentainers the container may still use: monolithic content too tall for the last one overflows it instead of being cut.
             _uColsLeft = _maxCols == int.MaxValue ? int.MaxValue : Math.Max(1, _maxCols - (j - row.FkStart));
+            _ufTooTall = false;
             int outcome = UnfoldFlex(tree, inp.Frag, in f, l0, h, RowLast(r), out double rootDelta, out int bCount, out double reach);
+            if (outcome == 0 && _ufTooTall && inp.Balance && !inp.Wrap && !inp.Nested && plan.RowCount == 1 && !double.IsInfinity(inp.Height) && inp.Height > h + Eps)
+            {
+                // Balancing chose columns lower than a line in an item, which only the unfolded container makes it see: the columns
+                // may be as tall as the container lets them.
+                _ufBN = bStart;
+                h = _ufH = inp.Height;
+                l0 = _pYs[j] + h - _pT[j];
+                outcome = UnfoldFlex(tree, inp.Frag, in f, l0, h, RowLast(r), out rootDelta, out bCount, out reach);
+            }
+
             if (outcome == 0)
             {
                 _ufBN = bStart;
@@ -443,7 +466,10 @@ internal sealed partial class Fragmenter
             return 0;
         }
 
-        if (fv.FlexWrap != FlexWrapKind.NoWrap && fv.FlexDirection is FlexDirectionKind.Column or FlexDirectionKind.ColumnReverse
+        // Grid 2 section 13: a grid breaks between its rows like the lines of a wrapping flex row, each item by its own content, and a
+        // row grows to hold what a break pushed down.
+        bool grid = fb.Context == FormattingContext.Grid;
+        if (!grid && fv.FlexWrap != FlexWrapKind.NoWrap && fv.FlexDirection is FlexDirectionKind.Column or FlexDirectionKind.ColumnReverse
             && fv.JustifyContent is AlignKind.Center or AlignKind.SpaceBetween or AlignKind.SpaceAround or AlignKind.SpaceEvenly)
         {
             // Free space shared out among the items depends on the container's size, which the cut changes per fragmentainer; the
@@ -486,9 +512,10 @@ internal sealed partial class Fragmenter
                 Bottom = r.Bottom,
                 Left = r.X - MarginPx(iv.MarginLeft, cw),
                 Right = r.Right + MarginPx(iv.MarginRight, cw),
-                MTop = MarginPx(iv.MarginTop, cw),
-                MBottom = MarginPx(iv.MarginBottom, cw),
-                AutoHeight = iv.Height.Kind == LengthKind.Auto,
+                MTop = BlockMargin(iv.MarginTop, cw),
+                MBottom = BlockMargin(iv.MarginBottom, cw),
+                // The rows of a grid with a set height share it out and do not grow with their content.
+                AutoHeight = SizedByContent(_boxes.Make(tree.BoxOf(g))) && (fb.Context != FormattingContext.Grid || fb.Values.Height.Kind == LengthKind.Auto),
             };
         }
 
@@ -497,7 +524,19 @@ internal sealed partial class Fragmenter
             return 0;
         }
 
-        bool column = fv.FlexDirection is FlexDirectionKind.Column or FlexDirectionKind.ColumnReverse;
+        bool column = !grid && fv.FlexDirection is FlexDirectionKind.Column or FlexDirectionKind.ColumnReverse;
+        bool wrap = grid || fv.FlexWrap != FlexWrapKind.NoWrap;
+        if (grid)
+        {
+            SortItems(n2, false);
+            // Rows are told apart by where their items lie, so a grid whose rows cannot be seen that way, or whose breaks are
+            // constrained across rows, keeps the plain cut.
+            if (painted || fv.IsGridLanes || RowsOverlap(n2) || AvoidBetween(0, n2, n2) || HasPositionedChild(tree, fFrag))
+            {
+                return 0;
+            }
+        }
+
         if (painted)
         {
             // The gap decorations were resolved against the unsplit container; they follow the items to where the unfolding puts them.
@@ -508,7 +547,7 @@ internal sealed partial class Fragmenter
             else
             {
                 SortItems(n2, false);
-                if (!ScanRowLines(n2, fv.FlexWrap != FlexWrapKind.NoWrap) || !RowRulesRemappable(tree, fFrag))
+                if (!ScanRowLines(n2, wrap) || !RowRulesRemappable(tree, fFrag))
                 {
                     return 0;
                 }
@@ -522,12 +561,16 @@ internal sealed partial class Fragmenter
         int savedMax = _maxCols;
         _maxCols = _uColsLeft;
         _monoH = h;
-        bool wrap = fv.FlexWrap != FlexWrapKind.NoWrap;
         double fs = f.Top;
         int outcome;
         double grow;
         try
         {
+            if (grid && !AnyItemGrows(n2, fs))
+            {
+                return 0;
+            }
+
             outcome = column ? UnfoldColumn(tree, fFrag, n2, wrap, fs, in fr, in fbd, in fpd, fv.Height.Kind == LengthKind.Auto, out grow)
                 : UnfoldRow(tree, fFrag, n2, wrap, fs, fv.Height.Kind == LengthKind.Auto, out grow);
         }
@@ -598,7 +641,7 @@ internal sealed partial class Fragmenter
     {
         for (int p = frag, n = 0; p >= 0 && p != rootFrag && n < 100_000; p = tree.ParentOf(p), n++)
         {
-            if (tree.KindOf(p) == (byte)FragmentKind.Box && _boxes.Make(tree.BoxOf(p)).Values.OverflowY != OverflowKind.Visible)
+            if (tree.KindOf(p) == (byte)FragmentKind.Box && ClipsBlockOverflow(_boxes.Make(tree.BoxOf(p))))
             {
                 return true;
             }
@@ -918,6 +961,64 @@ internal sealed partial class Fragmenter
         return i1;
     }
 
+    // Whether an item spans grid rows: two items that do not overlap each other then fall in one group of overlapping extents.
+    private bool RowsOverlap(int n)
+    {
+        for (int i0 = 0; i0 < n;)
+        {
+            int i1 = GroupLine(i0, n, true, out _, out _);
+            double lowestTop = double.NegativeInfinity, highestBottom = double.PositiveInfinity;
+            for (int k = i0; k < i1; k++)
+            {
+                lowestTop = Math.Max(lowestTop, _ui[k].Top - _ui[k].MTop);
+                highestBottom = Math.Min(highestBottom, _ui[k].Bottom + _ui[k].MBottom);
+            }
+
+            if (lowestTop > highestBottom + Eps)
+            {
+                return true;
+            }
+
+            i0 = i1;
+        }
+
+        return false;
+    }
+
+    private bool HasPositionedChild(FragmentTree tree, int frag)
+    {
+        for (int g = tree.FirstChildOf(frag); g >= 0; g = tree.NextSiblingOf(g))
+        {
+            if ((FragmentKind)tree.KindOf(g) == FragmentKind.Box && IsAbsolute(_boxes.Make(tree.BoxOf(g))))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    // Whether some item has content a break pushes down (and none has content too tall to move), so that its row has to grow.
+    private bool AnyItemGrows(int n, double fs)
+    {
+        bool grows = false;
+        for (int k = 0; k < n; k++)
+        {
+            ItemCuts(ref _ui[k], fs + _ui[k].Top);
+            if (_ui[k].Over)
+            {
+                _ufTooTall = true;
+                grows = false;
+                break;
+            }
+
+            grows |= _ui[k].CutCount > 0;
+        }
+
+        _ucN = 0;
+        return grows;
+    }
+
     private bool AvoidBetween(int lo, int mid, int hi)
     {
         for (int k = lo; k < mid; k++)
@@ -946,6 +1047,9 @@ internal sealed partial class Fragmenter
         double s = 0;
         double prevEnd = double.NaN, prevLb = 0;
         bool changed = false;
+        // In a grid, cuts that fall where the fragmentainers end anyway move nothing and leave the container to the plain cut.
+        bool grid = _boxes.Make(tree.BoxOf(fFrag)).Context == FormattingContext.Grid;
+        _uOpened = false;
         int i0 = 0;
         int lineNo = 0;
         int prevLo = 0, prevHi = 0;
@@ -1052,7 +1156,7 @@ internal sealed partial class Fragmenter
             {
                 double yi = fs + _ui[k].Top + s;
                 double cs = ApplyCuts(_ui[k].Frag, default, yi, _ui[k].CutStart, _ui[k].CutCount);
-                if (_ui[k].CutCount > 0)
+                if (_ui[k].CutCount > 0 && (!grid || _uOpened))
                 {
                     changed = true;
                 }
@@ -1332,6 +1436,7 @@ internal sealed partial class Fragmenter
             double d = bd - ps;
             if (Math.Abs(d) > Eps)
             {
+                _uOpened = true;
                 cs += OpenGap(parent, only, ye + cs, ys + cs, d);
             }
         }
@@ -1365,6 +1470,11 @@ internal sealed partial class Fragmenter
             {
                 double bottom = f.Level;
                 int node = f.Node;
+                if (sp > 1 || only.Length == 0)
+                {
+                    ShiftGapRules(node, f.Ye, f.Ys, bottom);
+                }
+
                 sp--;
                 if (sp == 0)
                 {
@@ -1373,7 +1483,7 @@ internal sealed partial class Fragmenter
 
                 // node was a box the gap cuts through: it grows by what its content moved, unless its height is fixed.
                 Rect r = _t.BorderBoxOf(node);
-                double grow = _gapForceGrow || _boxes.Make(_t.BoxOf(node)).Values.Height.Kind == LengthKind.Auto ? bottom : 0;
+                double grow = _gapForceGrow || SizedByContent(_boxes.Make(_t.BoxOf(node))) ? bottom : 0;
                 if (Math.Abs(grow) > Eps)
                 {
                     NoteMove(node, grow);
@@ -1424,6 +1534,44 @@ internal sealed partial class Fragmenter
 
             f = ref _gf[sp - 1];
             _gf[sp++] = new GapFrame { Node = c, Next = _t.FirstChildOf(c), Ye = f.Ye - cr.Y, Ys = f.Ys - cr.Y, Level = d };
+        }
+    }
+
+    // CSS Gaps 1 section 3: the decorations of a container follow its content when a break moves it, here the container that lies
+    // inside what was moved. What starts at ys or below moves by d; a gap the cut at ye..ys runs through is recentred on what is left.
+    private void ShiftGapRules(int frag, double ye, double ys, double d)
+    {
+        int n = _t.GapRulesOf(frag, out int first);
+        if (n == 0 || Math.Abs(d) <= Eps)
+        {
+            return;
+        }
+
+        for (int i = 0; i < n; i++)
+        {
+            ref GapRuleRecord r = ref _t.GapRuleEdit(first + i);
+            if (r.Axis == 0 != r.Turned)
+            {
+                if (r.End >= ys - Eps)
+                {
+                    r.Start = (float)(r.Start >= ys - Eps ? r.Start + d : r.Start);
+                    r.End = (float)(r.End + d);
+                }
+
+                continue;
+            }
+
+            double g0 = r.Cross - (r.Size / 2), g1 = r.Cross + (r.Size / 2);
+            if (g0 >= ys - Eps)
+            {
+                r.Cross = (float)(r.Cross + d);
+            }
+            else if (g1 > ye + Eps)
+            {
+                double end = Math.Max(g0, g1 + d);
+                r.Cross = (float)((g0 + end) / 2);
+                r.Size = (float)(end - g0);
+            }
         }
     }
 
@@ -1481,4 +1629,11 @@ internal sealed partial class Fragmenter
 
     private bool IsOutOfFlowFragment(int s) =>
         (FragmentKind)_t.KindOf(s) == FragmentKind.Box && (_boxes.Make(_t.BoxOf(s)).Flags & BoxTraits.OutOfFlow) != 0;
+
+    // Whether a box grows with what a break pushes down inside it. flex-basis: content sizes a column item by its content whatever
+    // its height says (Flexbox 1 section 7.2.3).
+    private static bool SizedByContent(Box b) =>
+        b.Values.Height.Kind == LengthKind.Auto
+        || (b.Values.FlexBasisContent && !b.Parent.IsNull && b.Parent.Context == FormattingContext.Flex
+            && b.Parent.Values.FlexDirection is FlexDirectionKind.Column or FlexDirectionKind.ColumnReverse);
 }

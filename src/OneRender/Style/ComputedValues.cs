@@ -8,6 +8,7 @@ public sealed class FontFamilyList : IEquatable<FontFamilyList>
 {
     private readonly string[] _names;
     private readonly bool[] _generic;
+    private int _hash;
 
     internal FontFamilyList(string[] names, bool[] generic)
     {
@@ -92,17 +93,32 @@ public sealed class FontFamilyList : IEquatable<FontFamilyList>
     /// <inheritdoc />
     public override int GetHashCode()
     {
-        var h = new HashCode();
-        foreach (string n in _names)
+        // Every computed style that is looked up hashes its font list, and a utility framework lists a dozen names: hashed once.
+        if (_hash == 0)
         {
-            h.Add(n, StringComparer.Ordinal);
+            var h = new HashCode();
+            foreach (string n in _names)
+            {
+                h.Add(n, StringComparer.Ordinal);
+            }
+
+            int code = h.ToHashCode();
+            _hash = code == 0 ? 1 : code;
         }
 
-        return h.ToHashCode();
+        return _hash;
     }
 
     /// <inheritdoc />
     public override string ToString() => ToCss();
+}
+
+[System.Flags]
+internal enum QuirkyMargin : byte
+{
+    None = 0,
+    Start = 1,
+    End = 2,
 }
 
 /// <summary>
@@ -337,6 +353,10 @@ public partial struct ComputedValues
     /// <summary><c>text-align</c>.</summary>
     public TextAlignKind TextAlign { get; internal set; }
 
+    // Set by text-align: -webkit-center, -webkit-left and -webkit-right and by the align attribute, which also align the block-level
+    // children that have no auto margin (HTML section 15.3.2, the align attribute on div, center and table cells). Inherited with text-align.
+    internal bool TextAlignBlocks { get; set; }
+
     /// <summary><c>text-indent</c> length or percentage.</summary>
     public Length TextIndent { get; internal set; }
 
@@ -394,6 +414,9 @@ public partial struct ComputedValues
     /// <summary>True for <c>scrollbar-color: auto</c> (the default look of the color scheme); inherited.</summary>
     public bool ScrollbarColorAuto { get; internal set; }
 
+    // What the ::-webkit-scrollbar rules make of this element's scrollbars; null for the ordinary ones. Not inherited.
+    internal CustomScrollbar? CustomScrollbar { get; set; }
+
     /// <summary>The thumb color of <c>scrollbar-color</c> (CSS Scrollbars 1 §2) when <see cref="ScrollbarColorAuto"/> is false; inherited. The arrows take it too.</summary>
     public ColorValue ScrollbarThumbColor { get; internal set; }
 
@@ -424,8 +447,14 @@ public partial struct ComputedValues
     /// <summary>As <see cref="OwnContainerW"/> for the height.</summary>
     internal double OwnContainerH { get; set; }
 
+    /// <summary>True when a declaration names a unit that is measured from a font (CSS Values 4 section 6.1.1): only such a style can come out
+    /// otherwise when faces come or go. Not inherited, since what is inherited is the computed length.</summary>
+    internal bool ReadsFontMetrics { get; set; }
+
     /// <summary><c>touch-action</c>; not inherited. The gestures the element itself allows; the effective set of a touch is the intersection up the ancestors to the scroller.</summary>
     public TouchActionKinds TouchAction { get; internal set; }
+    internal bool ScrollInitialTarget { get; set; }
+
     /// <summary><c>overflow-anchor</c> (CSS Scroll Anchoring 1 §3); not inherited.</summary>
     public OverflowAnchorKind OverflowAnchor { get; internal set; }
 
@@ -515,11 +544,20 @@ public partial struct ComputedValues
     /// <summary>True for <c>align=middle</c> on an image (HTML §15.4.3): the element's vertical middle sits on the parent's baseline. Set by the HTML front end.</summary>
     internal bool VerticalAlignBaselineMiddle { get; set; }
 
-    /// <summary>CSS Sizing 4 §6 <c>contain-intrinsic-width</c> in px: the width size containment gives the box, NaN for <c>none</c>. <c>auto</c> falls back to the length, as no last-remembered size exists.</summary>
+    /// <summary>CSS Images 4 <c>object-view-box</c>: the part of replaced content that stands for the whole of it.</summary>
+    internal ViewBoxSpec ObjectViewBox { get; set; }
+
+    /// <summary>CSS Sizing 4 §6 <c>contain-intrinsic-width</c> in px: the width size containment gives the box, NaN for <c>none</c>. After <c>auto</c>, this is the length used while no last remembered size applies.</summary>
     public double ContainIntrinsicWidth { get; internal set; }
 
     /// <summary>CSS Sizing 4 §6 <c>contain-intrinsic-height</c> in px, NaN for <c>none</c>.</summary>
     public double ContainIntrinsicHeight { get; internal set; }
+
+    /// <summary>Which of the two were written with <c>auto</c>: bit 1 the width, bit 2 the height.</summary>
+    internal byte ContainIntrinsicAuto { get; set; }
+
+    // CSS Sizing 4 §6.1: content-visibility: auto makes both behave as written with auto.
+    internal readonly int RemembersSize => ContentVisibility == ContentVisibilityKind.Auto ? 3 : ContainIntrinsicAuto;
 
     /// <summary>True when the extra height of a control was already moved into its top padding to center its text, so layout need not center it again.</summary>
     internal bool ContentCenteredByPadding { get; set; }
@@ -541,9 +579,13 @@ public partial struct ComputedValues
 
     /// <summary>
     /// What a broken <c>img</c> draws (HTML rendering §15.4.1): 0 nothing, 1 a box of its own size with a 1 px border and the icon, 2 the icon alone
-    /// (an axis was left to the icon's own 16 px), 3 the icon at the start of the box that holds the alt text. Set by the front end.
+    /// (an axis was left to the icon's own 16 px), 3 the icon at the start of the box that holds the alt text, 4 nothing, with a natural
+    /// size of 0 by 0 (no source and no alt text), 5 nothing, in a box that is not replaced content (empty alt text). An image button with no image to show is 3 or 4 too. Set by the front end.
     /// </summary>
     internal byte BrokenImage { get; set; }
+
+    /// <summary>The element's own <c>contenteditable</c> state is true or plaintext-only: empty, its box still keeps one line. Set by the front end.</summary>
+    internal bool EditingHost { get; set; }
 
     /// <summary>
     /// An author declaration of one of the appearance-disabling properties (CSS UI 4 §6.1.1) won the cascade for this button, text field, text area,
@@ -553,7 +595,7 @@ public partial struct ComputedValues
     internal bool AppearanceDisabled { get; set; }
 
     /// <summary>True when the element is drawn with its native widget look: <c>appearance</c> is not <c>none</c> and no author declaration disabled it.</summary>
-    internal bool NativeWidget => Appearance != AppearanceKind.None && (!AppearanceDisabled || Control == Forms.ControlKind.SelectMenu);
+    internal bool NativeWidget => Appearance != AppearanceKind.None && (!AppearanceDisabled || Control is Forms.ControlKind.SelectMenu or Forms.ControlKind.Checkbox or Forms.ControlKind.Radio);
 
     /// <summary>
     /// Whether a drop-down select is drawn as <c>menulist-button</c>: it asked for it, or an author declaration of an appearance-disabling
@@ -574,6 +616,12 @@ public partial struct ComputedValues
     /// <summary>A textarea whose <c>resize</c> is <c>none</c> draws no resize handle (CSS UI 4 §6.1).</summary>
     internal bool ResizeNone { get; set; }
 
+    /// <summary>
+    /// In quirks mode, which of a box's block margins are the default ones the margin collapsing quirk may drop (HTML rendering section).
+    /// Set by the front end.
+    /// </summary>
+    internal QuirkyMargin QuirkyMargins { get; set; }
+
     /// <summary>For a range, progress or meter: how far along the track the value is, 0 to 1 (NaN for a progress bar without a value). Set by the front end.</summary>
     internal double ControlFraction { get; set; }
 
@@ -589,6 +637,17 @@ public partial struct ComputedValues
     /// above the page. Set by the front end from the host-fed form state; never from a style declaration.
     /// </summary>
     internal int TopLayerOrder { get; set; }
+
+    /// <summary>
+    /// Whether the element or an ancestor has the <c>inert</c> attribute (HTML §6.6.3). Set by the front end; never from a style declaration.
+    /// </summary>
+    internal bool InertAttribute { get; set; }
+
+    /// <summary>
+    /// Whether the element is inert: it or an ancestor has the <c>inert</c> attribute, or a modal dialog blocks it. An inert element is not
+    /// hit, cannot be focused and its text cannot be selected. Set by the front end; never from a style declaration.
+    /// </summary>
+    internal bool Inert { get; set; }
 
     /// <summary><c>appearance</c> (CSS UI 4 §6.1): <see cref="AppearanceKind.None"/> draws a form control as an ordinary box; every other keyword is the native look. Not inherited.</summary>
     public AppearanceKind Appearance { get; internal set; }
@@ -1089,13 +1148,13 @@ public partial struct ComputedValues
     public TableLayoutKind TableLayout { get; internal set; }
 
     /// <summary><c>column-rule-width</c> in px; 0 when the rule style is <c>none</c> or <c>hidden</c>.</summary>
-    public double ColumnRuleWidth { get; internal set; }
+    public readonly double ColumnRuleWidth => ColumnRules.WidthOf(0, 1);
 
     /// <summary><c>column-rule-style</c>.</summary>
-    public BorderStyleKind ColumnRuleStyle { get; internal set; }
+    public readonly BorderStyleKind ColumnRuleStyle => ColumnRules.Styles.First;
 
     /// <summary><c>column-rule-color</c>; <c>currentcolor</c> by default.</summary>
-    public ColorValue ColumnRuleColor { get; internal set; }
+    public readonly ColorValue ColumnRuleColor => ColumnRules.Colors.First;
 
     /// <summary><c>transition-property</c>, one entry per transition (CSS Transitions 1 §2.1). Initially <c>all</c>.</summary>
     internal TransitionTarget[] TransitionProperty { get; set; }

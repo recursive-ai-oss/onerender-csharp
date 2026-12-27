@@ -147,9 +147,10 @@ public sealed partial class FragmentTree
         _w[i] = rect.Width;
         _h[i] = rect.Height;
         _baseline[i] = _baseline[source];
-        _border[i] = _border[source];
-        _padding[i] = _padding[source];
-        _overflow[i] = new Rect(0, 0, rect.Width, rect.Height);
+        _ex[i] = 0;
+        _ox[i] = 0;
+        PutBorder(i, BorderOf(source));
+        PutPadding(i, PaddingOf(source));
         int b = _box[source];
         _nextOfBox[i] = _nextOfBox[previous];
         _nextOfBox[previous] = i;
@@ -164,16 +165,16 @@ public sealed partial class FragmentTree
     /// <summary>
     /// Copies the subtree of <paramref name="src"/> as the last child of <paramref name="parent"/>, with the root of the copy at
     /// <paramref name="rect"/>. Box fragments of the copy join their box's chain of pieces; every fragment of the copy is marked
-    /// <see cref="FragmentTraits.Repeated"/>. Glyph runs are shared.
+    /// <see cref="FragmentTraits.Repeated"/>. Glyph runs are shared. With <paramref name="containedBy"/> set, boxes positioned against a box outside
+    /// that one are left out: they belong to the page or column their containing block puts them on.
     /// </summary>
-    internal int CloneSubtree(int src, int parent, Rect rect)
+    internal int CloneSubtree(int src, int parent, Rect rect, int containedBy = -1)
     {
         _copyShifted = true;
         int root = CopyOne(src);
         _x[root] = rect.X;
         _y[root] = rect.Y;
-        _w[root] = rect.Width;
-        _h[root] = rect.Height;
+        PutSize(root, rect.Width, rect.Height);
         AppendChild(parent, root);
         var stack = new Stack<(int Src, int Dst, int Next)>();
         stack.Push((src, root, _first[src]));
@@ -186,6 +187,11 @@ public sealed partial class FragmentTree
             }
 
             stack.Push((s, d, _next[next]));
+            if (containedBy >= 0 && (FragmentKind)_kind[next] == FragmentKind.Box && Boxes.Make(_box[next]).IsPositionedOutside(Boxes.Make(containedBy)))
+            {
+                continue;
+            }
+
             int copy = CopyOne(next);
             AppendChild(d, copy);
             stack.Push((next, copy, _first[next]));
@@ -225,9 +231,7 @@ public sealed partial class FragmentTree
         _w[i] = _w[source];
         _h[i] = _h[source];
         _baseline[i] = _baseline[source];
-        _border[i] = _border[source];
-        _padding[i] = _padding[source];
-        _overflow[i] = _overflow[source];
+        CopyEdges(this, source, i);
         int b = _box[source];
         if ((FragmentKind)_kind[source] == FragmentKind.Box && b >= 0 && b < _boxLast.Length && _boxLast[b] >= 0)
         {
@@ -249,16 +253,15 @@ public sealed partial class FragmentTree
         _copyShifted = true;
         _x[i] = rect.X;
         _y[i] = rect.Y;
-        _w[i] = rect.Width;
-        _h[i] = rect.Height;
-        _border[i] = border;
-        _padding[i] = padding;
+        PutSize(i, rect.Width, rect.Height);
+        PutBorder(i, border);
+        PutPadding(i, padding);
     }
 
     internal void SetOverflowRaw(int i, Rect overflow)
     {
         _copyShifted = true;
-        _overflow[i] = overflow;
+        PutOverflow(i, overflow);
     }
 
     internal void SetKindFlag(int i, FragmentTraits traits)

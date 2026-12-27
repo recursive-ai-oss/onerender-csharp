@@ -31,6 +31,15 @@ public sealed partial class BlockLayoutEngine
 
         // The main-end margin of the last flex item so far when the container trims it (CSS Box 4 section 3.3), taken off the total at the end.
         public double LastTrim;
+
+        // A balancing container with a minimum line count: where its items' contributions start on the balance stack and how many lines it makes.
+        public int BalStart;
+        public int Lines;
+
+        // A wrapping column with a definite block size (kind 6): that size, the gap between its lines, and whether an item had no definite main size.
+        public double MainLimit;
+        public double CrossGap;
+        public bool Unknown;
     }
 
     private int _atomicMeasureDepth;
@@ -183,13 +192,56 @@ public sealed partial class BlockLayoutEngine
     // Grid items whose rows are fixed lengths: the length their percentage heights resolve against (Grid 2 §6.2), NaN elsewhere.
     private double[] _gridRowLength = [];
 
+    // Makes room for added boxes and keeps what was measured: a new box has nothing yet.
+    private void GrowIntrinsicCache(int boxCount)
+    {
+        int size = Math.Max(boxCount + (boxCount / 8) + 16, _minContent.Length * 2);
+        if (_minContent.Length < boxCount)
+        {
+            Grow(ref _minContent, size);
+            Grow(ref _maxContent, size);
+            Grow(ref _textMin, size);
+            Grow(ref _textMax, size);
+            if (_minInner.Length > 0)
+            {
+                Grow(ref _minInner, size);
+                Grow(ref _maxInner, size);
+            }
+        }
+
+        if (_gridRowLength.Length < boxCount)
+        {
+            Grow(ref _gridRowLength, _minContent.Length);
+        }
+
+        // A grid item's sizes at the other row length and the marks of sizes that were dropped go by box as well; a new box has neither.
+        if (_alt.Length < _minContent.Length)
+        {
+            Array.Resize(ref _alt, _minContent.Length);
+            Array.Resize(ref _lost, _minContent.Length);
+        }
+
+        static void Grow(ref double[] values, int length)
+        {
+            if (values.Length < length)
+            {
+                int had = values.Length;
+                Array.Resize(ref values, length);
+                Array.Fill(values, double.NaN, had, length - had);
+            }
+        }
+    }
+
     private void PrepareIntrinsicCache(int boxCount)
     {
         if (_minContent.Length < boxCount)
         {
-            int size = Math.Max(boxCount, _minContent.Length * 2);
+            // Room to spare, as the records of a layout have: a change that adds a few boxes must still be able to continue from this one.
+            int size = Math.Max(boxCount + (boxCount / 8) + 16, _minContent.Length * 2);
             _minContent = new double[size];
             _maxContent = new double[size];
+            _textMin = new double[size];
+            _textMax = new double[size];
         }
 
         if (_gridRowLength.Length < boxCount)
@@ -197,10 +249,31 @@ public sealed partial class BlockLayoutEngine
             _gridRowLength = new double[Math.Max(boxCount, _minContent.Length)];
         }
 
+        ForgetPercentBases();
         Array.Fill(_gridRowLength, double.NaN);
+        Array.Clear(_alt);
+        Array.Clear(_lost);
+        if (_keepMeasures)
+        {
+            // The measurements that stay may have come from sizes that are dropped here, and this pass does not ask for those again.
+            if (_lost.Length < _minContent.Length)
+            {
+                Array.Resize(ref _alt, _minContent.Length);
+                Array.Resize(ref _lost, _minContent.Length);
+            }
+
+            for (int i = 0; i < boxCount; i++)
+            {
+                _lost[i] = !double.IsNaN(_minContent[i]);
+            }
+        }
 
         Array.Fill(_minContent, double.NaN, 0, boxCount);
         Array.Fill(_maxContent, double.NaN, 0, boxCount);
+        if (!_keepMeasures)
+        {
+            Array.Fill(_textMin, double.NaN, 0, boxCount);
+        }
         if (_minInner.Length > 0)
         {
             Array.Fill(_minInner, double.NaN);
@@ -339,11 +412,40 @@ public sealed partial class BlockLayoutEngine
             Array.Resize(ref _istack, _istack.Length * 2);
         }
 
-        _istack[_isp++] = new IntrinsicFrame { Box = b.Index, Next = b.FirstChild.IsNull ? -1 : b.FirstChild.Index, Flex = FlexIntrinsicKind(b), Gap = FlexIntrinsicGap(b) };
+        _istack[_isp++] = new IntrinsicFrame { Box = b.Index, Next = b.FirstChild.IsNull ? -1 : b.FirstChild.Index, Flex = FlexIntrinsicKind(b, out int balLines, out double mainLimit), Gap = FlexIntrinsicGap(b), Lines = balLines, BalStart = _ibalTop, MainLimit = mainLimit, CrossGap = FlexIntrinsicCrossGap(b) };
     }
 
     /// <summary>Post-order walk with an explicit stack, so the depth of the tree never reaches the call stack.</summary>
     private void ComputeIntrinsic(Box root)
+    {
+        _relay.Enter();
+        try
+        {
+            if (StackRelay.HasRoom)
+            {
+                ComputeIntrinsicHere(root);
+            }
+            else
+            {
+                ComputeIntrinsicFurther(root);
+            }
+        }
+        finally
+        {
+            _relay.Leave();
+        }
+    }
+
+    private void ComputeIntrinsicFurther(Box root)
+    {
+        if (!_relay.TryRun(() => ComputeIntrinsicHere(root)))
+        {
+            _minContent[root.Index] = _maxContent[root.Index] = 0;
+            ReportStackLimit();
+        }
+    }
+
+    private void ComputeIntrinsicHere(Box root)
     {
         if (root.Kind == BoxKind.Container && root.Values.IsFlowRoot && root.Index != _innerOrthogonal && (root.Values.Frame == FlowFrame.HorizontalTb) != (root.Values.OwnFrame == FlowFrame.HorizontalTb) && IsFlowRootContext(root.Context))
         {
@@ -371,6 +473,7 @@ public sealed partial class BlockLayoutEngine
             return;
         }
 
+        EnterItem(root.Index);
         int baseSp = _isp;
         if (!NeedsDescent(root))
         {
@@ -500,7 +603,7 @@ public sealed partial class BlockLayoutEngine
 
             ref readonly ComputedValues pv = ref p.Values;
             bool blockContainer = p.Context is FormattingContext.Block or FormattingContext.FlowRoot;
-            if (pv.Height.Kind != LengthKind.Auto || pv.Position is PositionKind.Absolute or PositionKind.Fixed || !blockContainer)
+            if (pv.Height.Kind != LengthKind.Auto || pv.Position is PositionKind.Absolute or PositionKind.Fixed || !blockContainer || KeepsPercentagesInside(in pv))
             {
                 return p;
             }
@@ -510,6 +613,11 @@ public sealed partial class BlockLayoutEngine
 
         return p;
     }
+
+    // The parts of a range input sit inside it, out of the page's sight: a percentage height among them resolves against the parts around it
+    // and ends at the input, even one with an auto height (measured from Chrome 156). Passing the input would make its own track, and so
+    // the input, as high as the viewport.
+    private static bool KeepsPercentagesInside(in ComputedValues v) => v.Control == OneRender.Forms.ControlKind.Range;
 
     private bool QuirkAppliesTo(in ComputedValues v) =>
         _quirks && v.Height.Kind == LengthKind.Percent && (v.Position is PositionKind.Static or PositionKind.Relative or PositionKind.Sticky);
@@ -555,7 +663,7 @@ public sealed partial class BlockLayoutEngine
         return double.IsFinite(basis);
     }
 
-    private bool DefiniteContentHeight(Box b, int depth, out double content)
+    private bool DefiniteContentHeight(Box b, int depth, out double content, Length? asked = null)
     {
         content = double.NaN;
         if (depth > 64 || b.IsNull)
@@ -564,6 +672,8 @@ public sealed partial class BlockLayoutEngine
         }
 
         ref readonly ComputedValues v = ref b.Values;
+        // The minimum or maximum block size resolves against the same basis as the block size itself.
+        Length size = asked ?? v.Height;
         double padT = 0, padB = 0;
         if (v.PaddingTop.Kind != LengthKind.Px || v.PaddingBottom.Kind != LengthKind.Px)
         {
@@ -573,27 +683,27 @@ public sealed partial class BlockLayoutEngine
                 return false;
             }
 
-            padT = Pad(v.PaddingTop, pw);
-            padB = Pad(v.PaddingBottom, pw);
+            padT = BlockPad(v.PaddingTop, pw);
+            padB = BlockPad(v.PaddingBottom, pw);
         }
         else
         {
-            padT = Pad(v.PaddingTop, 0);
-            padB = Pad(v.PaddingBottom, 0);
+            padT = BlockPad(v.PaddingTop, 0);
+            padB = BlockPad(v.PaddingBottom, 0);
         }
 
         double h;
-        if (v.Height.Kind == LengthKind.Px)
+        if (size.Kind == LengthKind.Px)
         {
-            h = v.Height.Value;
+            h = size.Value;
         }
-        else if (v.Height.Kind == LengthKind.Percent && _boxes.IsFlowRootBox(b.Index) && OrthogonalPercentBasis(b, depth, out double orthoBasis))
+        else if (size.Kind == LengthKind.Percent && _boxes.IsFlowRootBox(b.Index) && OrthogonalPercentBasis(b, depth, out double orthoBasis))
         {
             // CSS Writing Modes 4 §7.3.1: the block size of an orthogonal root is its physical width, so a percentage on it resolves against
             // the containing block's width, not its height.
-            h = v.Height.Resolve(orthoBasis);
+            h = size.Resolve(orthoBasis);
         }
-        else if (v.Height.Kind == LengthKind.Percent || StretchedByInsets(in v))
+        else if (size.Kind == LengthKind.Percent || StretchedByInsets(in v))
         {
             double basis;
             if (v.Position == PositionKind.Fixed)
@@ -667,7 +777,7 @@ public sealed partial class BlockLayoutEngine
                 return false;
             }
 
-            if (v.Height.Kind == LengthKind.Auto)
+            if (size.Kind == LengthKind.Auto)
             {
                 // CSS2 §10.6.4: with both insets given, the border box fills what the insets and margins leave, so the content height is definite.
                 double room = basis - v.Top.Resolve(basis) - v.Bottom.Resolve(basis) - (v.MarginTop.IsPx ? v.MarginTop.Value : 0) - (v.MarginBottom.IsPx ? v.MarginBottom.Value : 0);
@@ -675,16 +785,16 @@ public sealed partial class BlockLayoutEngine
                 return true;
             }
 
-            h = v.Height.Resolve(basis);
+            h = size.Resolve(basis);
         }
-        else if (v.Height.Kind == LengthKind.Auto && b.Index < _gridRowLength.Length && double.IsFinite(_gridRowLength[b.Index]))
+        else if (size.Kind == LengthKind.Auto && b.Index < _gridRowLength.Length && double.IsFinite(_gridRowLength[b.Index]))
         {
             // Grid 2 §6.2: a stretched grid item's block size is definite: its area less margins, borders and padding.
             content = Math.Max(0, _gridRowLength[b.Index] - (v.MarginTop.IsPx ? v.MarginTop.Value : 0) - (v.MarginBottom.IsPx ? v.MarginBottom.Value : 0)
                 - v.BorderTopWidth - v.BorderBottomWidth - padT - padB);
             return true;
         }
-        else if (v.Height.Kind == LengthKind.Auto && v.AspectRatio > 0 && !v.IsScrollContainer && DefiniteContentWidth(b, 0, out double cw)
+        else if (size.Kind == LengthKind.Auto && v.AspectRatio > 0 && !v.IsScrollContainer && DefiniteContentWidth(b, 0, out double cw)
             && v.PaddingLeft.Kind == LengthKind.Px && v.PaddingRight.Kind == LengthKind.Px)
         {
             // CSS Sizing 4 §5.1: a block size that follows from the preferred aspect ratio and a definite inline size is definite.
@@ -694,7 +804,7 @@ public sealed partial class BlockLayoutEngine
             content = Math.Max(0, ratioBox ? (cw + phr) / v.AspectRatio - pvr : cw / v.AspectRatio);
             return true;
         }
-        else if (v.Height.Kind == LengthKind.Auto && StretchedFlexItemHeight(b, depth, in v, padT + padB, out content))
+        else if (size.Kind == LengthKind.Auto && StretchedFlexItemHeight(b, depth, in v, padT + padB, out content))
         {
             return true;
         }
@@ -720,7 +830,7 @@ public sealed partial class BlockLayoutEngine
             return false;
         }
 
-        total = Pad(v.PaddingTop, basis) + Pad(v.PaddingBottom, basis);
+        total = BlockPad(v.PaddingTop, basis) + BlockPad(v.PaddingBottom, basis);
         return true;
     }
 
@@ -812,6 +922,10 @@ public sealed partial class BlockLayoutEngine
         v.Width.Kind is LengthKind.MinContent or LengthKind.MaxContent or LengthKind.FitContent
         && v.Control is Forms.ControlKind.TextField or Forms.ControlKind.Password or Forms.ControlKind.TextArea;
 
+    // CSS Sizing 4 §5.2: the contain-intrinsic size of a contained box, which after auto is the last remembered one while it skips.
+    private static double ContainIntrinsic(Box box, in ComputedValues v, bool width) =>
+        box.Tree?.Remembered?.Of(box, in v, width) ?? (width ? v.ContainIntrinsicWidth : v.ContainIntrinsicHeight);
+
     private void LeafIntrinsic(Box b)
     {
         double min = 0, max = 0;
@@ -819,10 +933,15 @@ public sealed partial class BlockLayoutEngine
         {
             // CSS Containment 2 §3.1 and CSS Sizing 4 §6: a box with size containment sizes as if it had no content; its width is
             // contain-intrinsic-width, or 0 for none.
-            double cw = b.Values.ContainIntrinsicWidth;
+            double cw = ContainIntrinsic(b, in b.Values, width: true);
             double cmin = double.IsNaN(cw) ? 0 : cw, cmax = cmin;
-            // A multi-column container with no content still has its columns and gaps (Multicol 1 §3).
-            MulticolIntrinsic(b, ref cmin, ref cmax);
+            // A multi-column container with no content still has its columns and gaps (Multicol 1 §3). An explicit intrinsic size is that
+            // of the whole content box, columns included (CSS Sizing 4 §5.2).
+            if (double.IsNaN(cw))
+            {
+                MulticolIntrinsic(b, ref cmin, ref cmax);
+            }
+
             if (b.Values.Frame == FlowFrame.HorizontalTb && double.IsNaN(cw) && ContainedGridExtent(b, columns: true) is var gw && !double.IsNaN(gw))
             {
                 cmin = cmax = gw;
@@ -862,61 +981,14 @@ public sealed partial class BlockLayoutEngine
         {
             ref readonly ComputedValues v = ref b.Values;
             double ph = PlainPadding(in v);
-            // CSS Sizing 3 §5.2.1: a percentage height resolves against a containing block whose height is definite (a specified length).
-            double basisH = double.NaN;
-            Box cb = b.Parent;
-            while (!cb.IsNull && (cb.IsAnonymous || cb.Kind == BoxKind.Inline))
+            double basisH = ReplacedBasisHeight(b);
+            if (v.Height.Kind == LengthKind.Percent || v.MaxHeight.Kind == LengthKind.Percent)
             {
-                cb = cb.Parent;
-            }
-
-            if (QuirkAppliesTo(in v))
-            {
-                cb = QuirkPercentContainingBlock(b.Parent, out bool quirkIndefinite);
-                if (quirkIndefinite)
+                NotePercentBasis(b.Index, basisH);
+                if (b.Parent is { IsNull: false, Context: FormattingContext.Grid } grid)
                 {
-                    cb = default;
-                }
-            }
-
-            if (b.Index < _gridRowLength.Length && double.IsFinite(_gridRowLength[b.Index]) && v.Height.Kind == LengthKind.Percent)
-            {
-                basisH = _gridRowLength[b.Index];
-            }
-            else if (!cb.IsNull && !cb.Values.HasSizeContainment && cb.Context != FormattingContext.TableCell && DefiniteContentHeight(cb, 0, out double dh))
-            {
-                basisH = dh;
-            }
-
-            if (double.IsNaN(basisH) && v.Height.Kind == LengthKind.Auto && v.MaxHeight.Kind == LengthKind.Percent && !cb.IsNull && !cb.Values.HasSizeContainment
-                && cb.Values.Height.Kind == LengthKind.Auto && cb.Values.PaddingTop.IsPx && cb.Values.PaddingBottom.IsPx
-                && (cb.Values.MaxHeight.Kind == LengthKind.Px || cb.Values.MaxHeight.Kind == LengthKind.Percent) && cb.Values.BoxSizing == BoxSizingKind.ContentBox)
-            {
-                // CSS Sizing 3 §5.2.1: a percentage max-height of a replaced element has the container's used height as its basis, and
-                // the used height of a container with an auto height and a definite max-height never exceeds that maximum, so the maximum
-                // is the cap the ratio carries into the width.
-                double cap = double.NaN;
-                if (cb.Values.MaxHeight.Kind == LengthKind.Px)
-                {
-                    cap = cb.Values.MaxHeight.Value;
-                }
-                else
-                {
-                    Box up = cb.Parent;
-                    while (!up.IsNull && (up.IsAnonymous || up.Kind == BoxKind.Inline))
-                    {
-                        up = up.Parent;
-                    }
-
-                    if (!up.IsNull && !up.Values.HasSizeContainment && DefiniteContentHeight(up, 0, out double upH))
-                    {
-                        cap = cb.Values.MaxHeight.Resolve(upH);
-                    }
-                }
-
-                if (double.IsFinite(cap))
-                {
-                    basisH = cap;
+                    // A grid item's basis is its row from the layout before, so the grid's own height says whether that still holds.
+                    NotePercentBasis(grid.Index, PercentBasisSignature(grid));
                 }
             }
 
@@ -948,7 +1020,7 @@ public sealed partial class BlockLayoutEngine
         }
         else if (b.Kind == BoxKind.Container && b.ChildLayout == ChildLayout.Inline)
         {
-            _inline.Measure(b, _fonts, out min, out max);
+            MeasureInline(b, out min, out max);
             if (double.IsNaN(min) || min < 0)
             {
                 min = 0;
@@ -972,6 +1044,28 @@ public sealed partial class BlockLayoutEngine
         _maxContent[b.Index] = max;
     }
 
+    // The widths of inline content that holds only text and inline boxes follow from its characters and styles alone. They are kept until
+    // the box changes: the sizes of the box around them are dropped again when a grid gives its item a height, and each scrollbar pass
+    // starts over.
+    private double[] _textMin = [], _textMax = [];
+
+    private void MeasureInline(Box b, out double min, out double max)
+    {
+        if (!double.IsNaN(_textMin[b.Index]))
+        {
+            min = _textMin[b.Index];
+            max = _textMax[b.Index];
+            return;
+        }
+
+        _inline.Measure(b, _fonts, out min, out max);
+        if (_inline is InlineLayoutEngine { MeasuredTextOnly: true })
+        {
+            _textMin[b.Index] = min;
+            _textMax[b.Index] = max;
+        }
+    }
+
     // A scroll container's intrinsic contribution includes its gutters (CSS Overflow 4 §3): the room `overflow: scroll` or
     // `scrollbar-gutter: stable` keeps, and the bar of a box whose content overflowed in the pass before.
     private double FixedPadding(int box, in ComputedValues v) => PlainPadding(in v) + GutterWidth(box, in v);
@@ -992,11 +1086,14 @@ public sealed partial class BlockLayoutEngine
     private static double PlainPaddingH(in ComputedValues v) =>
         (v.PaddingLeft.IsPx ? Math.Max(0, v.PaddingLeft.Value) : 0) + (v.PaddingRight.IsPx ? Math.Max(0, v.PaddingRight.Value) : 0);
 
-    private static double PlainPaddingV(in ComputedValues v) =>
+    private static double PlainPaddingV(in ComputedValues v) => IgnoresPadding(in v) ? v.BorderTopWidth + v.BorderBottomWidth :
         (v.PaddingTop.IsPx ? Math.Max(0, v.PaddingTop.Value) : 0) + (v.PaddingBottom.IsPx ? Math.Max(0, v.PaddingBottom.Value) : 0)
         + v.BorderTopWidth + v.BorderBottomWidth;
 
-    private static double PlainPadding(in ComputedValues v) =>
+    // CSS2 section 17.6.2: a collapsing table has no padding.
+    private static bool IgnoresPadding(in ComputedValues v) => v.BorderCollapse == BorderCollapseKind.Collapse && v.Display.Inside == InnerDisplay.Table;
+
+    private static double PlainPadding(in ComputedValues v) => IgnoresPadding(in v) ? v.BorderLeftWidth + v.BorderRightWidth :
         (v.PaddingLeft.IsPx ? Math.Max(0, v.PaddingLeft.Value) : 0)
         + (v.PaddingRight.IsPx ? Math.Max(0, v.PaddingRight.Value) : 0)
         + v.BorderLeftWidth + v.BorderRightWidth;
@@ -1012,10 +1109,15 @@ public sealed partial class BlockLayoutEngine
             return;
         }
 
+        if (HasPercentHeights(in v))
+        {
+            NotePercentBasis(c.Index, PercentBasisSignature(c));
+        }
+
         bool borderBox = v.BoxSizing == BoxSizingKind.BorderBox;
             // CSS Sizing 4 §5.1 and §5.2: a definite block size, and a minimum or maximum block size, reach the inline axis through the preferred
             // aspect ratio (a plain ratio sizes the border box, `auto` the content box).
-        double pv = v.BorderTopWidth + v.BorderBottomWidth + Pad(v.PaddingTop, 0) + Pad(v.PaddingBottom, 0);
+        double pv = v.BorderTopWidth + v.BorderBottomWidth + BlockPad(v.PaddingTop, 0) + BlockPad(v.PaddingBottom, 0);
         bool box = borderBox && !v.AspectRatioAuto;
         double ratio = v.AspectRatio;
         double ToW(double h) => box ? Math.Max(0, (h + pv) * ratio - ph) : Math.Max(0, h * ratio);
@@ -1047,18 +1149,186 @@ public sealed partial class BlockLayoutEngine
             }
         }
 
-        if (v.MaxHeight.IsPx)
+        double limit = double.NaN;
+        if (v.MaxHeight.IsPx || (v.MaxHeight.Kind == LengthKind.Percent && DefiniteContentHeight(c, 0, out limit, v.MaxHeight)))
         {
-            double mx = ToW(Content(v.MaxHeight.Value));
+            double mx = ToW(v.MaxHeight.IsPx ? Content(v.MaxHeight.Value) : limit);
             a = Math.Min(a, mx);
             b = Math.Min(b, mx);
         }
 
-        if (v.MinHeight.IsPx && v.MinHeight.Value > 0)
+        if ((v.MinHeight.IsPx && v.MinHeight.Value > 0) || (v.MinHeight.Kind == LengthKind.Percent && DefiniteContentHeight(c, 0, out limit, v.MinHeight)))
         {
-            double mn = ToW(Content(v.MinHeight.Value));
+            double mn = ToW(v.MinHeight.IsPx ? Content(v.MinHeight.Value) : limit);
             a = Math.Max(a, mn);
             b = Math.Max(b, mn);
+        }
+    }
+
+    // The height the percentage heights of a replaced box resolve against while its content sizes are measured, NaN when indefinite.
+    private double ReplacedBasisHeight(Box b)
+    {
+        ref readonly ComputedValues v = ref b.Values;
+        // CSS Sizing 3 §5.2.1: a percentage height resolves against a containing block whose height is definite (a specified length).
+        double basisH = double.NaN;
+        Box cb = b.Parent;
+        while (!cb.IsNull && (cb.IsAnonymous || cb.Kind == BoxKind.Inline))
+        {
+            cb = cb.Parent;
+        }
+
+        if (QuirkAppliesTo(in v))
+        {
+            cb = QuirkPercentContainingBlock(b.Parent, out bool quirkIndefinite);
+            if (quirkIndefinite)
+            {
+                cb = default;
+            }
+        }
+
+        if (b.Index < _gridRowLength.Length && double.IsFinite(_gridRowLength[b.Index]) && v.Height.Kind == LengthKind.Percent)
+        {
+            basisH = _gridRowLength[b.Index];
+        }
+        else if (!cb.IsNull && !cb.Values.HasSizeContainment && cb.Context != FormattingContext.TableCell && DefiniteContentHeight(cb, 0, out double dh))
+        {
+            basisH = dh;
+        }
+
+        if (double.IsNaN(basisH) && v.Height.Kind == LengthKind.Auto && v.MaxHeight.Kind == LengthKind.Percent && !cb.IsNull && !cb.Values.HasSizeContainment
+            && cb.Values.Height.Kind == LengthKind.Auto && cb.Values.PaddingTop.IsPx && cb.Values.PaddingBottom.IsPx
+            && (cb.Values.MaxHeight.Kind == LengthKind.Px || cb.Values.MaxHeight.Kind == LengthKind.Percent) && cb.Values.BoxSizing == BoxSizingKind.ContentBox)
+        {
+            // CSS Sizing 3 §5.2.1: a percentage max-height of a replaced element has the container's used height as its basis, and
+            // the used height of a container with an auto height and a definite max-height never exceeds that maximum, so the maximum
+            // is the cap the ratio carries into the width.
+            double cap = double.NaN;
+            if (cb.Values.MaxHeight.Kind == LengthKind.Px)
+            {
+                cap = cb.Values.MaxHeight.Value;
+            }
+            else
+            {
+                Box up = cb.Parent;
+                while (!up.IsNull && (up.IsAnonymous || up.Kind == BoxKind.Inline))
+                {
+                    up = up.Parent;
+                }
+
+                if (!up.IsNull && !up.Values.HasSizeContainment && DefiniteContentHeight(up, 0, out double upH))
+                {
+                    cap = cb.Values.MaxHeight.Resolve(upH);
+                }
+            }
+
+            if (double.IsFinite(cap))
+            {
+                basisH = cap;
+            }
+        }
+
+        return basisH;
+    }
+
+    // The boxes whose content sizes depend on a height around them (a replaced box with a percentage height, a box whose preferred
+    // ratio turns a height into a width), and the height each was last measured with. A change around such a box (a height given to
+    // an ancestor) can change its width contribution without touching the box, so the basis is compared again before
+    // cached content sizes are used in a later layout.
+    private double[] _percentBasis = [];
+    private int[] _percentBoxes = [];
+    private int _percentCount;
+
+    private void NotePercentBasis(int box, double basis)
+    {
+        if (box >= _percentBasis.Length)
+        {
+            int had = _percentBasis.Length;
+            Array.Resize(ref _percentBasis, Math.Max(box + 1, _minContent.Length));
+            Array.Fill(_percentBasis, double.NegativeInfinity, had, _percentBasis.Length - had);
+        }
+
+        if (double.IsNegativeInfinity(_percentBasis[box]))
+        {
+            if (_percentCount == _percentBoxes.Length)
+            {
+                Array.Resize(ref _percentBoxes, Math.Max(8, _percentCount * 2));
+            }
+
+            _percentBoxes[_percentCount++] = box;
+        }
+
+        _percentBasis[box] = basis;
+    }
+
+    private void ForgetPercentBases()
+    {
+        for (int i = 0; i < _percentCount; i++)
+        {
+            _percentBasis[_percentBoxes[i]] = double.NegativeInfinity;
+        }
+
+        _percentCount = 0;
+    }
+
+    private static bool HasPercentHeights(in ComputedValues v) =>
+        v.Height.Kind == LengthKind.Percent || v.MinHeight.Kind == LengthKind.Percent || v.MaxHeight.Kind == LengthKind.Percent;
+
+    // What the content sizes of a noted box depend on: the basis of its own percentage heights, else its own definite height.
+    private double PercentBasisSignature(Box b)
+    {
+        if (b.Kind == BoxKind.Replaced)
+        {
+            return ReplacedBasisHeight(b);
+        }
+
+        return DefiniteContentHeight(b, 0, out double height, HasPercentHeights(in b.Values) ? new Length(LengthKind.Percent, 100) : null) ? height : double.NaN;
+    }
+
+    // Whether a height that noted content sizes depend on changed. A relayout of the changed subtree alone would keep those sizes.
+    private bool AnyPercentSizeStale(int boxCount)
+    {
+        for (int i = 0; i < _percentCount; i++)
+        {
+            if (IsPercentSizeStale(_percentBoxes[i], boxCount))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private bool IsPercentSizeStale(int box, int boxCount)
+    {
+        if (box >= boxCount)
+        {
+            return false;
+        }
+
+        Box b = _boxes.Make(box);
+        return PercentBasisChanged(b)
+            || (b.Kind == BoxKind.Replaced && b.Parent is { IsNull: false, Context: FormattingContext.Grid } grid
+                && grid.Index < _percentBasis.Length && !double.IsNegativeInfinity(_percentBasis[grid.Index]) && PercentBasisChanged(grid));
+    }
+
+    private bool PercentBasisChanged(Box b) =>
+        BitConverter.DoubleToInt64Bits(PercentBasisSignature(b)) != BitConverter.DoubleToInt64Bits(_percentBasis[b.Index]);
+
+    private void ForgetStalePercentSizes(int boxCount)
+    {
+        for (int i = 0; i < _percentCount; i++)
+        {
+            int box = _percentBoxes[i];
+            if (!IsPercentSizeStale(box, boxCount))
+            {
+                continue;
+            }
+
+            for (int x = box; x >= 0; x = _boxes.ParentOf(x))
+            {
+                ForgetIntrinsic(x);
+                ForgetRecord(x);
+            }
         }
     }
 
@@ -1072,6 +1342,9 @@ public sealed partial class BlockLayoutEngine
         double a = _minContent[c.Index], b = _maxContent[c.Index];
         double ph = FixedPadding(c.Index, in v);
         bool borderBox = v.BoxSizing == BoxSizingKind.BorderBox;
+        // What a given width holds besides the content: padding and border in the border box, and the scrollbar either way.
+        double bar = GutterWidth(c.Index, in v);
+        double gutters = borderBox ? 0 : bar;
         Length w = v.Width;
         if (v.ControlInnerPadding > 0 && w.IsPercentage)
         {
@@ -1082,7 +1355,7 @@ public sealed partial class BlockLayoutEngine
         switch (w.Kind)
         {
             case LengthKind.Px:
-                a = b = Math.Max(0, borderBox ? w.Value - ph : w.Value);
+                a = b = Math.Max(-bar, borderBox ? w.Value - ph : w.Value - gutters);
                 break;
             case LengthKind.MinContent:
                 b = a;
@@ -1096,7 +1369,7 @@ public sealed partial class BlockLayoutEngine
             case LengthKind.FitContentPx:
                 // CSS Sizing 3 §5.1: fit-content(L) is min(max-content, max(min-content, L)) for both contributions; a percentage argument
                 // is cyclic here, so the width counts as auto (the default branch).
-                a = b = Math.Min(b, Math.Max(a, Math.Max(0, borderBox ? w.Value - ph : w.Value)));
+                a = b = Math.Min(b, Math.Max(a, Math.Max(0, borderBox ? w.Value - ph : w.Value - gutters)));
                 break;
         }
 
@@ -1107,11 +1380,11 @@ public sealed partial class BlockLayoutEngine
 
         if (v.MaxWidth.IsPx)
         {
-            double mx = Math.Max(0, borderBox ? v.MaxWidth.Value - ph : v.MaxWidth.Value);
+            double mx = Math.Max(-bar, borderBox ? v.MaxWidth.Value - ph : v.MaxWidth.Value - gutters);
             a = Math.Min(a, mx);
             b = Math.Min(b, mx);
         }
-        else if (c.Kind == BoxKind.Replaced && v.MaxWidth.Kind == LengthKind.Percent && v.OwnFrame == v.Frame)
+        else if ((c.Kind == BoxKind.Replaced || v.BrokenImage != 0) && v.MaxWidth.Kind == LengthKind.Percent && v.OwnFrame == v.Frame)
         {
             // CSS Sizing 3 §5.2.2: a compressible replaced box (percentage maximum width) contributes nothing to a min-content size.
             a = 0;
@@ -1119,9 +1392,16 @@ public sealed partial class BlockLayoutEngine
 
         if (v.MinWidth.IsPx)
         {
-            double mn = Math.Max(0, borderBox ? v.MinWidth.Value - ph : v.MinWidth.Value);
+            double mn = Math.Max(-bar, borderBox ? v.MinWidth.Value - ph : v.MinWidth.Value - gutters);
             a = Math.Max(a, mn);
             b = Math.Max(b, mn);
+        }
+
+        if (v.Display.Inside == InnerDisplay.Table && c.Kind == BoxKind.Container)
+        {
+            // CSS Tables 3 section 3: a table is never narrower than what its columns need, whatever its width says.
+            a = Math.Max(a, _minContent[c.Index]);
+            b = Math.Max(a, b);
         }
 
         if (v.MaxWidth.IsIntrinsicKeyword || v.MinWidth.IsIntrinsicKeyword)

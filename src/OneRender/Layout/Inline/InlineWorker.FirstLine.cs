@@ -104,6 +104,16 @@ internal sealed partial class InlineWorker
         {
             ref Elem el = ref _el[k];
             int b = _boxes.CanonicalOf(el.Box);
+            if (el.Kind == EK.Text && V(el.Box).FontSize is > 0 and var lineSize)
+            {
+                // The automatic space is a share of the font size (CSS Text 4 section 8.4), measured above with the first line's.
+                float ratio = (float)(V(b).FontSize / lineSize);
+                for (int p = el.Start; p < el.Start + el.Len; p++)
+                {
+                    _asp[p] *= ratio;
+                }
+            }
+
             el.Box = b;
             el.Owner = _boxes.CanonicalOf(el.Owner);
             RefreshEdge(ref el);

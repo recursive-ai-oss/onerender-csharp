@@ -147,6 +147,34 @@ public class ContentEditableTests
         Assert.InRange(r.X, 1, 40);
     }
 
+    [Fact]
+    public void RestartingTheBlinkShowsTheCaretOfAnEditingHostAndNothingElse()
+    {
+        (MutableDocument _, InteractivePage p, MutableNode ed) = Started(1, Doc.Replace("#ed{", "#ed{caret-color:#f00;", StringComparison.Ordinal));
+        p.HandleKey(Ix.Key("ArrowRight") with { Time = 1000 });
+        p.Advance(1600);
+        Assert.False(HasRedCaret(p));
+        int events = 0;
+        foreach (string type in new[] { "selectionchange", "focus", "blur", "input", "scroll" })
+        {
+            p.Events.AddEventListener(EventTarget.Of(p.FocusedElement), type, _ => events++);
+        }
+
+        PageSelection before = p.DocumentSelection;
+        long version = p.VisualVersion;
+        p.RestartCaretBlink();
+        Assert.True(p.IsCaretVisible);
+        Assert.NotEqual(version, p.VisualVersion);
+        Assert.Equal(2100, p.NextCaretBlinkTime(1600), 0.01);
+        Assert.True(HasRedCaret(p));
+        Assert.Equal(before.FocusOffset, p.DocumentSelection.FocusOffset);
+        Assert.Equal(0, events);
+        p.Advance(2000);
+        Assert.True(p.IsCaretVisible);
+        p.Advance(2200);
+        Assert.False(p.IsCaretVisible);
+    }
+
     private static bool HasRedCaret(InteractivePage p)
     {
         var list = new DisplayList();
@@ -267,7 +295,7 @@ public class ContentEditableTests
         Type(p, " b");
         Assert.Equal("a- b", ed.TextContent);
         Type(p, "  c");
-        Assert.Equal("a- b\u00A0\u00A0c", ed.TextContent);
+        Assert.Equal("a- b\u00A0 c", ed.TextContent);
         _ = md;
     }
 
@@ -390,8 +418,8 @@ public class ContentEditableTests
         Assert.Equal(["#text"], HostChildNames(line));
         Press(p, "Enter", KeyModifiers.Shift);
         Type(p, "e");
-        Assert.Equal("de", line.TextContent);
-        Assert.Contains(HostChildNames(line), n => n == "br");
+        // The host preserves line feeds: the break is one, and a second one holds the new line while it is empty.
+        Assert.Equal("d\ne\n", line.TextContent);
     }
 
     private static List<string> HostChildNames(MutableNode n)
@@ -515,10 +543,11 @@ public class ContentEditableTests
         Assert.True(changes > 0);
         Press(p, "a", KeyModifiers.Control);
         Assert.Equal("abc", p.GetDocumentSelectionText());
-        Assert.Equal(p.NodeOf(ed), p.DocumentSelection.AnchorNode);
-        Assert.True(p.TryGetMutableSelection(out MutableNode an, out _, out MutableNode fn, out _));
-        Assert.Equal(ed, an);
-        Assert.Equal(ed, fn);
+        // Select all puts both ends in the host's text, as browsers report it.
+        Assert.True(p.TryGetMutableSelection(out MutableNode an, out int ao, out MutableNode fn, out int fo));
+        Assert.Equal(ed.FirstChild, an);
+        Assert.Equal(ed.FirstChild, fn);
+        Assert.Equal((0, 3), (ao, fo));
     }
 
     [Fact]
@@ -532,7 +561,7 @@ public class ContentEditableTests
         for (int i = 0; i < list.Count; i++)
         {
             DisplayItem it = list[i];
-            if (it.Kind == ItemKind.FillRect && it.Paint.Color.B > 0.9f && it.Paint.Color.R < 0.3f)
+            if (it.Kind == ItemKind.FillRect && it.Paint.Color.B > 0.8f && it.Paint.Color.R < 0.3f)
             {
                 fill = i;
             }
@@ -575,5 +604,69 @@ public class ContentEditableTests
         Assert.StartsWith("hello", text, StringComparison.Ordinal);
         Assert.True(text.Length >= 8);
         _ = ed;
+    }
+
+    // A blink, a typed letter and a caret move inside one line rewrite the retained list in place; whatever the page does, the list must
+    // equal one painted from scratch.
+    [Fact]
+    public void TheCaretBlinksAndTypesInPlaceAndTheListEqualsAFreshPaint()
+    {
+        var sb = new System.Text.StringBuilder("<!DOCTYPE html><html><head><style>html,body{margin:0}body{font:16px Liberation Sans}#ed{width:300px;height:200px;overflow:auto}p{margin:6px 0}</style></head><body><div id=ed contenteditable=true>");
+        for (int i = 0; i < 40; i++)
+        {
+            sb.Append("<p>Paragraph ").Append(i).Append(" with some words in it that wrap in a narrow column.</p>");
+        }
+
+        (MutableDocument md, InteractivePage p, MutableNode ed) = Started(0, sb.Append("</div></body></html>").ToString());
+        MutableNode first = ed.FirstChild.FirstChild;
+        p.CollapseSelection(first, 3);
+        var painter = new Painter();
+        var retained = new RetainedDisplayList();
+        var options = new PaintOptions(400, 300) { Fonts = FontProviders.CreateDefault(), Scroll = p.Page.Scroll };
+        p.Repaint(painter, retained, options);
+        double t = 100;
+        int patchedAtStart = painter.PatchedPaints;
+        string[] steps = ["blink", "type", "blink", "left", "type", "right", "blink", "back", "type", "down", "blink", "type", "enter", "type", "blink"];
+        foreach (string step in steps)
+        {
+            switch (step)
+            {
+                case "blink":
+                    t += 600;
+                    p.Advance(t);
+                    break;
+                case "type":
+                    Type(p, "q");
+                    break;
+                case "left":
+                    Press(p, "ArrowLeft");
+                    break;
+                case "right":
+                    Press(p, "ArrowRight");
+                    break;
+                case "back":
+                    Press(p, "Backspace");
+                    break;
+                case "down":
+                    Press(p, "ArrowDown");
+                    break;
+                case "enter":
+                    Press(p, "Enter");
+                    break;
+            }
+
+            p.Repaint(painter, retained, options);
+            var full = new DisplayList();
+            PaintOptions framed = options with { Form = p.Page.Form, Editing = p.Page.Form.ActiveView, HostEditing = p.Page.Form.HostView, Frames = p.Page.NestedFrames };
+            new Painter().Paint(p.Page.Fragments, full, framed);
+            DisplayList mine = retained.Current;
+            Assert.Equal(full.Count, mine.Count);
+            for (int k = 0; k < full.Count; k++)
+            {
+                Assert.True(full[k].Id == mine[k].Id && full[k].ContentHash == mine[k].ContentHash && full[k].RootBounds == mine[k].RootBounds, "step " + step + " item " + k);
+            }
+        }
+
+        Assert.True(painter.PatchedPaints - patchedAtStart >= 5, "patched " + (painter.PatchedPaints - patchedAtStart) + " of " + steps.Length + " steps");
     }
 }

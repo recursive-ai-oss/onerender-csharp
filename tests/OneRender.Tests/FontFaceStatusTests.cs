@@ -47,6 +47,28 @@ public class FontFaceStatusTests
         Assert.All(faces, f => Assert.Equal(FontFaceStatus.Unloaded, f.Status));
     }
 
+    // A host that wants the files a page's fonts name resolves each url() against the sheet that wrote it.
+    [Fact]
+    public void AFaceSaysWhichSheetItsUrlsResolveAgainst()
+    {
+        const string Html = "<!DOCTYPE html><html><head><link rel=stylesheet href='css/a.css'><style>@font-face{font-family:Inline;src:url(sans.woff2)}</style></head><body></body></html>";
+        InteractivePage p = InteractivePage.Create(Html, new HtmlPageOptions(FontProviders.CreateDefault())
+        {
+            ViewportWidth = 400,
+            ViewportHeight = 300,
+            BaseUrl = "http://host/",
+            StylesheetBytes = url => url.EndsWith("a.css", StringComparison.Ordinal) ? "@font-face{font-family:Linked;src:url(../f/sans.woff2)}"u8.ToArray() : Load(url),
+        });
+
+        IReadOnlyList<PageFontFace> faces = p.GetFontFaces();
+
+        Assert.Equal(["Linked", "Inline"], faces.Select(f => f.Family).ToArray());
+        Assert.Equal("http://host/css/a.css", faces[0].BaseUrl);
+        Assert.Equal("../f/sans.woff2", faces[0].Sources[0].Value);
+        // A style element's rules resolve against the document.
+        Assert.Null(faces[1].BaseUrl);
+    }
+
     [Fact]
     public void DescriptorTextIsWhatTheRuleWroteAndTheInitialValueForTheRest()
     {
@@ -65,7 +87,10 @@ public class FontFaceStatusTests
         Assert.Equal("75%", q.GetDescriptorText("font-stretch"));
         Assert.Equal("normal", q.GetDescriptorText("descent-override"));
         PageFontFace r = faces[1];
-        Assert.Equal("400", r.GetDescriptorText("font-weight"));
+        // A rule that leaves the descriptor out reads "normal" (the FontFace attribute's initial value), not the engine's 400 or 100%.
+        Assert.Equal("normal", r.GetDescriptorText("font-weight"));
+        Assert.Equal("normal", r.GetDescriptorText("font-stretch"));
+        Assert.Equal("normal", r.GetDescriptorText("font-style"));
         Assert.Equal("auto", r.GetDescriptorText("font-display"));
         Assert.Equal("normal", r.GetDescriptorText("line-gap-override"));
         Assert.Null(r.GetDescriptorText("color"));
@@ -78,7 +103,16 @@ public class FontFaceStatusTests
         // The first layout already loaded V's wide face; the page was created with that status as its baseline.
         Assert.Equal(FontFaceStatus.Loaded, p.GetFontFaces()[0].Status);
         Assert.Equal(FontFaceStatus.Unloaded, p.GetFontFaces()[1].Status);
-        Assert.False(p.TryDequeueFontFaceChange(out _));
+        // Each face of the document is an addition, with the status it had when the page was made; nothing else follows.
+        var added = new List<FontFaceChange>();
+        while (p.TryDequeueFontFaceChange(out FontFaceChange a))
+        {
+            added.Add(a);
+        }
+
+        Assert.Equal(3, added.Count);
+        Assert.All(added, a => Assert.Equal(FontFaceChangeKind.Added, a.Kind));
+        Assert.Equal([FontFaceStatus.Loaded, FontFaceStatus.Unloaded, FontFaceStatus.Unloaded], added.Select(a => a.Face.Status).ToArray());
     }
 
     [Fact]
@@ -89,6 +123,10 @@ public class FontFaceStatusTests
         int raised = 0;
         p.FontFacesChanged += (_, _) => raised++;
         Assert.All(p.GetFontFaces(), f => Assert.Equal(FontFaceStatus.Unloaded, f.Status));
+        while (p.TryDequeueFontFaceChange(out _))
+        {
+        }
+
         RecursiveAI.OneHtml.Mutation.MutableNode t = md.Root;
         foreach (RecursiveAI.OneHtml.Mutation.MutableNode n in Descendants(md.Root))
         {
@@ -127,16 +165,21 @@ public class FontFaceStatusTests
     public void LoadFontFacesLoadsOnlyTheFacesThatCoverTheText()
     {
         InteractivePage p = Page("<p>plain</p>");
+        while (p.TryDequeueFontFaceChange(out _))
+        {
+        }
+
         IReadOnlyList<PageFontFace> r = p.LoadFontFaces("v", "xyz");
         // "xyz" is outside the second V face's range U+61-66, inside the first (no range).
         Assert.Single(r);
         Assert.Equal(0, r[0].Index);
         Assert.Equal(FontFaceStatus.Loaded, r[0].Status);
         Assert.Equal(FontFaceStatus.Unloaded, p.GetFontFaces()[2].Status);
-        Assert.False(p.CheckFontFaces("V", "abc"));
-        Assert.True(p.CheckFontFaces("V", "xyz"));
-        Assert.Equal(2, p.LoadFontFaces("V", string.Empty).Count);
+        // The initial font is weight 400: the weight 200 face is not among the faces font matching picks, so it is neither checked nor loaded.
         Assert.True(p.CheckFontFaces("V", "abc"));
+        Assert.True(p.CheckFontFaces("V", "xyz"));
+        Assert.Single(p.LoadFontFaces("V", string.Empty));
+        Assert.Equal(FontFaceStatus.Unloaded, p.GetFontFaces()[2].Status);
         Assert.True(p.CheckFontFaces("NoSuchFamily", "abc"));
         Assert.True(p.TryDequeueFontFaceChange(out FontFaceChange c));
         Assert.Equal(FontFaceChangeKind.StatusChanged, c.Kind);
@@ -146,6 +189,10 @@ public class FontFaceStatusTests
     public void AFaceWhoseFileIsMissingEndsInError()
     {
         InteractivePage p = Page("<p>plain</p>");
+        while (p.TryDequeueFontFaceChange(out _))
+        {
+        }
+
         IReadOnlyList<PageFontFace> r = p.LoadFontFaces("Gone", string.Empty);
         Assert.Single(r);
         Assert.Equal(FontFaceStatus.Error, r[0].Status);
@@ -171,5 +218,21 @@ public class FontFaceStatusTests
         root.AdoptedStyleSheets = [];
         p.Flush();
         Assert.Empty(p.GetFontFaces());
+    }
+
+    // CSS Font Loading 3 §3.3: check() looks only at the faces font matching selects, so a bold face of the family does not make the
+    // regular text count as not loaded.
+    [Fact]
+    public void CheckAndLoadActOnTheFacesThatMatchTheInitialFont()
+    {
+        string css = "@font-face{font-family:S;src:url(sans.woff2);font-weight:400;unicode-range:U+41-5A}@font-face{font-family:S;src:url(sans.woff2);font-weight:700}";
+        string html = "<!DOCTYPE html><html><head><style>" + css + "</style></head><body></body></html>";
+        InteractivePage p = InteractivePage.Create(html, new HtmlPageOptions(FontProviders.CreateDefault()) { ViewportWidth = 400, ViewportHeight = 300, BaseUrl = "http://host/", StylesheetBytes = Load });
+        Assert.False(p.CheckFontFaces("S", "A"));
+        Assert.True(p.CheckFontFaces("S", "a")); // outside the regular face's range, and the bold face is not matched
+        Assert.Empty(p.LoadFontFaces("S", "b"));
+        Assert.Equal(FontFaceStatus.Unloaded, p.GetFontFaces()[1].Status);
+        Assert.Single(p.LoadFontFaces("S", "A"));
+        Assert.True(p.CheckFontFaces("S", "A"));
     }
 }

@@ -92,6 +92,11 @@ public static class PageFragmentation
                 bool settled = true;
                 for (int i = 0; i < pages; i++)
                 {
+                    if ((i & 63) == 0)
+                    {
+                        cancellationToken.ThrowIfCancellationRequested();
+                    }
+
                     blank[i] = fragmenter.IsBlankPage(i);
                     names[i] = blank[i] ? null : fragmenter.PageNameAt(tree, 0, fragmenter.PageStart(i));
                 }
@@ -156,7 +161,7 @@ public static class PageFragmentation
             blank = [false];
         }
 
-        return new PaginationResult(Math.Max(1, pages), blank, names, truncated, widths);
+        return new PaginationResult(Math.Max(1, pages), blank, names, truncated, widths) { Limited = fragmenter.PieceLimitHit, ContentPages = fragmenter.ContentPages };
     }
 
     /// <summary>
@@ -257,4 +262,10 @@ internal sealed class PaginationResult
 
     /// <summary>True when the page limit stopped the planning; the last page then holds all the remaining content.</summary>
     public bool Truncated { get; }
+
+    /// <summary>True when the limit on page fragments or on copies of fixed boxes was reached.</summary>
+    public bool Limited { get; init; }
+
+    /// <summary>The pages on which content of the document's own starts (0 for one page); limits that grow with a document use it.</summary>
+    public int ContentPages { get; init; }
 }

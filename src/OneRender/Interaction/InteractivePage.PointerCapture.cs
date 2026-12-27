@@ -32,6 +32,9 @@ public sealed partial class InteractivePage
         public double TouchX, TouchY, Width, Height, Force, Rotation;
         public int TouchId;
         public bool PanBlocked, TouchCanceled;
+
+        // The contact has been farther than the touch slop from where it went down: it is no longer a tap, so it clicks nothing.
+        public bool Moved;
     }
 
     private readonly PointerSlot?[] _slots = new PointerSlot?[MaxPointers];
@@ -88,14 +91,14 @@ public sealed partial class InteractivePage
     }
 
     // The slot of a pointer input, made on first sight and refreshed with the input's buttons. Null only when more pointers than the cap are
-    // down at once (the extra ones get no capture).
+    // down at once (the extra ones get no capture and no touch events).
     private PointerSlot? SlotFor(in PointerInput input)
     {
         int id = EffectivePointerId(in input);
         PointerSlot? s = FindSlot(id);
         if (s is null)
         {
-            if (_slotCount == MaxPointers)
+            if (_slotCount == MaxPointers && !DropEndedPointer())
             {
                 return null;
             }
@@ -115,6 +118,25 @@ public sealed partial class InteractivePage
         s.IsTouch = touch;
         s.Buttons = input.Buttons;
         return s;
+    }
+
+    // A host may give every contact a new id (Pointer Events 3 section 4.1: retired ids need not come back), so a full table gives up the
+    // oldest pointer that is over: not active, with no capture left that still owes its lostpointercapture. The mouse, first, stays.
+    private bool DropEndedPointer()
+    {
+        for (int i = 1; i < _slotCount; i++)
+        {
+            PointerSlot s = _slots[i]!;
+            if (!s.Active && !s.HasPending && !s.HasTarget)
+            {
+                // The others keep their order, which is the order of the touch lists.
+                Array.Copy(_slots, i + 1, _slots, i, _slotCount - i - 1);
+                _slots[--_slotCount] = null;
+                return true;
+            }
+        }
+
+        return false;
     }
 
     // A touch contact is over when it lifts, is canceled or leaves; a pen when it is canceled or leaves the range of the screen. The mouse
@@ -291,6 +313,8 @@ public sealed partial class InteractivePage
             PointerSlot s = _slots[i]!;
             s.Pending = re(s.Pending);
             s.Target = re(s.Target);
+            // The element a touch contact started on is held from the finger going down until it lifts, across any number of flushes.
+            s.TouchTarget = re(s.TouchTarget);
         }
     }
 }

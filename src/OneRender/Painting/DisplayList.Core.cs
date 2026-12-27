@@ -8,6 +8,19 @@ public sealed partial class DisplayList
 
     internal string? StringAt(int oneBased) => oneBased <= 0 ? null : _strings[oneBased - 1];
 
+    // The pictures of the SvgImage items: of each, rec.E entries from rec.D.
+    private const int NoPicture = int.MinValue;
+    private int[] _handles = new int[4];
+    private int _handleCount;
+
+    internal ImageHandle? SvgImageAt(int k) => _handles[k] == NoPicture ? null : new ImageHandle(_handles[k]);
+
+    // Whether the item at i shows a picture of the host's: an image, or an inline svg that names one.
+    internal bool NamesImage(int i) => _items[i].Kind == ItemKind.Image || (_items[i].Kind == ItemKind.SvgImage && _items[i].E > 0);
+
+    private bool Draws(in ItemRecord r, int image) =>
+        r.Kind == ItemKind.Image ? r.A == image : r.Kind == ItemKind.SvgImage && r.E > 0 && _handles.AsSpan(r.D, r.E).Contains(image);
+
     // ---------------------------------------------------------------- adding items
 
     private static bool IsPush(ItemKind k) =>
@@ -70,10 +83,17 @@ public sealed partial class DisplayList
 
         if (Find(id.Value) >= 0)
         {
-            throw new DisplayListException("Item id " + id.Value + " is used twice in one list.");
+            if (!RemapClashes)
+            {
+                throw new DisplayListException("Item id " + id.Value + " is used twice in one list.");
+            }
+
+            id = Unclashed(id);
         }
 
-        Grow(ref _items, _count + 1);
+        ReadsAroundRegion |= kind is ItemKind.PushTransform3D or ItemKind.BackdropFilter;
+        _spreads |= kind is ItemKind.PushFilter or ItemKind.BackdropFilter;
+        _items.Grow(_count + 1);
         Grow(ref _num, _numCount + numReserve);
         Insert(id.Value, _count);
         _hash = Mix(HashSeed, (ulong)kind);
@@ -91,17 +111,18 @@ public sealed partial class DisplayList
         _count++;
     }
 
-    private PushState StateOf(int pushIndex) =>
-        pushIndex < 0
-            ? new PushState { Ctm = Matrix3x2.Identity, Clip = RectF.Unbounded, Ctx = 0x726f6f74UL, Outer = Matrix4x4.Identity }
-            : _states[_items[pushIndex].State];
+    // The state around the root of the list.
+    private static readonly PushState RootState = new() { Ctm = Matrix3x2.Identity, Clip = RectF.Unbounded, Ctx = 0x726f6f74UL, Outer = Matrix4x4.Identity };
+
+    // A reference, since a state is over a hundred bytes and most callers read a field or two of it.
+    private ref readonly PushState StateOf(int pushIndex) => ref pushIndex < 0 ? ref RootState : ref _states[_items[pushIndex].State];
 
     private void Finish(int idx)
     {
         ref ItemRecord rec = ref _items[idx];
         rec.ContentHash = _hash;
         rec.NumN = _numCount - rec.Num;
-        PushState st = StateOf(rec.Parent);
+        ref readonly PushState st = ref StateOf(rec.Parent);
         rec.CtxHash = st.Ctx;
         SetBounds(ref rec, in st);
         if (_ow >= 0)
@@ -115,7 +136,7 @@ public sealed partial class DisplayList
         ref ItemRecord rec = ref _items[idx];
         rec.ContentHash = _hash;
         rec.NumN = _numCount - rec.Num;
-        PushState parent = StateOf(rec.Parent);
+        ref readonly PushState parent = ref StateOf(rec.Parent);
         rec.CtxHash = parent.Ctx;
         if (_ow >= 0)
         {
@@ -130,7 +151,7 @@ public sealed partial class DisplayList
             return;
         }
 
-        Grow(ref _states, _stateCount + 1);
+        _states.Grow(_stateCount + 1);
         rec.State = _stateCount;
         _states[_stateCount++] = ComputePush(idx, parent);
         _top = idx;
@@ -239,9 +260,9 @@ public sealed partial class DisplayList
             throw new DisplayListLimitException("A list holds at most " + DisplayListLimits.MaxItems + " items.");
         }
 
-        Grow(ref _items, _count + 1);
+        _items.Grow(_count + 1);
         int parent = _items[top].Parent;
-        PushState ps = StateOf(parent);
+        ref readonly PushState ps = ref StateOf(parent);
         _items[_count] = new ItemRecord
         {
             Kind = popKind,
@@ -271,18 +292,23 @@ public sealed partial class DisplayList
     private int _owSlot;
     private bool _owFail;
     private int _owSavedTop;
+    private int _owStart;
+    private bool _owKeep;
+    private bool _owKeepBad;
+    private int _owBaseTop;
+    private int _owBaseDepth;
     private int _owSavedDepth;
     private DamageRegion? _owDamage;
     private int[] _owRewalk = new int[16];
     private int _owRewalkCount;
 
     /// <summary>Payload entries (numbers, glyphs, text, paths, gradients, states) in use; a rewriting caller compares it with the size of the last full build to decide when to rebuild.</summary>
-    internal long PayloadSize => (long)_numCount + _glyphCount + _textCount + _coordCount + _stopCount + _stateCount + _gradientCount + _stringCount;
+    internal long PayloadSize => (long)_numCount + _glyphCount + _textCount + _coordCount + _stopCount + _stateCount + _gradientCount + _stringCount + _verbCount + _pathCount + _handleCount;
 
     /// <summary>Makes room for rewriting to append twice what the list holds, so rewriting does not allocate until a full rebuild is due.</summary>
     internal void ReserveHeadroom()
     {
-        Grow(ref _items, _count + 8);
+        _items.Grow(_count + 8);
         Grow(ref _num, (2 * _numCount) + 256);
         Grow(ref _glyphIds, (2 * _glyphCount) + 256);
         Grow(ref _glyphX, (2 * _glyphCount) + 256);
@@ -295,18 +321,93 @@ public sealed partial class DisplayList
         Grow(ref _gradients, (2 * _gradientCount) + 8);
         Grow(ref _stops, (2 * _stopCount) + 64);
         Grow(ref _strings, (2 * _stringCount) + 16);
+        Grow(ref _handles, (2 * _handleCount) + 4);
+    }
+
+    /// <summary>True when a rewrite since the flag was last cleared changed an image item (its handle or where it is drawn). The host's image visibility report depends only on those.</summary>
+    internal bool ImagesRewritten { get; set; }
+
+    // The end (exclusive) of the scope the push at `push` opens; -1 when it is not a closed push.
+    internal int EndOfScope(int push) => IsPush(_items[push].Kind) && _items[push].Match > push ? _items[push].Match + 1 : -1;
+
+    /// <summary>How much of each payload array is in use, to give back what items dropped again had taken.</summary>
+    internal readonly record struct PayloadMark(int Num, int Glyphs, int Text, int Coords, int Stops, int States, int Gradients, int Strings, int Verbs, int Paths, int Handles);
+
+    internal RectF DeviceBoundsOf(int i) => _items[i].Device;
+
+    internal PayloadMark MarkPayload() => new(_numCount, _glyphCount, _textCount, _coordCount, _stopCount, _stateCount, _gradientCount, _stringCount, _verbCount, _pathCount, _handleCount);
+
+    /// <summary>
+    /// When the items built since <paramref name="newFirst"/> draw what the retired range from <paramref name="start"/> to <paramref name="end"/> draws,
+    /// drops them, gives the range their ids and returns true.
+    /// </summary>
+    internal bool TryKeepRange(int start, int end, int newFirst, in PayloadMark mark)
+    {
+        int count = end - start;
+        if (_count - newFirst != count)
+        {
+            return false;
+        }
+
+        for (int i = 0; i < count; i++)
+        {
+            if (!IsSameItem(ref _items[start + i], ref _items[newFirst + i]))
+            {
+                return false;
+            }
+        }
+
+        for (int i = 0; i < count; i++)
+        {
+            _items[start + i].Id = _items[newFirst + i].Id;
+        }
+
+        _count = newFirst;
+        (_numCount, _glyphCount, _textCount, _coordCount, _stopCount, _stateCount, _gradientCount, _stringCount, _verbCount, _pathCount, _handleCount) = mark;
+        RebuildIdIndex();
+        return true;
+    }
+
+    /// <summary>Drops the items built at the tail past <paramref name="count"/> by a rewrite that gave up.</summary>
+    internal void TruncateTo(int count)
+    {
+        if (_count > count)
+        {
+            _count = count;
+        }
     }
 
     /// <summary>True while a rewrite is open.</summary>
     internal bool Rewriting => _ow >= 0;
 
     /// <summary>Starts rewriting the items <paramref name="start"/> to <paramref name="start"/> + <paramref name="count"/> - 1.</summary>
-    internal void BeginRewrite(int start, int count, DamageRegion damage)
+    internal void BeginRewrite(int start, int count, DamageRegion damage, bool keepMismatches = false)
     {
+        _owKeep = keepMismatches;
+        _owKeepBad = false;
         _owSavedTop = _top;
         _owSavedDepth = _depth;
         _owFail = start < 0 || count < 0 || start + count > _count;
-        _top = count > 0 && !_owFail ? _items[start].Parent : _top;
+        _owStart = start;
+        if (count > 0 && !_owFail)
+        {
+            _top = _items[start].Parent;
+        }
+        else if (count == 0 && !_owFail)
+        {
+            // Nothing stands there yet: items built for the range take the parent an item at that index has.
+            _top = start == 0 ? -1 : IsPush(_items[start - 1].Kind) ? start - 1 : _items[start - 1].Parent;
+            int depth = 0;
+            for (int q = _top; q >= 0; q = _items[q].Parent)
+            {
+                depth++;
+            }
+
+            _depth = depth;
+        }
+
+        _owBaseTop = _top;
+        _owBaseDepth = _depth;
         _ow = start;
         _owEnd = start + count;
         _owSlot = -1;
@@ -333,9 +434,228 @@ public sealed partial class DisplayList
         return ok;
     }
 
+    /// <summary>
+    /// Ends a rewrite whose items may have come out in another number than the range held. The items that matched their old slots stay; when more came out,
+    /// the rest were built at the tail since <paramref name="tail"/> and are moved in after them; when fewer, the old items left over are removed.
+    /// </summary>
+    /// <param name="tail">The list's count when the rewrite began.</param>
+    /// <param name="damage">Receives the damage of the items that moved in or out.</param>
+    /// <param name="spliced">True when the list changed length or order (the <c>Splice</c> properties then describe how indices moved).</param>
+    /// <param name="newCount">The number of items the range holds now.</param>
+    /// <returns>True when the range is up to date (<see cref="SpliceDelta"/> says whether the list changed length); false when the nesting of the items did not come out as it was.</returns>
+    internal bool EndRewriteSplicing(int tail, DamageRegion damage, out bool spliced, out int newCount)
+    {
+        spliced = false;
+        int start = _owStart, oldEnd = _owEnd;
+        newCount = oldEnd - start;
+        bool balanced = _top == _owBaseTop && _depth == _owBaseDepth && !_owKeepBad;
+        if (!balanced || _ow < start || _ow > oldEnd || start < 0)
+        {
+            EndRewrite();
+            return false;
+        }
+
+        if (!_owFail && _ow == oldEnd)
+        {
+            return EndRewrite();
+        }
+
+        // The range is replaced from the first slot that did not match.
+        int from = _ow;
+        int newFirst = _owFail ? tail : _count;
+        int rewalks = _owRewalkCount;
+        _ow = -1;
+        _top = _owSavedTop;
+        _depth = _owSavedDepth;
+        for (int k = 0; k < rewalks; k++)
+        {
+            RewalkDamage(_owRewalk[k], damage);
+        }
+
+        _owRewalkCount = 0;
+        ReplaceRange(from, oldEnd, newFirst, damage);
+        newCount = oldEnd - start + SpliceDelta;
+        spliced = true;
+        return true;
+    }
+
+    // ---------------------------------------------------------------- replacing a range with a different number of items
+    //
+    // A painter that knows which stretch of the list is stale and paints the stretch again can get another number of items (a text area that gained a
+    // line, an IME underline, a longer selection). The new items are built at the tail as usual, with the parent the old stretch had, and are then moved
+    // over the old ones; the items after the stretch move by the difference. Nothing is allocated once the list has warmed up.
+
+    private PagedArray<ItemRecord, Blocks256> _spliceTmp = new(0);
+    private int _stageSavedTop;
+    private int _stageSavedDepth;
+    private int _stageBaseTop;
+    private int _stageBaseDepth;
+
+    /// <summary>Where the last <see cref="ReplaceRange"/> began, the old end it replaced and where its new items had been built, to map item indices from before it to after.</summary>
+    internal int SpliceStart { get; private set; } = -1;
+
+    internal int SpliceOldEnd { get; private set; }
+
+    internal int SpliceNewFirst { get; private set; }
+
+    internal int SpliceDelta { get; private set; }
+
+    /// <summary>Maps the index of an item before the last <see cref="ReplaceRange"/> to its index after it; -1 for an item the range replaced.</summary>
+    internal int MapIndex(int j)
+    {
+        if (j < SpliceStart)
+        {
+            return j;
+        }
+
+        if (j < SpliceOldEnd)
+        {
+            return -1;
+        }
+
+        return j < SpliceNewFirst ? j + SpliceDelta : j - SpliceNewFirst + SpliceStart;
+    }
+
+    /// <summary>Like <see cref="MapIndex"/> for the exclusive end of a range of items: an end equal to the start of the replaced range stays, one equal to its old end moves with what follows.</summary>
+    internal int MapIndexEnd(int j)
+    {
+        if (j <= SpliceStart)
+        {
+            return j;
+        }
+
+        if (j < SpliceOldEnd)
+        {
+            return SpliceStart;
+        }
+
+        return j <= SpliceNewFirst ? j + SpliceDelta : j - SpliceNewFirst + SpliceStart;
+    }
+
+    /// <summary>Drops the items built since <paramref name="newFirst"/> and returns to the state before <see cref="BeginStage"/>.</summary>
+    internal void AbortStage(int newFirst)
+    {
+        // The items built since were entered in the index of ids, which must not name slots past the end of the list.
+        _count = newFirst;
+        _top = _stageSavedTop;
+        _depth = _stageSavedDepth;
+        RebuildIdIndex();
+    }
+
+    private void RebuildIdIndex()
+    {
+        Array.Clear(_table);
+        for (int i = 0; i < _count; i++)
+        {
+            if (_items[i].Id != 0)
+            {
+                Insert(_items[i].Id, i);
+            }
+        }
+    }
+
+    /// <summary>Gives up the ids of the items from <paramref name="start"/> to <paramref name="end"/>, which a stretch built next replaces, so the new ones may carry the same ids.</summary>
+    internal void RetireRange(int start, int end)
+    {
+        for (int i = start; i < end; i++)
+        {
+            _items[i].Id = 0;
+        }
+    }
+
+    /// <summary>Starts building items that will stand at index <paramref name="at"/>: they get the parent an item there would have.</summary>
+    internal void BeginStage(int at)
+    {
+        _stageSavedTop = _top;
+        _stageSavedDepth = _depth;
+        _top = at == 0 ? -1 : IsPush(_items[at - 1].Kind) ? at - 1 : _items[at - 1].Parent;
+        int depth = 0;
+        for (int p = _top; p >= 0; p = _items[p].Parent)
+        {
+            depth++;
+        }
+
+        _depth = depth;
+        _stageBaseTop = _top;
+        _stageBaseDepth = depth;
+    }
+
+    /// <summary>Ends <see cref="BeginStage"/>; false when the staged items left a push open or closed one they did not open.</summary>
+    internal bool EndStage()
+    {
+        bool ok = _depth == _stageBaseDepth && _top == _stageBaseTop;
+        _top = _stageSavedTop;
+        _depth = _stageSavedDepth;
+        return ok;
+    }
+
+    private static bool IsSameItem(ref ItemRecord o, ref ItemRecord n) =>
+        o.Kind == n.Kind && o.ContentHash == n.ContentHash && o.CtxHash == n.CtxHash && o.Device == n.Device;
+
+    /// <summary>
+    /// Replaces the items from <paramref name="start"/> to <paramref name="oldEnd"/> (exclusive) by the ones built at the tail since <paramref name="newFirst"/>.
+    /// The damage of the old and the new items is added to <paramref name="damage"/>.
+    /// </summary>
+    internal void ReplaceRange(int start, int oldEnd, int newFirst, DamageRegion damage)
+    {
+        int newCount = _count - newFirst;
+        int oldCount = oldEnd - start;
+        int mid = newFirst - oldEnd;
+        int d = newCount - oldCount;
+        // An item that comes out as the one it replaces (same place in the range, same content, context and bounds) draws the same pixels: no damage.
+        int same = Math.Min(oldCount, newCount);
+        for (int i = 0; i < oldCount; i++)
+        {
+            if (i < same && IsSameItem(ref _items[start + i], ref _items[newFirst + i]))
+            {
+                continue;
+            }
+
+            damage.Add(_items[start + i].Device);
+        }
+
+        for (int i = 0; i < newCount; i++)
+        {
+            if (i < same && IsSameItem(ref _items[start + i], ref _items[newFirst + i]))
+            {
+                continue;
+            }
+
+            damage.Add(_items[newFirst + i].Device);
+        }
+
+        _spliceTmp.Grow(newCount);
+        _items.CopyTo(newFirst, in _spliceTmp, 0, newCount);
+        _items.CopyTo(oldEnd, in _items, start + newCount, mid);
+        _spliceTmp.CopyTo(0, in _items, start, newCount);
+        SpliceStart = start;
+        SpliceOldEnd = oldEnd;
+        SpliceNewFirst = newFirst;
+        SpliceDelta = d;
+        _count = newFirst + d;
+        for (int i = 0; i < _count; i++)
+        {
+            ref ItemRecord r = ref _items[i];
+            if (r.Parent >= start)
+            {
+                r.Parent = MapIndex(r.Parent);
+            }
+
+            if (r.Match >= start)
+            {
+                r.Match = MapIndex(r.Match);
+            }
+        }
+
+        // The index of items by id.
+        RebuildIdIndex();
+    }
+
     private void BeginStaged(ItemKind kind, ItemId id, in RectF local, int flags, int numReserve)
     {
-        Grow(ref _items, _count + 1);
+        ReadsAroundRegion |= kind is ItemKind.PushTransform3D or ItemKind.BackdropFilter;
+        _spreads |= kind is ItemKind.PushFilter or ItemKind.BackdropFilter;
+        _items.Grow(_count + 1);
         Grow(ref _num, _numCount + numReserve);
         int slot = -1;
         if (!_owFail && _ow < _owEnd)
@@ -372,6 +692,14 @@ public sealed partial class DisplayList
     private void CommitStaged(int idx, bool push)
     {
         int slot = _owSlot;
+        if (slot < 0 && _owKeep)
+        {
+            // The item stays at the tail, where the caller moves the tail in over the old items that did not match. A scope that opens
+            // there is not followed through.
+            _owKeepBad |= push;
+            return;
+        }
+
         if (slot >= 0 && !_owFail)
         {
             ref ItemRecord o = ref _items[slot];
@@ -379,6 +707,11 @@ public sealed partial class DisplayList
             bool changed = o.ContentHash != n.ContentHash || o.CtxHash != n.CtxHash || o.Device != n.Device;
             if (changed)
             {
+                if (n.Kind == ItemKind.Image || (n.Kind == ItemKind.SvgImage && (n.E > 0 || o.E > 0)))
+                {
+                    ImagesRewritten = true;
+                }
+
                 _owDamage!.Add(o.Device);
                 _owDamage.Add(n.Device);
                 if (push)
@@ -417,6 +750,13 @@ public sealed partial class DisplayList
             n.Num = o.Num;
         }
 
+        if (n.Kind == ItemKind.SvgImage && n.E > 0 && n.E == o.E && n.D + n.E == _handleCount)
+        {
+            Array.Copy(_handles, n.D, _handles, o.D, n.E);
+            _handleCount = n.D;
+            n.D = o.D;
+        }
+
         if (n.Kind == ItemKind.GlyphRun && n.C == o.C && n.E == o.E && n.B + n.C == _glyphCount && n.D + n.E == _textCount)
         {
             Array.Copy(_glyphIds, n.B, _glyphIds, o.B, n.C);
@@ -437,6 +777,7 @@ public sealed partial class DisplayList
         if (_owFail || _ow >= _owEnd || top < 0 || FamilyOf(_items[top].Kind) != FamilyOf(pushKind))
         {
             _owFail = true;
+            _owKeepBad |= _owKeep;
             return;
         }
 
@@ -444,6 +785,7 @@ public sealed partial class DisplayList
         if (o.Kind != popKind || o.Match != top)
         {
             _owFail = true;
+            _owKeepBad |= _owKeep;
             return;
         }
 
@@ -462,7 +804,7 @@ public sealed partial class DisplayList
         for (int j = push + 1; j < end; j++)
         {
             ref ItemRecord rec = ref _items[j];
-            PushState ps = StateOf(rec.Parent);
+            ref readonly PushState ps = ref StateOf(rec.Parent);
             ulong oldCtx = rec.CtxHash;
             RectF oldDevice = rec.Device;
             rec.CtxHash = ps.Ctx;
@@ -569,13 +911,7 @@ public sealed partial class DisplayList
         _num[n + 3] = matrix.M22;
         _num[n + 4] = matrix.M31;
         _num[n + 5] = matrix.M32;
-        ulong h = Mix(HashSeed, (ulong)ItemKind.PushTransform);
-        for (int k = 0; k < 6; k++)
-        {
-            h = Mix(h, Bits(_num[n + k]));
-        }
-
-        _items[i].ContentHash = h;
+        _items[i].ContentHash = TransformHash(matrix);
         Rewalk(i);
         AddRange(i, damage);
     }
@@ -601,6 +937,13 @@ public sealed partial class DisplayList
         _items[i].ContentHash = h;
         Rewalk(i);
         AddRange(i, damage);
+    }
+
+    // The content hash of a transform item that holds this matrix.
+    private static ulong TransformHash(in Matrix3x2 m)
+    {
+        ulong h = Mix(Mix(Mix(HashSeed, (ulong)ItemKind.PushTransform), Bits(m.M11)), Bits(m.M12));
+        return Mix(Mix(Mix(Mix(h, Bits(m.M21)), Bits(m.M22)), Bits(m.M31)), Bits(m.M32));
     }
 
     private int FindClosed(ItemId id, ItemKind kind)
@@ -641,7 +984,7 @@ public sealed partial class DisplayList
         for (int j = push + 1; j < end; j++)
         {
             ref ItemRecord rec = ref _items[j];
-            PushState ps = StateOf(rec.Parent);
+            ref readonly PushState ps = ref StateOf(rec.Parent);
             rec.CtxHash = ps.Ctx;
             if (IsPush(rec.Kind))
             {
@@ -674,6 +1017,7 @@ public sealed partial class DisplayList
         Grow(ref previous._seen, previous._count);
         Array.Clear(previous._seen, 0, previous._count);
         int maxOld = -1;
+        DamageRegion into = next._spreads ? SpreadScratch : damage;
         for (int i = 0; i < next._count; i++)
         {
             ref ItemRecord n = ref next._items[i];
@@ -685,7 +1029,7 @@ public sealed partial class DisplayList
             int j = previous.Find(n.Id);
             if (j < 0)
             {
-                damage.Add(n.Device);
+                into.Add(n.Device);
                 continue;
             }
 
@@ -700,8 +1044,8 @@ public sealed partial class DisplayList
 
             if (!same || !inOrder)
             {
-                damage.Add(p.Device);
-                damage.Add(n.Device);
+                into.Add(p.Device);
+                into.Add(n.Device);
             }
         }
 
@@ -709,8 +1053,14 @@ public sealed partial class DisplayList
         {
             if (previous._seen[j] == 0 && previous._items[j].Id != 0)
             {
-                damage.Add(previous._items[j].Device);
+                into.Add(previous._items[j].Device);
             }
+        }
+
+        if (into != damage)
+        {
+            next.SpreadDamage(into);
+            damage.Add(into);
         }
     }
 }
@@ -728,6 +1078,9 @@ public sealed class RetainedDisplayList
 
     /// <summary>The committed list. Empty before the first <see cref="Commit"/>.</summary>
     public DisplayList Current => _front;
+
+    // How many lists were committed: tells whether someone else painted into this one.
+    internal int Commits { get; private set; }
 
     /// <summary>
     /// Everything that changed since <see cref="ClearDamage"/> was last called: the diffs of commits and the effect of patches.
@@ -764,20 +1117,45 @@ public sealed class RetainedDisplayList
         DisplayList.ComputeDamage(_front, _back, Damage);
         (_front, _back) = (_back, _front);
         _building = false;
+        Commits++;
     }
+
+    // After a patch wrote its damage item by item.
+    internal void SpreadDamage() => _front.Spread(Damage);
 
     /// <summary>Forgets the accumulated damage once the viewer has redrawn it.</summary>
     public void ClearDamage() => Damage.Clear();
 
+    /// <summary>
+    /// Frees the list that the next frame is built into, which holds the frame before the current one. The next <see cref="Begin"/> builds
+    /// into a new list that grows to the frame's size again; the damage it reports is the same. Does nothing between <see cref="Begin"/> and
+    /// <see cref="Commit"/>. Call it on the thread that paints.
+    /// </summary>
+    public void TrimMemory()
+    {
+        if (!_building)
+        {
+            _back = new DisplayList();
+        }
+    }
+
     /// <summary>Patches a transform of the current list in place and records the damage; see <see cref="DisplayList.PatchTransform"/>.</summary>
     /// <param name="id">The id of the transform item.</param>
     /// <param name="matrix">The new matrix.</param>
-    public void PatchTransform(ItemId id, in Matrix3x2 matrix) => _front.PatchTransform(id, matrix, Damage);
+    public void PatchTransform(ItemId id, in Matrix3x2 matrix)
+    {
+        _front.PatchTransform(id, matrix, Damage);
+        SpreadDamage();
+    }
 
     /// <summary>Patches a group opacity of the current list in place and records the damage; see <see cref="DisplayList.PatchOpacity"/>.</summary>
     /// <param name="id">The id of the group item.</param>
     /// <param name="opacity">The new opacity, 0 to 1.</param>
-    public void PatchOpacity(ItemId id, float opacity) => _front.PatchOpacity(id, opacity, Damage);
+    public void PatchOpacity(ItemId id, float opacity)
+    {
+        _front.PatchOpacity(id, opacity, Damage);
+        SpreadDamage();
+    }
 
     /// <summary>
     /// Tells the list that the host replaced the pixels behind an image handle and kept their size. Every item of the current list that

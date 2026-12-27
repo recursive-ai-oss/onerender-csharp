@@ -12,6 +12,7 @@ public sealed partial class BlockLayoutEngine
     private void PrepareTableBorders(TableLevel L, Box table, double basis)
     {
         ref readonly ComputedValues tv = ref table.Values;
+        bool collapsing = L.Collapse;
         if (L.Collapse && L.ColumnCount > 0 && L.RowCount > 0)
         {
             ResolveCollapsedBorders(L, table);
@@ -27,12 +28,17 @@ public sealed partial class BlockLayoutEngine
             BorderOf(in tv, 1, out _, out L.Br);
             BorderOf(in tv, 2, out _, out L.Bb);
             BorderOf(in tv, 3, out _, out L.Bl);
-            L.Pt = Pad(tv.PaddingTop, basis);
+            L.Pt = BlockPad(tv.PaddingTop, basis);
             L.Pr = Pad(tv.PaddingRight, basis);
-            L.Pb = Pad(tv.PaddingBottom, basis);
+            L.Pb = BlockPad(tv.PaddingBottom, basis);
             L.Pl = Pad(tv.PaddingLeft, basis);
             L.SpacingH = tv.BorderSpacingH;
             L.SpacingV = tv.BorderSpacingV;
+            if (collapsing)
+            {
+                // CSS2 section 17.6.2: a collapsing table has no padding and no spacing, also when it has no cells to collapse with.
+                L.Pt = L.Pr = L.Pb = L.Pl = L.SpacingH = L.SpacingV = 0;
+            }
             for (int i = 0; i < L.CellCount; i++)
             {
                 ref TableCell cell = ref L.Cells[i];
@@ -47,6 +53,75 @@ public sealed partial class BlockLayoutEngine
 
     private static bool IsFixedLayout(in ComputedValues v) =>
         v.TableLayout == TableLayoutKind.Fixed && v.Width.Kind is not (LengthKind.Auto or LengthKind.MaxContent);
+
+    // What one cell asks of its column: its smallest and largest width, and a width of its own when it has one (CSS2 §17.5.2). A cell
+    // that spans columns is handled by the caller; a table row edited alone gets the same figures for its cells.
+    private void CellInputs(ref TableCell cell, in ComputedValues cv, bool fixedLayout)
+    {
+        // CSS2 §17.5.5 and CSS Tables 3 §3.6: collapsed rows and columns still count while the column widths are worked out;
+        // the collapsed columns are taken out afterwards, so a cell that spans one is not forced to its full width.
+        cell.Skip = false;
+        cell.Fixed = double.NaN;
+        cell.Percent = double.NaN;
+        // A percentage padding adds nothing to the column's min and max contribution: it needs the table's width, which is not known yet.
+        double ph = Pad(cv.PaddingLeft, double.NaN) + Pad(cv.PaddingRight, double.NaN) + cell.Bl + cell.Br;
+        cell.Extra = ph;
+        double imin = 0, imax = 0;
+        if (!fixedLayout)
+        {
+            GetIntrinsic(_boxes.Make(cell.Box), out imin, out imax);
+        }
+
+        cell.Min = imin + ph;
+        cell.Max = imax + ph;
+        if (cv.Width.Kind == LengthKind.Px)
+        {
+            double outer = cv.BoxSizing == BoxSizingKind.BorderBox ? cv.Width.Value : cv.Width.Value + ph;
+            cell.Fixed = Math.Max(outer, ph);
+            cell.Max = Math.Max(cell.Min, cell.Fixed);
+            if (fixedLayout)
+            {
+                cell.Min = cell.Fixed;
+            }
+        }
+        else if (cv.Width.Kind == LengthKind.Percent)
+        {
+            cell.Percent = cv.Width.Value;
+        }
+        else if (cv.Width.Kind == LengthKind.Calc && cv.Width.Resolve(0) == 0 && cv.Width.Resolve(200) == 2 * cv.Width.Resolve(100))
+        {
+            // A calc() that comes to a plain percentage, such as calc(50% + 0px), is one (CSS Values 4 section 10.9).
+            cell.Percent = cv.Width.Resolve(100);
+        }
+        else if (cv.Width.Kind == LengthKind.CalcSize && !fixedLayout)
+        {
+            // CSS Values 5 calc-size() on a cell width: the calculation runs on the cell's content sizes (auto and the keywords) and the
+            // result acts as a specified length, like a px width.
+            CalcSizePair(cv.Width.CalcSize!, imin, imax, ph, cv.BoxSizing == BoxSizingKind.BorderBox, out _, out double calcW);
+            cell.Fixed = calcW + ph;
+            cell.Max = Math.Max(cell.Min, cell.Fixed);
+        }
+
+        if (cv.MinWidth.Kind == LengthKind.Px)
+        {
+            double mo = cv.BoxSizing == BoxSizingKind.BorderBox ? cv.MinWidth.Value : cv.MinWidth.Value + ph;
+            cell.Min = Math.Max(cell.Min, mo);
+            cell.Max = Math.Max(cell.Max, cell.Min);
+        }
+
+        if (!fixedLayout && cv.MaxWidth.Kind == LengthKind.Px)
+        {
+            // A cell's max-width caps both of its contributions, whatever they are (the table model leaves this open; browsers apply it).
+            double xo = cv.BoxSizing == BoxSizingKind.BorderBox ? cv.MaxWidth.Value : cv.MaxWidth.Value + ph;
+            xo = Math.Max(xo, ph);
+            cell.Min = Math.Min(cell.Min, xo);
+            cell.Max = Math.Max(cell.Min, Math.Min(cell.Max, xo));
+            if (!double.IsNaN(cell.Fixed))
+            {
+                cell.Fixed = Math.Min(cell.Fixed, xo);
+            }
+        }
+    }
 
     /// <summary>
     /// Computes the min-content and max-content width of every column (CSS Tables 3 §3.6 / CSS2 §17.5.2.2) and the table grid's own
@@ -76,7 +151,7 @@ public sealed partial class BlockLayoutEngine
                 L.Columns[j].Percent = double.NaN;
             }
 
-            L.GridMin = L.GridMax = 0;
+            L.GridMin = L.GridMax = L.GridMaxPlain = 0;
             return;
         }
 
@@ -89,64 +164,7 @@ public sealed partial class BlockLayoutEngine
 
             ref TableCell cell = ref L.Cells[i];
             ref readonly ComputedValues cv = ref _boxes.Make(cell.Box).Values;
-            // CSS2 §17.5.5 and CSS Tables 3 §3.6: collapsed rows and columns still count while the column widths are worked out;
-            // the collapsed columns are taken out afterwards, so a cell that spans one is not forced to its full width.
-            cell.Skip = false;
-            cell.Fixed = double.NaN;
-            cell.Percent = double.NaN;
-            // A percentage padding adds nothing to the column's min and max contribution: it needs the table's width, which is not known yet.
-            double ph = Pad(cv.PaddingLeft, double.NaN) + Pad(cv.PaddingRight, double.NaN) + cell.Bl + cell.Br;
-            cell.Extra = ph;
-            double imin = 0, imax = 0;
-            if (!fixedLayout)
-            {
-                GetIntrinsic(_boxes.Make(cell.Box), out imin, out imax);
-            }
-
-            cell.Min = imin + ph;
-            cell.Max = imax + ph;
-            if (cv.Width.Kind == LengthKind.Px)
-            {
-                double outer = cv.BoxSizing == BoxSizingKind.BorderBox ? cv.Width.Value : cv.Width.Value + ph;
-                cell.Fixed = Math.Max(outer, ph);
-                cell.Max = Math.Max(cell.Min, cell.Fixed);
-                if (fixedLayout)
-                {
-                    cell.Min = cell.Fixed;
-                }
-            }
-            else if (cv.Width.Kind == LengthKind.Percent)
-            {
-                cell.Percent = cv.Width.Value;
-            }
-            else if (cv.Width.Kind == LengthKind.CalcSize && !fixedLayout)
-            {
-                // CSS Values 5 calc-size() on a cell width: the calculation runs on the cell's content sizes (auto and the keywords) and the
-                // result acts as a specified length, like a px width.
-                CalcSizePair(cv.Width.CalcSize!, imin, imax, ph, cv.BoxSizing == BoxSizingKind.BorderBox, out _, out double calcW);
-                cell.Fixed = calcW + ph;
-                cell.Max = Math.Max(cell.Min, cell.Fixed);
-            }
-
-            if (cv.MinWidth.Kind == LengthKind.Px)
-            {
-                double mo = cv.BoxSizing == BoxSizingKind.BorderBox ? cv.MinWidth.Value : cv.MinWidth.Value + ph;
-                cell.Min = Math.Max(cell.Min, mo);
-                cell.Max = Math.Max(cell.Max, cell.Min);
-            }
-
-            if (!fixedLayout && cv.MaxWidth.Kind == LengthKind.Px)
-            {
-                // A cell's max-width caps both of its contributions, whatever they are (the table model leaves this open; browsers apply it).
-                double xo = cv.BoxSizing == BoxSizingKind.BorderBox ? cv.MaxWidth.Value : cv.MaxWidth.Value + ph;
-                xo = Math.Max(xo, ph);
-                cell.Min = Math.Min(cell.Min, xo);
-                cell.Max = Math.Max(cell.Min, Math.Min(cell.Max, xo));
-                if (!double.IsNaN(cell.Fixed))
-                {
-                    cell.Fixed = Math.Min(cell.Fixed, xo);
-                }
-            }
+            CellInputs(ref cell, in cv, fixedLayout);
 
             if (cell.ColSpan == 1)
             {
@@ -254,6 +272,7 @@ public sealed partial class BlockLayoutEngine
 
         L.GridMin = sumMin + spacing;
         L.GridMax = Math.Max(L.GridMin, maxCols + spacing);
+        L.GridMaxPlain = Math.Max(L.GridMin, sumMax + spacing);
     }
 
     /// <summary>CSS2 §17.5.2.1: widths from the column elements and the first row; the rest share what is left (done in <see cref="AssignColumnWidths"/>).</summary>
@@ -278,7 +297,7 @@ public sealed partial class BlockLayoutEngine
 
         double spacing = visible > 0 ? L.SpacingH * (visible + 1) : 0;
         L.GridMin = sum + spacing;
-        L.GridMax = L.GridMin;
+        L.GridMax = L.GridMaxPlain = L.GridMin;
     }
 
     /// <summary>
@@ -512,9 +531,12 @@ public sealed partial class BlockLayoutEngine
         }
     }
 
+    // Widths a fixed layout takes from the first row (CSS 2.2 section 17.5.2.1). Where the specification leaves room, this follows Chrome:
+    // percentage columns shrink together to what the columns with a length leave, columns without a width share the rest, and with none of
+    // those the columns with a length take what is left over, else the percentage ones.
     private static void AssignFixedWidths(TableLevel L, double avail, int visible)
     {
-        double specified = 0;
+        double lengths = 0, percents = 0;
         int open = 0;
         for (int j = 0; j < L.ColumnCount; j++)
         {
@@ -527,47 +549,101 @@ public sealed partial class BlockLayoutEngine
             if (col.HasFixed)
             {
                 col.Width = col.Fixed;
+                lengths += col.Width;
             }
             else if (!double.IsNaN(col.Percent))
             {
                 col.Width = (col.Percent * avail / 100) + col.PercentExtra;
+                percents += col.Width;
             }
             else
             {
                 col.Width = -1;
                 open++;
-                continue;
             }
-
-            specified += col.Width;
         }
 
-        double rest = Math.Max(0, avail - specified);
+        double percentRoom = Math.Max(0, avail - lengths);
+        double percentScale = percents > percentRoom ? percentRoom / percents : 1;
+        percents *= percentScale;
+        double rest = Math.Max(0, percentRoom - percents);
+        bool growLengths = open == 0 && lengths > 0;
+        double grow = open > 0 || rest <= 0 ? 1 : growLengths ? (lengths + rest) / lengths : percents > 0 ? (percents + rest) / percents : 1;
         for (int j = 0; j < L.ColumnCount; j++)
         {
             ref TableColumn col = ref L.Columns[j];
-            if (!col.Collapsed && col.Width < 0)
+            if (col.Collapsed)
+            {
+                continue;
+            }
+
+            if (col.Width < 0)
             {
                 col.Width = rest / open;
             }
+            else if (col.HasFixed)
+            {
+                col.Width *= growLengths ? grow : 1;
+            }
+            else
+            {
+                col.Width *= percentScale * (growLengths ? 1 : grow);
+            }
         }
 
-        if (open == 0 && avail > specified && specified > 0)
+        // Nothing to grow (every width is 0): the columns share the table.
+        if (open == 0 && lengths == 0 && percents == 0)
         {
-            double scale = avail / specified;
             for (int j = 0; j < L.ColumnCount; j++)
             {
                 if (!L.Columns[j].Collapsed)
                 {
-                    L.Columns[j].Width *= scale;
+                    L.Columns[j].Width = avail / visible;
                 }
             }
         }
-
-        _ = visible;
     }
 
     /// <summary>The min-content and max-content widths of a table box (content box), asked by shrink-to-fit parents (CSS Sizing 3 §5).</summary>
+    private const double FixedPercentTableMaxContent = 1_000_000;
+
+    // Inside a cell the same request would widen the outer table's column without end, so it is not made there.
+    private static bool InsideTableCell(Box table)
+    {
+        int depth = 0;
+        for (Box p = table.Parent; !p.IsNull && depth < 64; p = p.Parent, depth++)
+        {
+            if (p.Context == FormattingContext.TableCell)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>The max-content width of a table's columns, percentages included (content box); 0 when tables nest too deeply.</summary>
+    private double TableOwnMaxContent(Box table)
+    {
+        TableLevel? L = AcquireTable();
+        if (L is null)
+        {
+            return 0;
+        }
+
+        try
+        {
+            BuildTable(L, table);
+            PrepareTableBorders(L, table, double.NaN);
+            AnalyzeColumns(L, table, double.NaN);
+            return L.GridMax;
+        }
+        finally
+        {
+            ReleaseTable();
+        }
+    }
+
     private bool TableIntrinsicSizes(Box table, out double min, out double max)
     {
         min = max = 0;
@@ -583,7 +659,8 @@ public sealed partial class BlockLayoutEngine
             PrepareTableBorders(L, table, double.NaN);
             AnalyzeColumns(L, table, double.NaN);
             min = L.GridMin;
-            max = L.GridMax;
+            // A table in a cell does not pass what its percentage columns ask for on to the outer column (observed in Chrome).
+            max = InsideTableCell(table) ? L.GridMaxPlain : L.GridMax;
             double ph = L.Bl + L.Br + L.Pl + L.Pr;
             for (int i = 0; i < L.CaptionCount; i++)
             {
@@ -597,6 +674,13 @@ public sealed partial class BlockLayoutEngine
             }
 
             max = Math.Max(min, max);
+            if (table.Values.TableLayout == TableLayoutKind.Fixed && table.Values.Width.IsPercentage && !InsideTableCell(table))
+            {
+                // A fixed-layout table with a percentage width asks for all the room there is, as browsers have it, so a shrink-to-fit parent
+                // or a flex item around it does not collapse to the table's (often empty) content.
+                max = Math.Max(max, FixedPercentTableMaxContent);
+            }
+
             return true;
         }
         finally

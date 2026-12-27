@@ -23,6 +23,9 @@
     <None Include="testdata/wpt-floats/**" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../testdata/interaction/pages/*.html" Link="testdata/interaction/pages/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../testdata/interaction/chrome/*.json" Link="testdata/interaction/chrome/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../testdata/env/*.html" Link="testdata/env/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../testdata/flex-nowrap/*" Link="testdata/flex-nowrap/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../testdata/env/chrome/*.json" Link="testdata/env/chrome/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>
@@ -32,7 +35,17 @@
   <ItemGroup>
     <Content Include="../../testdata/fonts/*" Link="testdata/fonts/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../../testdata/fonts/variable/**/*" Link="testdata/fonts/variable/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../../testdata/media/*" Link="testdata/media/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../../testdata/raster/*" Link="testdata/raster/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../../testdata/rtl-controls/*" Link="testdata/rtl-controls/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../../testdata/kit-order-direction/*" Link="testdata/kit-order-direction/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../../testdata/selection/*.html" Link="testdata/selection/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../../testdata/selection/chrome/*.png" Link="testdata/selection/chrome/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../../testdata/spelling/*" Link="testdata/spelling/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../../testdata/bevel/*" Link="testdata/bevel/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../../testdata/resize/*" Link="testdata/resize/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../../testdata/scroll-controls/*" Link="testdata/scroll-controls/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../../testdata/ruby-under/*" Link="testdata/ruby-under/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../../testdata/fuzz/*" Link="testdata/fuzz/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 

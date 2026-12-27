@@ -128,10 +128,10 @@ public class StyleValidationTests
     [Fact]
     public void AValueThatIsInvalidAtComputedValueTimeIsUnset()
     {
-        // CSS Variables 1 §3.2: the declaration took part in the cascade, so the earlier width does not come back.
+        // CSS Variables 1 §3.2: the declaration took part in the cascade, so the earlier width does not come back. The cascade itself gives
+        // the property its unset value, so no ignored value reaches the engine.
         Pipeline p = Pipeline.FromHtml("<style>a{--v:bogus} a{width:10px} a{width:var(--v)}</style><a>x</a>", userAgentSheet: false);
         Assert.True(Anchor(p).Values.Width.IsAuto);
-        Assert.Contains(p.Styled.Diagnostics.Items, i => i.Kind == DiagnosticKind.InvalidValue);
     }
 
     [Fact]

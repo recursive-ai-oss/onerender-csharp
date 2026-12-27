@@ -63,6 +63,53 @@ The copyright line in a Noto script package's `OFL.txt` is the repository's ("Co
 
 > Copying and distribution of this file, with or without modification, are permitted in any medium without royalty provided the copyright notice and this notice are preserved.
 
+`src/OneRender/Text/Hyphenation/<tag>.txt` embeds the patterns and exceptions of the following files from the same collection and commit (`hyph-utf8/tex/generic/hyph-utf8/patterns/tex/hyph-<name>.tex`), converted by `tools/gen/gen_hyphenation.py` to the same plain list. Only files that are free under a permissive licence are used; where a file is offered under several licences the MIT one is taken.
+
+| Tag | Source file | Copyright | Licence |
+|---|---|---|---|
+| af | hyph-af | 2013 Tilla Fick and Chris Swanepoel | MIT |
+| be | hyph-be | 2016 Maksim Salau | MIT |
+| bg | hyph-bg | 2000, 2004, 2017 Anton Zinoviev | the file's own terms, equivalent to 3-clause BSD (below) |
+| cy | hyph-cy | 1996 Yannis Haralambous | MIT (also LPPL) |
+| da | hyph-da | 1994 Frank Jensen | MIT (also LPPL) |
+| de | hyph-de-1996 | 2013-2024 Stephan Hennig, Werner Lemberg, Günter Milde, Sander van Geloven, Georg Pfeiffer, Gisbert W. Selke, Tobias Wendorf, Keno Wehr | MIT |
+| en-gb | hyph-en-gb | 1992, 1996, 2005, 2016 Dominik Wujastyk, Graham Toal | MIT |
+| es | hyph-es | 1993, 1997 Javier Bezos, 2001-2019 Javier Bezos, CervanTeX | MIT |
+| et | hyph-et | 2004-2015 Enn Saar | MIT |
+| fr | hyph-fr | 1994-2002 Daniel Flipo, Bernard Gaulle, 2016 Arthur Reutenauer | MIT |
+| gl | hyph-gl | 2006-2010 Javier A. Múgica | Unlicense (public domain dedication) |
+| it | hyph-it | 2008-2011 Claudio Beccari | MIT (also LPPL) |
+| ka | hyph-ka | 2013 Levan Shoshiashvili | MIT |
+| la | hyph-la | 1999-2016 Claudio Beccari | MIT |
+| lt | hyph-lt | 1992 Sigitas Tolušis, Yannis Haralambous | MIT |
+| nl | hyph-nl | 1996 Piet Tutelaers | MIT |
+| pl | hyph-pl | 1987-1995 Hanna Kołodziejska, Bogusław Jackowski, Marek Ryćko | MIT |
+| pt | hyph-pt | 1987, 1994, 1996, 2015 Pedro J. de Rezende, 1996, 2015 J. Joao Dias Almeida, 2024 Leonardo Araujo and Aline Benevides | BSD 3-clause (below) |
+| sk | hyph-sk | 1992 Jana Chlebíková | MIT |
+| sl | hyph-sl | 1990 Matjaž Vrečko | MIT (also LPPL) |
+| sq | hyph-sq | 2020 Claudio Beccari, Sabina Koliqi, 2025 Arthur Rosendahl | MIT |
+| tk | hyph-tk | 2010-2015 Nazar Annagurban | MIT |
+| uk | hyph-uk | 1998-2001 Maksym Polyakov | MIT (also LPPL) |
+
+Each file's own header (copyright and licence fields, plus the permission text for the MIT, BSD and public-domain ones) was read at that commit and agrees with the table; all of them permit redistribution in source and binary form with the notices kept, which `MIT OR Apache-2.0` packaging satisfies. The licences of the files left out are LPPL-only or GPL/LGPL (ru, sv, cs, el, hu, tr, ca, hr, hy, id, ga, sr, mk), which this package does not take on.
+
+The MIT licence of those files:
+
+> Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions: The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software. THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+The terms of the Bulgarian file:
+
+> This software may be used, modified, copied, distributed, and sold, both in source and binary form provided that the above copyright notice and these terms are retained. The name of the author may not be used to endorse or promote products derived from this software without prior permission. THIS SOFTWARE IS PROVIDES "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES ARE DISCLAIMED. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY DAMAGES ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE.
+
+The BSD 3-clause licence of the Portuguese file: redistribution and use in source and binary forms, with or without modification, are permitted provided that the copyright notice, this list of conditions and the disclaimer are retained in source and reproduced in binary form, and that the names of the University of Campinas, the University of Minho and the contributors are not used to endorse or promote derived products without prior written permission. THE SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED.
+
+## Media control icons in `RecursiveAI.OneRender`
+
+The play, pause, volume, mute, fullscreen, more, playback speed, picture-in-picture and check icons of the built-in `video` and `audio` controls are drawn from the outline path data of Google's Material Icons, in `src/OneRender/Painting/Painter.Media.cs` (`IconPaths`).
+
+- Source: https://github.com/google/material-design-icons (Material Icons, outlined set)
+- Licence: Apache License 2.0, copyright Google LLC. The licence text is at https://www.apache.org/licenses/LICENSE-2.0; the path data is scaled to the control's size.
+
 ## web-platform-tests (test use only)
 
 The reftest runner reads the web-platform-tests suite at the commit pinned in `tools/wpt/WPT_COMMIT`. It is fetched by `tools/wpt/fetch-wpt.sh` into a local cache and is not committed. Result files under `testdata/wpt-results/` contain test file names only.
@@ -115,6 +162,10 @@ The MIT notice for each: "The above copyright notice and this permission notice 
 - `NotoSans-Bidi-Subset.ttf` is modified further: it merges the Noto Sans, Noto Sans Arabic and Noto Sans Hebrew subsets into one font.
 - SHA-256: `NotoSans-Bidi-Subset.ttf` 7e55e394…cbef520, `NotoSansArabic-Subset-Regular.ttf` dc004195…ce0cae1, `NotoSansHebrew-Subset-Regular.ttf` 89d6ab25…d1e898 (full values: `sha256sum testdata/fonts/*`).
 
+## Ahem (test use only)
+
+`testdata/fonts/Ahem.ttf` is the unmodified Ahem test font from web-platform-tests (`fonts/Ahem.ttf`), which is in the public domain. It is used by the line-height tests and is never part of any package.
+
 ## Variable font test files (test use only)
 
 `testdata/fonts/variable/newsreader/` and `testdata/fonts/variable/schibsted-grotesk/` hold three web-font files used by the variable-font tests, each folder with its family's OFL.txt; they are never part of any package.
@@ -124,6 +175,12 @@ The MIT notice for each: "The above copyright notice and this permission notice 
 - Modified: these are Latin subsets in WOFF2 as served for the web, not the upstream release files, and are kept only as test inputs.
 - SHA-256: `newsreader-latin-opsz-normal.woff2` 6e4f2958…ef401d101, `newsreader-latin-opsz-italic.woff2` 5dfcd10d…fc9597506, `schibsted-grotesk-latin-arrows-wght.woff2` 9e0c6062…df4004194 (full values: `sha256sum testdata/fonts/variable/*`).
 
+`testdata/fonts/variable/noto-sans/` holds one more variable font used by those tests, with its OFL.txt; it is never part of any package.
+
+- `NotoSans-Variable-Subset.ttf`: Noto Sans (variable `wdth` and `wght`), copyright 2022 The Noto Project Authors, <https://github.com/notofonts/latin-greek-cyrillic>, SIL Open Font License 1.1 (`OFL.txt` in that folder).
+- Modified: a subset of the upstream font with fewer glyphs, kept only as a test input.
+- SHA-256: 0d3fe0787b88bf4606b9a317a51dc02ad872cb5bd9151d93d3d324db9f1052f7.
+
 ## Sample style sheet
 
 `samples/InvoiceApp/wwwroot/css/app.css` is compiled by the Tailwind CSS v4.3.3 standalone CLI (MIT, Copyright (c) Tailwind Labs, Inc.,
@@ -132,7 +189,7 @@ header and is not part of any package.
 
 ## Files we wrote
 
-`tests/OneRender.Tests/Golden/*.png` are pictures our own rasterizer drew, which the tests compare against. `samples/InvoiceApp/wwwroot/img/logo.png` is the sample's fictional logo. The pages and templates under `testdata/` (`text-block`, `templates`, `tailwind/pages`, `forms`, `grid-lab`, `inline-lab`, `chrome-probes`, `interaction`, `game-ui`) are markup we wrote; `testdata/tailwind/pages` uses Tailwind, daisyUI and Flowbite class names only, and no compiled third-party CSS is committed except the sample style sheet above. `results/` holds measurements we produced. `testdata/raster/` holds reference captures of markup we wrote, taken with Chrome for Testing 156 run as a black box (`dpr-1.5-chrome.png`, a screenshot at device pixel ratio 1.5, `emoji-dpr-2-chrome.png`, a screenshot of colour emoji at device pixel ratio 2, and `chrome-line-metrics.tsv`, measured line positions); they are test data only and are not part of any package.
+`tests/OneRender.Tests/Golden/*.png` are pictures our own rasterizer drew, which the tests compare against. `samples/InvoiceApp/wwwroot/img/logo.png` is the sample's fictional logo. The pages and templates under `testdata/` (`text-block`, `templates`, `tailwind/pages`, `forms`, `grid-lab`, `inline-lab`, `chrome-probes`, `interaction`, `game-ui`) are markup we wrote; `testdata/tailwind/pages` uses Tailwind, daisyUI and Flowbite class names only, and no compiled third-party CSS is committed except the sample style sheet above. `results/` holds measurements we produced. `testdata/raster/` holds reference captures of markup we wrote, taken with Chrome for Testing 156 run as a black box (`dpr-1.5-chrome.png`, a screenshot at device pixel ratio 1.5, `emoji-dpr-2-chrome.png`, a screenshot of colour emoji at device pixel ratio 2, and `chrome-line-metrics.tsv`, measured line positions); they are test data only and are not part of any package. `docs/img/` (a page we wrote, drawn by this engine and by Chrome for Testing for the README), `testdata/scroll-controls/`, `testdata/spelling/`, `testdata/media/`, `testdata/resize/`, `testdata/bevel/`, `testdata/flex-nowrap/`, `testdata/rtl-controls/`, `testdata/kit-order-direction/` and `testdata/selection/chrome/` likewise hold reference screenshots of markup we wrote, taken with Chrome for Testing run as a black box; they are test data only and are not part of any package.
 
 ## Tools run on the test machine (not distributed)
 

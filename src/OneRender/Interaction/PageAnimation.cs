@@ -1,6 +1,7 @@
 using OneRender.Animation;
 using OneRender.Style;
 using RecursiveAI.OneHtml;
+using RecursiveAI.OneHtml.Mutation;
 
 namespace OneRender.Interaction;
 
@@ -62,6 +63,20 @@ public sealed class PageAnimation
     /// <summary>The generated box of <see cref="Target"/> the effect targets: <c>::before</c> or <c>::after</c>, or <see cref="PseudoElementTarget.None"/> for the element itself.</summary>
     public PseudoElementTarget PseudoElement => InteractivePage.PseudoOf(_core);
 
+    /// <summary>
+    /// The element of the mutable document the effect targets, also while it is not in the document and <see cref="Target"/> is therefore the
+    /// null node. The null node for an effect without a target, for an element that was released, and for pages of no mutable document.
+    /// Reading it does not bring the page up to date for an animation made since the last update or one whose element is not in the document.
+    /// </summary>
+    public MutableNode TargetElement => _page.TargetElementOf(_core);
+
+    /// <summary><see cref="SetTarget"/> for an element of the mutable document, which need not be in the document: the animation applies once it is.</summary>
+    /// <param name="target">An element of the page's mutable document, or the null node for no target.</param>
+    /// <param name="pseudo">Which of its boxes.</param>
+    /// <exception cref="ArgumentException">The node is not an element of the page's mutable document, or this is a CSS animation or transition.</exception>
+    /// <exception cref="InvalidOperationException">The page follows no mutable document.</exception>
+    public void SetTargetElement(MutableNode target, PseudoElementTarget pseudo = PseudoElementTarget.None) => _page.SetAnimationTargetElement(_core, target, pseudo);
+
     /// <summary>Sets the element and generated box the effect targets, as <c>effect.target</c> and <c>effect.pseudoElement</c> do together (Web Animations 1 section 6.1.3). Script animations only.</summary>
     /// <param name="target">The element; the null node leaves the animation without a target.</param>
     /// <param name="pseudo">The generated box of the element, or <see cref="PseudoElementTarget.None"/>.</param>
@@ -90,13 +105,13 @@ public sealed class PageAnimation
     {
         get
         {
-            _page.PrepareAnimationOperation();
+            _page.PrepareTimingRead(_core);
             return _core.CurrentTime;
         }
 
         set
         {
-            _page.PrepareAnimationOperation();
+            _page.PrepareAnimationOperation(_core);
             _core.SetCurrentTime(value);
             _page.AnimationChanged(_core);
         }
@@ -108,7 +123,7 @@ public sealed class PageAnimation
         get => _core.StartTime;
         set
         {
-            _page.PrepareAnimationOperation();
+            _page.PrepareAnimationOperation(_core);
             bool paused = _core.PlayState == PlayStateKind.Paused;
             _core.SetStartTime(value);
             if (paused != (_core.PlayState == PlayStateKind.Paused))
@@ -132,7 +147,7 @@ public sealed class PageAnimation
                 throw new ArgumentException("The playback rate must be a finite number.", nameof(value));
             }
 
-            _page.PrepareAnimationOperation();
+            _page.PrepareAnimationOperation(_core);
             _core.SetPlaybackRate(value);
             _page.AnimationChanged(_core);
         }
@@ -146,7 +161,7 @@ public sealed class PageAnimation
     {
         get
         {
-            _page.PrepareAnimationOperation();
+            _page.PrepareTimingRead(_core);
             return (AnimationPlayState)(byte)_core.PlayState;
         }
     }
@@ -170,7 +185,7 @@ public sealed class PageAnimation
     /// <exception cref="AnimationStateException">The rate is negative and the effect's end infinite.</exception>
     public void Play()
     {
-        _page.PrepareAnimationOperation();
+        _page.PrepareAnimationOperation(_core);
         _core.Play(true);
         OverridePlayState();
         _page.AnimationChanged(_core);
@@ -180,7 +195,7 @@ public sealed class PageAnimation
     /// <exception cref="AnimationStateException">The current time is unresolved, the rate negative and the effect's end infinite.</exception>
     public void Pause()
     {
-        _page.PrepareAnimationOperation();
+        _page.PrepareAnimationOperation(_core);
         _core.Pause();
         OverridePlayState();
         _page.AnimationChanged(_core);
@@ -190,7 +205,7 @@ public sealed class PageAnimation
     /// <exception cref="AnimationStateException">The effect's end is infinite and the animation would have to start from it.</exception>
     public void Reverse()
     {
-        _page.PrepareAnimationOperation();
+        _page.PrepareAnimationOperation(_core);
         bool paused = _core.PlayState == PlayStateKind.Paused;
         _core.Reverse();
         if (paused != (_core.PlayState == PlayStateKind.Paused))
@@ -207,7 +222,7 @@ public sealed class PageAnimation
     /// <exception cref="AnimationStateException">The rate is 0, or positive and the effect's end infinite (for example infinite iterations).</exception>
     public void Finish()
     {
-        _page.PrepareAnimationOperation();
+        _page.PrepareAnimationOperation(_core);
         _core.Finish();
         _page.AnimationChanged(_core);
     }
@@ -215,7 +230,7 @@ public sealed class PageAnimation
     /// <summary>Cancels the animation: its current time becomes unresolved, its effect stops applying and a <c>cancel</c> notification is queued (§4.4.14).</summary>
     public void Cancel()
     {
-        _page.PrepareAnimationOperation();
+        _page.PrepareAnimationOperation(_core);
         _page.CancelAnimation(_core);
     }
 
@@ -229,7 +244,7 @@ public sealed class PageAnimation
             throw new ArgumentException("The playback rate must be a finite number.", nameof(rate));
         }
 
-        _page.PrepareAnimationOperation();
+        _page.PrepareAnimationOperation(_core);
         _core.UpdatePlaybackRate(rate);
         _page.AnimationChanged(_core);
     }
@@ -237,7 +252,7 @@ public sealed class PageAnimation
     /// <summary>Keeps the animation although later animations replace it (§5.5, <c>persist()</c>); an animation that was removed applies again.</summary>
     public void Persist()
     {
-        _page.PrepareAnimationOperation();
+        _page.PrepareAnimationOperation(_core);
         _core.Replace = ReplaceStateKind.Persisted;
         _core.ReplaceScanned = true;
         _page.AnimationChanged(_core);
@@ -260,7 +275,7 @@ public sealed class PageAnimation
         {
             if (Instance is { IsScript: true } a && a.Composite != value)
             {
-                _page.PrepareAnimationOperation();
+                _page.PrepareAnimationOperation(_core);
                 a.Composite = value;
                 _page.RebuildScriptEffect(a);
             }
@@ -287,14 +302,14 @@ public sealed class PageAnimation
     public void SetTiming(AnimationTiming timing)
     {
         ArgumentNullException.ThrowIfNull(timing);
-        _page.PrepareAnimationOperation();
+        _page.PrepareAnimationOperation(_core);
         _page.SetAnimationTiming(_core, timing);
     }
 
     /// <summary>The timing with defaults resolved and the effect's current progress (<c>getComputedTiming()</c>).</summary>
     public ComputedAnimationTiming GetComputedTiming()
     {
-        _page.PrepareAnimationOperation();
+        _page.PrepareTimingRead(_core);
         return InteractivePage.ComputedTimingOf(_core);
     }
 
@@ -312,7 +327,7 @@ public sealed class PageAnimation
             throw new ArgumentException("The keyframes of a CSS animation or transition belong to the style sheet.", nameof(keyframes));
         }
 
-        _page.PrepareAnimationOperation();
+        _page.PrepareAnimationOperation(_core);
         _page.SetScriptKeyframes(a, keyframes);
     }
 }

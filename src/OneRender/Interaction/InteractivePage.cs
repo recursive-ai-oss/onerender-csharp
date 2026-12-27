@@ -64,6 +64,7 @@ public sealed partial class InteractivePage : IDisposable
 
         HookTopLayer();
         InitEvents();
+        _fontFaces = []; // the faces the document starts with are changes too: each is added, with the status layout gave it
         NoteFontFaces();
         ResnapAll(0); // CSS Scroll Snap 1 §4.1.2: the first layout snaps
     }
@@ -83,6 +84,8 @@ public sealed partial class InteractivePage : IDisposable
         styles = page.ContainerStyles ?? styles;
         var created = new InteractivePage(page, styles, options, interaction);
         created._motionNow = interaction.AnimationStartTime;
+        created.ApplyInitialScrollTargets();
+        created.SyncScrollControlsAtFlush(cancellationToken);
         // Events of the first frame (animationstart, transitionrun) stay queued until the first Advance, so listeners added after Create see them.
         return created;
     }
@@ -93,6 +96,11 @@ public sealed partial class InteractivePage : IDisposable
         get
         {
             FlushPending();
+            if (_spellViewStale)
+            {
+                RefreshSpellingView();
+            }
+
             return _page;
         }
     }
@@ -152,7 +160,14 @@ public sealed partial class InteractivePage : IDisposable
     public CursorInfo GetCursor(double x, double y)
     {
         FlushPending();
-        return _hits.CursorAt(x, y);
+        CursorInfo info = _hits.CursorAt(x, y);
+        // Over a resize handle the cursor says so, unless the author chose one (CSS UI 4 §5.1: the user agent's own cursors fill in for auto).
+        if (info.Kind is CursorKind.Auto or CursorKind.Default or CursorKind.Text && IsOverResizeHandle(x, y))
+        {
+            return new CursorInfo(CursorKind.SeResize, null, false, 0, 0);
+        }
+
+        return info;
     }
 
     /// <summary>CSSOM View queries for the current page.</summary>
@@ -190,8 +205,17 @@ public sealed partial class InteractivePage : IDisposable
     /// <summary>The element being pressed, or the null node.</summary>
     public Node ActiveElement => _active;
 
-    /// <summary>The focused element, or the null node.</summary>
-    public Node FocusedElement => _focused;
+    /// <summary>
+    /// The focused element, or the null node. While <c>blur</c> and <c>focusout</c> run the old element has already lost focus and the new one is
+    /// not yet designated (HTML §6.6.4 focus update steps), so this is the null node there.
+    /// </summary>
+    public Node FocusedElement => _focusLeaving ? default : _focused;
+
+    // True from the old element losing the focus until the new one is designated, so listeners of blur and focusout see nothing focused.
+    internal bool _focusLeaving;
+
+    // True while the page moves the focus to an element the document has not designated yet.
+    internal bool _focusPending;
 
     /// <summary>The topmost element at a viewport point (<c>document.elementFromPoint</c>).</summary>
     /// <param name="x">Viewport x in CSS px.</param>
@@ -255,7 +279,7 @@ public sealed partial class InteractivePage : IDisposable
 
     /// <summary>
     /// <c>elementFromPoint</c> through nested documents: when the topmost element at the point is an <c>iframe</c>, <c>object</c> or <c>embed</c>
-    /// showing an HTML document, the deepest element of that document under the point (through frames inside frames, to a depth of 4).
+    /// showing an HTML document, the deepest element of that document under the point (through frames inside frames, to a depth of 10).
     /// </summary>
     /// <param name="x">Viewport x in CSS px.</param>
     /// <param name="y">Viewport y in CSS px.</param>
@@ -273,7 +297,7 @@ public sealed partial class InteractivePage : IDisposable
         }
 
         NestedFrames frames = _page.NestedFrames;
-        for (int depth = 0; depth < 4; depth++)
+        for (int depth = 0; depth < NestedFrames.MaxHostDepth; depth++)
         {
             StyledNode el = cur.Element;
             Fragment f = cur.Fragment;
@@ -359,7 +383,8 @@ public sealed partial class InteractivePage : IDisposable
         return !node.IsNull;
     }
 
-    private readonly HitResult[] _hitBuffer = new HitResult[HitBufferSize];
+    private HitResult[]? _hitStore; // made by the first hit test
+    private HitResult[] _hitBuffer => _hitStore ??= new HitResult[HitBufferSize];
     private const int HitBufferSize = 256;
 
     private HitTester NewHitTester(HtmlPage page)
@@ -383,6 +408,9 @@ public sealed partial class InteractivePage : IDisposable
     private Node _appliedActive;
     private Node _appliedFocus;
     private bool _appliedFocusVisible;
+
+    // The container's own ring shows only while no scroll part (a button or marker it generated) has the keyboard focus.
+    private bool FocusRingVisible => _focusVisible && _focusPartKey < 0;
     private bool _statesDirty;
 
     private ElementStateChange[] _changes = new ElementStateChange[16];
@@ -530,6 +558,8 @@ public sealed partial class InteractivePage : IDisposable
         return default;
     }
 
+    private int[] _stateRoots = [];
+
     private InputOutcome FlushStatesCore(CancellationToken ct)
     {
         if (!_statesDirty)
@@ -547,7 +577,7 @@ public sealed partial class InteractivePage : IDisposable
         _appliedHover = FreshState(_appliedHover);
         _appliedActive = FreshState(_appliedActive);
         _appliedFocus = FreshState(_appliedFocus);
-        if (_appliedHover.Equals(_hovered) && _appliedActive.Equals(_active) && _appliedFocus.Equals(_focused) && _appliedFocusVisible == _focusVisible)
+        if (_appliedHover.Equals(_hovered) && _appliedActive.Equals(_active) && _appliedFocus.Equals(_focused) && _appliedFocusVisible == FocusRingVisible)
         {
             return InputOutcome.None;
         }
@@ -567,7 +597,7 @@ public sealed partial class InteractivePage : IDisposable
 
         // The cascade belongs to the latest edited snapshot (see SetTextContent), so it names that snapshot's nodes. Only the parts that
         // moved are named; the live cascade restyles from them without allocating.
-        FocusSource source = _focusVisible || _focusReason == FocusReason.Keyboard ? FocusSource.Keyboard : FocusSource.PointingDevice;
+        FocusSource source = _focusPartKey >= 0 ? FocusSource.PointingDevice : (FocusRingVisible || _focusReason == FocusReason.Keyboard ? FocusSource.Keyboard : FocusSource.PointingDevice);
         HtmlStateChange change = default;
         if (!_appliedHover.Equals(_hovered))
         {
@@ -579,18 +609,18 @@ public sealed partial class InteractivePage : IDisposable
             change = change.WithActive(InSnapshot(_active));
         }
 
-        if (!_appliedFocus.Equals(_focused) || _appliedFocusVisible != _focusVisible)
+        if (!_appliedFocus.Equals(_focused) || _appliedFocusVisible != FocusRingVisible)
         {
             change = change.WithFocus(InSnapshot(_focused), source);
             // The styled tree records which element has focus and whether it shows the ring, so a reader of the tree's states sees them.
             MirrorFocusState(_appliedFocus, false, false);
-            MirrorFocusState(_focused, true, _focusVisible);
+            MirrorFocusState(_focused, true, FocusRingVisible);
         }
 
         _appliedHover = _hovered;
         _appliedActive = _active;
         _appliedFocus = _focused;
-        _appliedFocusVisible = _focusVisible;
+        _appliedFocusVisible = FocusRingVisible;
         LiveDocumentStyles live = EnsureLive();
         live.ApplyState(change);
         _viewStale = true;
@@ -607,7 +637,24 @@ public sealed partial class InteractivePage : IDisposable
 
         if (live.ChangedElementCount > 0 || live.HasInteractivePseudoElementRules)
         {
-            outcome |= ShowStyles(new StyleSource(live), live.ChangedElementIndices, false, false, -1, null, ct);
+            // Rules for ::before and the like that read a state can move boxes the cascade does not list: they are looked for around these elements.
+            ReadOnlySpan<int> roots = default;
+            if (live.HasInteractivePseudoElementRules)
+            {
+                if (_stateRoots.Length < _changeCount)
+                {
+                    _stateRoots = new int[_changes.Length];
+                }
+
+                for (int i = 0; i < _changeCount; i++)
+                {
+                    _stateRoots[i] = _changes[i].Element.Index;
+                }
+
+                roots = new ReadOnlySpan<int>(_stateRoots, 0, _changeCount);
+            }
+
+            outcome |= ShowStyles(new StyleSource(live), live.ChangedElementIndices, false, false, -1, null, ct, stateRoots: roots);
         }
 
         return outcome;
@@ -618,26 +665,28 @@ public sealed partial class InteractivePage : IDisposable
     private InputOutcome ShowStyles(DocumentStyles styles, bool all, bool edit, int textElement, string? text, CancellationToken ct, bool rebuild = false) =>
         ShowStyles(new StyleSource(styles), all ? [] : [.. styles.ChangedElements], all, edit, textElement, text, ct, rebuild);
 
-    private InputOutcome ShowStyles(StyleSource styles, ReadOnlySpan<int> changed, bool all, bool edit, int textElement, string? text, CancellationToken ct, bool rebuild = false)
+    private InputOutcome ShowStyles(StyleSource styles, ReadOnlySpan<int> changed, bool all, bool edit, int textElement, string? text, CancellationToken ct, bool rebuild = false, ReadOnlySpan<int> stateRoots = default)
     {
         _motionNow = Math.Max(_motionNow, _lastTime);
-        if (!rebuild && !DisableInPlaceRestyle && _page.CanRestyleInPlace && _page.TryRestyle(styles, changed, all, ct, _motionNow, edit, textElement, text))
+        if (!rebuild && !DisableInPlaceRestyle && _page.CanRestyleInPlace && _page.TryRestyle(styles, changed, all, ct, _motionNow, edit, textElement, text, stateRoots: stateRoots))
         {
-            // The page object stays; its trees were updated in place, so the hit tester reads the new fragments.
-            _hits.Rebuild();
+            // The page object stays; its trees were updated in place, so the hit tester reads the new fragments. A restyle that changed only what
+            // paint reads (a background on :hover) left every fragment where it was, and the index with it, unless the stacking order moved.
+            if (_page.LastRestyleRelaid)
+            {
+                _hits.Invalidate();
+            }
+            else
+            {
+                _hits.StylesMoved();
+            }
         }
         else
         {
-            HtmlPage before = _page;
-            _page = _page.Rebuild(_live is not null ? CurrentView() : styles.ToSnapshot(), ct, _motionNow);
-            if (edit)
-            {
-                // Scroll positions follow their elements into the new tree.
-                _page.Scroll.Remap(before.Styled, _page.Styled);
-            }
-
+            _page = Rebuilt(_page, _live is not null ? CurrentView() : styles.ToSnapshot(), edit ? "edit" : "state change", ct);
             _hits = NewHitTester(_page);
             _queries = new LayoutQueries(_page, _hits, this);
+            CarryPartFocusRing();
         }
 
         SettleContainers(ct);
@@ -656,13 +705,11 @@ public sealed partial class InteractivePage : IDisposable
         _motionNow = Math.Max(_motionNow, _lastTime);
         if (!DisableInPlaceRestyle && _page.CanRestyleInPlace && _page.TryApplyText(sourceIndex, text, ct))
         {
-            _hits.Rebuild();
+            _hits.RebuildAfterSplice();
         }
         else
         {
-            HtmlPage before = _page;
-            _page = _page.Rebuild(CurrentView(), ct, _motionNow);
-            _page.Scroll.Remap(before.Styled, _page.Styled);
+            _page = Rebuilt(_page, CurrentView(), "text change", ct);
             _hits = NewHitTester(_page);
             _queries = new LayoutQueries(_page, _hits, this);
         }
@@ -685,7 +732,7 @@ public sealed partial class InteractivePage : IDisposable
 
             _mark[idx] = _markStamp;
             ElementStates before = StatesOf(e, _appliedHover, _appliedActive, _appliedFocus, _appliedFocusVisible);
-            ElementStates after = StatesOf(e, _hovered, _active, _focused, _focusVisible);
+            ElementStates after = StatesOf(e, _hovered, _active, _focused, FocusRingVisible);
             if (before != after)
             {
                 if (_changeCount == _changes.Length)

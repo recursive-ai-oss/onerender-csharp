@@ -1396,7 +1396,7 @@ public sealed partial class BlockLayoutEngine
         bool first = it.Baseline, opp = it.Opp;
         bool atStart = first != opp;
         it.BEdge = (byte)(atStart ? 1 : 2);
-        slot = (((first ? 0 : 1) + (opp ? 2 : 0)) * stride) + track;
+        slot = ((atStart ? 0 : 1) * stride) + track;
         double synth = SynthesizedBaseline(_boxes.Make(it.Box).Values.Frame, it.MeasH);
         double bl = first ? (double.IsNaN(it.MeasBase) ? synth : it.MeasBase) : (double.IsNaN(it.MeasLastBase) ? synth : it.MeasLastBase);
         return atStart ? it.ES1 + it.MT + bl : it.MeasH - bl + it.MB + it.EE1;
@@ -1817,6 +1817,9 @@ public sealed partial class BlockLayoutEngine
         return false;
     }
 
+    /// <summary>The first baseline of a lane item from its border box top: its own, or for a subgrid the baseline of its first row (Grid 2 §11.6).</summary>
+    private double LaneItemBaseline(GridLevel L, in GItem it) => it.Child >= 0 ? GridFirstBaseline(L, it.Child, 1) : _out.BaselineOf(it.Frag);
+
     /// <summary>Grid 3 §6.5: the first baseline set is the highest alignment baseline among the items placed first in each track.</summary>
     private double LanesFirstBaseline(GridLevel L, int first, int n, int tracks)
     {
@@ -1830,7 +1833,7 @@ public sealed partial class BlockLayoutEngine
         {
             ref GItem it = ref L.Item[first + i];
             // An item with no baseline of its own (an empty flex container, say) gives its track none; the next item in the track does.
-            if (it.Frag < 0 || double.IsNaN(_out.BaselineOf(it.Frag)))
+            if (it.Frag < 0 || double.IsNaN(LaneItemBaseline(L, in it)))
             {
                 continue;
             }
@@ -1859,7 +1862,7 @@ public sealed partial class BlockLayoutEngine
                 continue;
             }
 
-            double baseline = _out.BaselineOf(it.Frag);
+            double baseline = LaneItemBaseline(L, in it);
             Rect bb = _out.BorderBoxOf(it.Frag);
             if (double.IsNaN(baseline))
             {

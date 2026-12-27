@@ -1,0 +1,1839 @@
+{
+ "chrome": "Chrome/149.0.7827.155",
+ "scenarios": [
+  {
+   "name": "show-default-escape",
+   "html": "<!doctype html><html><body style=\"margin:0\"><button id=b style=\"position:absolute;left:600px;top:500px\">b</button><dialog id=d1  style=\"width:150px;height:80px;\"><button>x</button></dialog></body></html>",
+   "steps": [
+    "show:#d1",
+    "esc",
+    "esc"
+   ],
+   "result": [
+    {
+     "step": "show:#d1",
+     "events": "beforetoggle@d1:open toggle@d1:open",
+     "open": "d1"
+    },
+    {
+     "step": "esc",
+     "events": "",
+     "open": "d1"
+    },
+    {
+     "step": "esc",
+     "events": "",
+     "open": "d1"
+    }
+   ]
+  },
+  {
+   "name": "show-default-outside-click",
+   "html": "<!doctype html><html><body style=\"margin:0\"><button id=b style=\"position:absolute;left:600px;top:500px\">b</button><dialog id=d1  style=\"width:150px;height:80px;\"><button>x</button></dialog></body></html>",
+   "steps": [
+    "show:#d1",
+    "click:5,300",
+    "click:#d1 button",
+    "click:5,300"
+   ],
+   "result": [
+    {
+     "step": "show:#d1",
+     "events": "beforetoggle@d1:open toggle@d1:open",
+     "open": "d1"
+    },
+    {
+     "step": "click:5,300",
+     "events": "",
+     "open": "d1"
+    },
+    {
+     "step": "click:#d1 button",
+     "events": "",
+     "open": "d1"
+    },
+    {
+     "step": "click:5,300",
+     "events": "",
+     "open": "d1"
+    }
+   ]
+  },
+  {
+   "name": "modal-default-escape",
+   "html": "<!doctype html><html><body style=\"margin:0\"><button id=b style=\"position:absolute;left:600px;top:500px\">b</button><dialog id=d1  style=\"width:150px;height:80px;\"><button>x</button></dialog></body></html>",
+   "steps": [
+    "modal:#d1",
+    "esc",
+    "esc"
+   ],
+   "result": [
+    {
+     "step": "modal:#d1",
+     "events": "beforetoggle@d1:open toggle@d1:open",
+     "open": "d1"
+    },
+    {
+     "step": "esc",
+     "events": "cancel@d1 beforetoggle@d1:closed close@d1 toggle@d1:closed",
+     "open": ""
+    },
+    {
+     "step": "esc",
+     "events": "",
+     "open": ""
+    }
+   ]
+  },
+  {
+   "name": "modal-default-backdrop-click",
+   "html": "<!doctype html><html><body style=\"margin:0\"><button id=b style=\"position:absolute;left:600px;top:500px\">b</button><dialog id=d1  style=\"width:150px;height:80px;\"><button>x</button></dialog></body></html>",
+   "steps": [
+    "modal:#d1",
+    "click:#d1 button",
+    "click:5,300",
+    "click:5,300"
+   ],
+   "result": [
+    {
+     "step": "modal:#d1",
+     "events": "beforetoggle@d1:open toggle@d1:open",
+     "open": "d1"
+    },
+    {
+     "step": "click:#d1 button",
+     "events": "",
+     "open": "d1"
+    },
+    {
+     "step": "click:5,300",
+     "events": "",
+     "open": "d1"
+    },
+    {
+     "step": "click:5,300",
+     "events": "",
+     "open": "d1"
+    }
+   ]
+  },
+  {
+   "name": "show-none-escape",
+   "html": "<!doctype html><html><body style=\"margin:0\"><button id=b style=\"position:absolute;left:600px;top:500px\">b</button><dialog id=d1 closedby=none style=\"width:150px;height:80px;\"><button>x</button></dialog></body></html>",
+   "steps": [
+    "show:#d1",
+    "esc",
+    "esc"
+   ],
+   "result": [
+    {
+     "step": "show:#d1",
+     "events": "beforetoggle@d1:open toggle@d1:open",
+     "open": "d1"
+    },
+    {
+     "step": "esc",
+     "events": "",
+     "open": "d1"
+    },
+    {
+     "step": "esc",
+     "events": "",
+     "open": "d1"
+    }
+   ]
+  },
+  {
+   "name": "show-none-outside-click",
+   "html": "<!doctype html><html><body style=\"margin:0\"><button id=b style=\"position:absolute;left:600px;top:500px\">b</button><dialog id=d1 closedby=none style=\"width:150px;height:80px;\"><button>x</button></dialog></body></html>",
+   "steps": [
+    "show:#d1",
+    "click:5,300",
+    "click:#d1 button",
+    "click:5,300"
+   ],
+   "result": [
+    {
+     "step": "show:#d1",
+     "events": "beforetoggle@d1:open toggle@d1:open",
+     "open": "d1"
+    },
+    {
+     "step": "click:5,300",
+     "events": "",
+     "open": "d1"
+    },
+    {
+     "step": "click:#d1 button",
+     "events": "",
+     "open": "d1"
+    },
+    {
+     "step": "click:5,300",
+     "events": "",
+     "open": "d1"
+    }
+   ]
+  },
+  {
+   "name": "modal-none-escape",
+   "html": "<!doctype html><html><body style=\"margin:0\"><button id=b style=\"position:absolute;left:600px;top:500px\">b</button><dialog id=d1 closedby=none style=\"width:150px;height:80px;\"><button>x</button></dialog></body></html>",
+   "steps": [
+    "modal:#d1",
+    "esc",
+    "esc"
+   ],
+   "result": [
+    {
+     "step": "modal:#d1",
+     "events": "beforetoggle@d1:open toggle@d1:open",
+     "open": "d1"
+    },
+    {
+     "step": "esc",
+     "events": "",
+     "open": "d1"
+    },
+    {
+     "step": "esc",
+     "events": "",
+     "open": "d1"
+    }
+   ]
+  },
+  {
+   "name": "modal-none-backdrop-click",
+   "html": "<!doctype html><html><body style=\"margin:0\"><button id=b style=\"position:absolute;left:600px;top:500px\">b</button><dialog id=d1 closedby=none style=\"width:150px;height:80px;\"><button>x</button></dialog></body></html>",
+   "steps": [
+    "modal:#d1",
+    "click:#d1 button",
+    "click:5,300",
+    "click:5,300"
+   ],
+   "result": [
+    {
+     "step": "modal:#d1",
+     "events": "beforetoggle@d1:open toggle@d1:open",
+     "open": "d1"
+    },
+    {
+     "step": "click:#d1 button",
+     "events": "",
+     "open": "d1"
+    },
+    {
+     "step": "click:5,300",
+     "events": "",
+     "open": "d1"
+    },
+    {
+     "step": "click:5,300",
+     "events": "",
+     "open": "d1"
+    }
+   ]
+  },
+  {
+   "name": "show-closerequest-escape",
+   "html": "<!doctype html><html><body style=\"margin:0\"><button id=b style=\"position:absolute;left:600px;top:500px\">b</button><dialog id=d1 closedby=closerequest style=\"width:150px;height:80px;\"><button>x</button></dialog></body></html>",
+   "steps": [
+    "show:#d1",
+    "esc",
+    "esc"
+   ],
+   "result": [
+    {
+     "step": "show:#d1",
+     "events": "beforetoggle@d1:open toggle@d1:open",
+     "open": "d1"
+    },
+    {
+     "step": "esc",
+     "events": "cancel@d1 beforetoggle@d1:closed close@d1 toggle@d1:closed",
+     "open": ""
+    },
+    {
+     "step": "esc",
+     "events": "",
+     "open": ""
+    }
+   ]
+  },
+  {
+   "name": "show-closerequest-outside-click",
+   "html": "<!doctype html><html><body style=\"margin:0\"><button id=b style=\"position:absolute;left:600px;top:500px\">b</button><dialog id=d1 closedby=closerequest style=\"width:150px;height:80px;\"><button>x</button></dialog></body></html>",
+   "steps": [
+    "show:#d1",
+    "click:5,300",
+    "click:#d1 button",
+    "click:5,300"
+   ],
+   "result": [
+    {
+     "step": "show:#d1",
+     "events": "beforetoggle@d1:open toggle@d1:open",
+     "open": "d1"
+    },
+    {
+     "step": "click:5,300",
+     "events": "",
+     "open": "d1"
+    },
+    {
+     "step": "click:#d1 button",
+     "events": "",
+     "open": "d1"
+    },
+    {
+     "step": "click:5,300",
+     "events": "",
+     "open": "d1"
+    }
+   ]
+  },
+  {
+   "name": "modal-closerequest-escape",
+   "html": "<!doctype html><html><body style=\"margin:0\"><button id=b style=\"position:absolute;left:600px;top:500px\">b</button><dialog id=d1 closedby=closerequest style=\"width:150px;height:80px;\"><button>x</button></dialog></body></html>",
+   "steps": [
+    "modal:#d1",
+    "esc",
+    "esc"
+   ],
+   "result": [
+    {
+     "step": "modal:#d1",
+     "events": "beforetoggle@d1:open toggle@d1:open",
+     "open": "d1"
+    },
+    {
+     "step": "esc",
+     "events": "cancel@d1 beforetoggle@d1:closed close@d1 toggle@d1:closed",
+     "open": ""
+    },
+    {
+     "step": "esc",
+     "events": "",
+     "open": ""
+    }
+   ]
+  },
+  {
+   "name": "modal-closerequest-backdrop-click",
+   "html": "<!doctype html><html><body style=\"margin:0\"><button id=b style=\"position:absolute;left:600px;top:500px\">b</button><dialog id=d1 closedby=closerequest style=\"width:150px;height:80px;\"><button>x</button></dialog></body></html>",
+   "steps": [
+    "modal:#d1",
+    "click:#d1 button",
+    "click:5,300",
+    "click:5,300"
+   ],
+   "result": [
+    {
+     "step": "modal:#d1",
+     "events": "beforetoggle@d1:open toggle@d1:open",
+     "open": "d1"
+    },
+    {
+     "step": "click:#d1 button",
+     "events": "",
+     "open": "d1"
+    },
+    {
+     "step": "click:5,300",
+     "events": "",
+     "open": "d1"
+    },
+    {
+     "step": "click:5,300",
+     "events": "",
+     "open": "d1"
+    }
+   ]
+  },
+  {
+   "name": "show-any-escape",
+   "html": "<!doctype html><html><body style=\"margin:0\"><button id=b style=\"position:absolute;left:600px;top:500px\">b</button><dialog id=d1 closedby=any style=\"width:150px;height:80px;\"><button>x</button></dialog></body></html>",
+   "steps": [
+    "show:#d1",
+    "esc",
+    "esc"
+   ],
+   "result": [
+    {
+     "step": "show:#d1",
+     "events": "beforetoggle@d1:open toggle@d1:open",
+     "open": "d1"
+    },
+    {
+     "step": "esc",
+     "events": "cancel@d1 beforetoggle@d1:closed close@d1 toggle@d1:closed",
+     "open": ""
+    },
+    {
+     "step": "esc",
+     "events": "",
+     "open": ""
+    }
+   ]
+  },
+  {
+   "name": "show-any-outside-click",
+   "html": "<!doctype html><html><body style=\"margin:0\"><button id=b style=\"position:absolute;left:600px;top:500px\">b</button><dialog id=d1 closedby=any style=\"width:150px;height:80px;\"><button>x</button></dialog></body></html>",
+   "steps": [
+    "show:#d1",
+    "click:5,300",
+    "click:#d1 button",
+    "click:5,300"
+   ],
+   "result": [
+    {
+     "step": "show:#d1",
+     "events": "beforetoggle@d1:open toggle@d1:open",
+     "open": "d1"
+    },
+    {
+     "step": "click:5,300",
+     "events": "cancel@d1 beforetoggle@d1:closed close@d1 toggle@d1:closed",
+     "open": ""
+    },
+    {
+     "step": "click:#d1 button",
+     "events": "",
+     "open": ""
+    },
+    {
+     "step": "click:5,300",
+     "events": "",
+     "open": ""
+    }
+   ]
+  },
+  {
+   "name": "modal-any-escape",
+   "html": "<!doctype html><html><body style=\"margin:0\"><button id=b style=\"position:absolute;left:600px;top:500px\">b</button><dialog id=d1 closedby=any style=\"width:150px;height:80px;\"><button>x</button></dialog></body></html>",
+   "steps": [
+    "modal:#d1",
+    "esc",
+    "esc"
+   ],
+   "result": [
+    {
+     "step": "modal:#d1",
+     "events": "beforetoggle@d1:open toggle@d1:open",
+     "open": "d1"
+    },
+    {
+     "step": "esc",
+     "events": "cancel@d1 beforetoggle@d1:closed close@d1 toggle@d1:closed",
+     "open": ""
+    },
+    {
+     "step": "esc",
+     "events": "",
+     "open": ""
+    }
+   ]
+  },
+  {
+   "name": "modal-any-backdrop-click",
+   "html": "<!doctype html><html><body style=\"margin:0\"><button id=b style=\"position:absolute;left:600px;top:500px\">b</button><dialog id=d1 closedby=any style=\"width:150px;height:80px;\"><button>x</button></dialog></body></html>",
+   "steps": [
+    "modal:#d1",
+    "click:#d1 button",
+    "click:5,300",
+    "click:5,300"
+   ],
+   "result": [
+    {
+     "step": "modal:#d1",
+     "events": "beforetoggle@d1:open toggle@d1:open",
+     "open": "d1"
+    },
+    {
+     "step": "click:#d1 button",
+     "events": "",
+     "open": "d1"
+    },
+    {
+     "step": "click:5,300",
+     "events": "cancel@d1 beforetoggle@d1:closed close@d1 toggle@d1:closed",
+     "open": ""
+    },
+    {
+     "step": "click:5,300",
+     "events": "",
+     "open": ""
+    }
+   ]
+  },
+  {
+   "name": "show-bogus-escape",
+   "html": "<!doctype html><html><body style=\"margin:0\"><button id=b style=\"position:absolute;left:600px;top:500px\">b</button><dialog id=d1 closedby=bogus style=\"width:150px;height:80px;\"><button>x</button></dialog></body></html>",
+   "steps": [
+    "show:#d1",
+    "esc",
+    "esc"
+   ],
+   "result": [
+    {
+     "step": "show:#d1",
+     "events": "beforetoggle@d1:open toggle@d1:open",
+     "open": "d1"
+    },
+    {
+     "step": "esc",
+     "events": "",
+     "open": "d1"
+    },
+    {
+     "step": "esc",
+     "events": "",
+     "open": "d1"
+    }
+   ]
+  },
+  {
+   "name": "show-bogus-outside-click",
+   "html": "<!doctype html><html><body style=\"margin:0\"><button id=b style=\"position:absolute;left:600px;top:500px\">b</button><dialog id=d1 closedby=bogus style=\"width:150px;height:80px;\"><button>x</button></dialog></body></html>",
+   "steps": [
+    "show:#d1",
+    "click:5,300",
+    "click:#d1 button",
+    "click:5,300"
+   ],
+   "result": [
+    {
+     "step": "show:#d1",
+     "events": "beforetoggle@d1:open toggle@d1:open",
+     "open": "d1"
+    },
+    {
+     "step": "click:5,300",
+     "events": "",
+     "open": "d1"
+    },
+    {
+     "step": "click:#d1 button",
+     "events": "",
+     "open": "d1"
+    },
+    {
+     "step": "click:5,300",
+     "events": "",
+     "open": "d1"
+    }
+   ]
+  },
+  {
+   "name": "modal-bogus-escape",
+   "html": "<!doctype html><html><body style=\"margin:0\"><button id=b style=\"position:absolute;left:600px;top:500px\">b</button><dialog id=d1 closedby=bogus style=\"width:150px;height:80px;\"><button>x</button></dialog></body></html>",
+   "steps": [
+    "modal:#d1",
+    "esc",
+    "esc"
+   ],
+   "result": [
+    {
+     "step": "modal:#d1",
+     "events": "beforetoggle@d1:open toggle@d1:open",
+     "open": "d1"
+    },
+    {
+     "step": "esc",
+     "events": "cancel@d1 beforetoggle@d1:closed close@d1 toggle@d1:closed",
+     "open": ""
+    },
+    {
+     "step": "esc",
+     "events": "",
+     "open": ""
+    }
+   ]
+  },
+  {
+   "name": "modal-bogus-backdrop-click",
+   "html": "<!doctype html><html><body style=\"margin:0\"><button id=b style=\"position:absolute;left:600px;top:500px\">b</button><dialog id=d1 closedby=bogus style=\"width:150px;height:80px;\"><button>x</button></dialog></body></html>",
+   "steps": [
+    "modal:#d1",
+    "click:#d1 button",
+    "click:5,300",
+    "click:5,300"
+   ],
+   "result": [
+    {
+     "step": "modal:#d1",
+     "events": "beforetoggle@d1:open toggle@d1:open",
+     "open": "d1"
+    },
+    {
+     "step": "click:#d1 button",
+     "events": "",
+     "open": "d1"
+    },
+    {
+     "step": "click:5,300",
+     "events": "",
+     "open": "d1"
+    },
+    {
+     "step": "click:5,300",
+     "events": "",
+     "open": "d1"
+    }
+   ]
+  },
+  {
+   "name": "modal-cancel-prevented",
+   "html": "<!doctype html><html><body style=\"margin:0\"><button id=b style=\"position:absolute;left:600px;top:500px\">b</button><dialog id=d1  style=\"width:150px;height:80px;\"><button>x</button></dialog></body></html>",
+   "steps": [
+    "modal:#d1",
+    "prevent:#d1",
+    "esc",
+    "esc",
+    "allow:#d1",
+    "esc"
+   ],
+   "result": [
+    {
+     "step": "modal:#d1",
+     "events": "beforetoggle@d1:open toggle@d1:open",
+     "open": "d1"
+    },
+    {
+     "step": "prevent:#d1",
+     "events": "",
+     "open": "d1"
+    },
+    {
+     "step": "esc",
+     "events": "cancel@d1",
+     "open": "d1"
+    },
+    {
+     "step": "esc",
+     "events": "cancel@d1",
+     "open": "d1"
+    },
+    {
+     "step": "allow:#d1",
+     "events": "",
+     "open": "d1"
+    },
+    {
+     "step": "esc",
+     "events": "cancel@d1 beforetoggle@d1:closed close@d1 toggle@d1:closed",
+     "open": ""
+    }
+   ]
+  },
+  {
+   "name": "show-cancel-prevented",
+   "html": "<!doctype html><html><body style=\"margin:0\"><button id=b style=\"position:absolute;left:600px;top:500px\">b</button><dialog id=d1 closedby=closerequest style=\"width:150px;height:80px;\"><button>x</button></dialog></body></html>",
+   "steps": [
+    "show:#d1",
+    "prevent:#d1",
+    "esc",
+    "allow:#d1",
+    "esc"
+   ],
+   "result": [
+    {
+     "step": "show:#d1",
+     "events": "beforetoggle@d1:open toggle@d1:open",
+     "open": "d1"
+    },
+    {
+     "step": "prevent:#d1",
+     "events": "",
+     "open": "d1"
+    },
+    {
+     "step": "esc",
+     "events": "cancel@d1",
+     "open": "d1"
+    },
+    {
+     "step": "allow:#d1",
+     "events": "",
+     "open": "d1"
+    },
+    {
+     "step": "esc",
+     "events": "cancel@d1 beforetoggle@d1:closed close@d1 toggle@d1:closed",
+     "open": ""
+    }
+   ]
+  },
+  {
+   "name": "popover-bare-escape",
+   "html": "<!doctype html><html><body style=\"margin:0\"><button id=b style=\"position:absolute;left:600px;top:500px\">b</button><div id=p1 popover style=\"width:100px;height:50px\">p1</div></body></html>",
+   "steps": [
+    "popover:#p1",
+    "esc",
+    "esc"
+   ],
+   "result": [
+    {
+     "step": "popover:#p1",
+     "events": "beforetoggle@p1:open toggle@p1:open",
+     "open": "p1"
+    },
+    {
+     "step": "esc",
+     "events": "beforetoggle@p1:closed toggle@p1:closed",
+     "open": ""
+    },
+    {
+     "step": "esc",
+     "events": "",
+     "open": ""
+    }
+   ]
+  },
+  {
+   "name": "popover-bare-outside-click",
+   "html": "<!doctype html><html><body style=\"margin:0\"><button id=b style=\"position:absolute;left:600px;top:500px\">b</button><div id=p1 popover style=\"width:100px;height:50px\">p1</div></body></html>",
+   "steps": [
+    "popover:#p1",
+    "click:#p1",
+    "click:5,300"
+   ],
+   "result": [
+    {
+     "step": "popover:#p1",
+     "events": "beforetoggle@p1:open toggle@p1:open",
+     "open": "p1"
+    },
+    {
+     "step": "click:#p1",
+     "events": "",
+     "open": "p1"
+    },
+    {
+     "step": "click:5,300",
+     "events": "beforetoggle@p1:closed toggle@p1:closed",
+     "open": ""
+    }
+   ]
+  },
+  {
+   "name": "popover-auto-escape",
+   "html": "<!doctype html><html><body style=\"margin:0\"><button id=b style=\"position:absolute;left:600px;top:500px\">b</button><div id=p1 popover=auto style=\"width:100px;height:50px\">p1</div></body></html>",
+   "steps": [
+    "popover:#p1",
+    "esc",
+    "esc"
+   ],
+   "result": [
+    {
+     "step": "popover:#p1",
+     "events": "beforetoggle@p1:open toggle@p1:open",
+     "open": "p1"
+    },
+    {
+     "step": "esc",
+     "events": "beforetoggle@p1:closed toggle@p1:closed",
+     "open": ""
+    },
+    {
+     "step": "esc",
+     "events": "",
+     "open": ""
+    }
+   ]
+  },
+  {
+   "name": "popover-auto-outside-click",
+   "html": "<!doctype html><html><body style=\"margin:0\"><button id=b style=\"position:absolute;left:600px;top:500px\">b</button><div id=p1 popover=auto style=\"width:100px;height:50px\">p1</div></body></html>",
+   "steps": [
+    "popover:#p1",
+    "click:#p1",
+    "click:5,300"
+   ],
+   "result": [
+    {
+     "step": "popover:#p1",
+     "events": "beforetoggle@p1:open toggle@p1:open",
+     "open": "p1"
+    },
+    {
+     "step": "click:#p1",
+     "events": "",
+     "open": "p1"
+    },
+    {
+     "step": "click:5,300",
+     "events": "beforetoggle@p1:closed toggle@p1:closed",
+     "open": ""
+    }
+   ]
+  },
+  {
+   "name": "popover-hint-escape",
+   "html": "<!doctype html><html><body style=\"margin:0\"><button id=b style=\"position:absolute;left:600px;top:500px\">b</button><div id=p1 popover=hint style=\"width:100px;height:50px\">p1</div></body></html>",
+   "steps": [
+    "popover:#p1",
+    "esc",
+    "esc"
+   ],
+   "result": [
+    {
+     "step": "popover:#p1",
+     "events": "beforetoggle@p1:open toggle@p1:open",
+     "open": "p1"
+    },
+    {
+     "step": "esc",
+     "events": "beforetoggle@p1:closed toggle@p1:closed",
+     "open": ""
+    },
+    {
+     "step": "esc",
+     "events": "",
+     "open": ""
+    }
+   ]
+  },
+  {
+   "name": "popover-hint-outside-click",
+   "html": "<!doctype html><html><body style=\"margin:0\"><button id=b style=\"position:absolute;left:600px;top:500px\">b</button><div id=p1 popover=hint style=\"width:100px;height:50px\">p1</div></body></html>",
+   "steps": [
+    "popover:#p1",
+    "click:#p1",
+    "click:5,300"
+   ],
+   "result": [
+    {
+     "step": "popover:#p1",
+     "events": "beforetoggle@p1:open toggle@p1:open",
+     "open": "p1"
+    },
+    {
+     "step": "click:#p1",
+     "events": "",
+     "open": "p1"
+    },
+    {
+     "step": "click:5,300",
+     "events": "beforetoggle@p1:closed toggle@p1:closed",
+     "open": ""
+    }
+   ]
+  },
+  {
+   "name": "popover-manual-escape",
+   "html": "<!doctype html><html><body style=\"margin:0\"><button id=b style=\"position:absolute;left:600px;top:500px\">b</button><div id=p1 popover=manual style=\"width:100px;height:50px\">p1</div></body></html>",
+   "steps": [
+    "popover:#p1",
+    "esc",
+    "esc"
+   ],
+   "result": [
+    {
+     "step": "popover:#p1",
+     "events": "beforetoggle@p1:open toggle@p1:open",
+     "open": "p1"
+    },
+    {
+     "step": "esc",
+     "events": "",
+     "open": "p1"
+    },
+    {
+     "step": "esc",
+     "events": "",
+     "open": "p1"
+    }
+   ]
+  },
+  {
+   "name": "popover-manual-outside-click",
+   "html": "<!doctype html><html><body style=\"margin:0\"><button id=b style=\"position:absolute;left:600px;top:500px\">b</button><div id=p1 popover=manual style=\"width:100px;height:50px\">p1</div></body></html>",
+   "steps": [
+    "popover:#p1",
+    "click:#p1",
+    "click:5,300"
+   ],
+   "result": [
+    {
+     "step": "popover:#p1",
+     "events": "beforetoggle@p1:open toggle@p1:open",
+     "open": "p1"
+    },
+    {
+     "step": "click:#p1",
+     "events": "",
+     "open": "p1"
+    },
+    {
+     "step": "click:5,300",
+     "events": "",
+     "open": "p1"
+    }
+   ]
+  },
+  {
+   "name": "popover-then-closerequest-dialog",
+   "html": "<!doctype html><html><body style=\"margin:0\"><button id=b style=\"position:absolute;left:600px;top:500px\">b</button><div id=p1 popover style=\"width:100px;height:50px\">p1</div><dialog id=d1 closedby=closerequest style=\"width:150px;height:80px;\"><button>x</button></dialog></body></html>",
+   "steps": [
+    "popover:#p1",
+    "show:#d1",
+    "esc",
+    "esc",
+    "esc"
+   ],
+   "result": [
+    {
+     "step": "popover:#p1",
+     "events": "beforetoggle@p1:open toggle@p1:open",
+     "open": "p1"
+    },
+    {
+     "step": "show:#d1",
+     "events": "beforetoggle@d1:open beforetoggle@p1:closed toggle@d1:open toggle@p1:closed",
+     "open": "d1"
+    },
+    {
+     "step": "esc",
+     "events": "cancel@d1 beforetoggle@d1:closed close@d1 toggle@d1:closed",
+     "open": ""
+    },
+    {
+     "step": "esc",
+     "events": "",
+     "open": ""
+    },
+    {
+     "step": "esc",
+     "events": "",
+     "open": ""
+    }
+   ]
+  },
+  {
+   "name": "closerequest-dialog-then-popover",
+   "html": "<!doctype html><html><body style=\"margin:0\"><button id=b style=\"position:absolute;left:600px;top:500px\">b</button><div id=p1 popover style=\"width:100px;height:50px\">p1</div><dialog id=d1 closedby=closerequest style=\"width:150px;height:80px;\"><button>x</button></dialog></body></html>",
+   "steps": [
+    "show:#d1",
+    "popover:#p1",
+    "esc",
+    "esc",
+    "esc"
+   ],
+   "result": [
+    {
+     "step": "show:#d1",
+     "events": "beforetoggle@d1:open toggle@d1:open",
+     "open": "d1"
+    },
+    {
+     "step": "popover:#p1",
+     "events": "beforetoggle@p1:open toggle@p1:open",
+     "open": "p1 d1"
+    },
+    {
+     "step": "esc",
+     "events": "beforetoggle@p1:closed toggle@p1:closed",
+     "open": "d1"
+    },
+    {
+     "step": "esc",
+     "events": "cancel@d1 beforetoggle@d1:closed close@d1 toggle@d1:closed",
+     "open": ""
+    },
+    {
+     "step": "esc",
+     "events": "",
+     "open": ""
+    }
+   ]
+  },
+  {
+   "name": "popover-then-plain-dialog",
+   "html": "<!doctype html><html><body style=\"margin:0\"><button id=b style=\"position:absolute;left:600px;top:500px\">b</button><div id=p1 popover style=\"width:100px;height:50px\">p1</div><dialog id=d1  style=\"width:150px;height:80px;\"><button>x</button></dialog></body></html>",
+   "steps": [
+    "popover:#p1",
+    "show:#d1",
+    "esc",
+    "esc"
+   ],
+   "result": [
+    {
+     "step": "popover:#p1",
+     "events": "beforetoggle@p1:open toggle@p1:open",
+     "open": "p1"
+    },
+    {
+     "step": "show:#d1",
+     "events": "beforetoggle@d1:open beforetoggle@p1:closed toggle@d1:open toggle@p1:closed",
+     "open": "d1"
+    },
+    {
+     "step": "esc",
+     "events": "",
+     "open": "d1"
+    },
+    {
+     "step": "esc",
+     "events": "",
+     "open": "d1"
+    }
+   ]
+  },
+  {
+   "name": "plain-dialog-then-popover",
+   "html": "<!doctype html><html><body style=\"margin:0\"><button id=b style=\"position:absolute;left:600px;top:500px\">b</button><div id=p1 popover style=\"width:100px;height:50px\">p1</div><dialog id=d1  style=\"width:150px;height:80px;\"><button>x</button></dialog></body></html>",
+   "steps": [
+    "show:#d1",
+    "popover:#p1",
+    "esc",
+    "esc"
+   ],
+   "result": [
+    {
+     "step": "show:#d1",
+     "events": "beforetoggle@d1:open toggle@d1:open",
+     "open": "d1"
+    },
+    {
+     "step": "popover:#p1",
+     "events": "beforetoggle@p1:open toggle@p1:open",
+     "open": "p1 d1"
+    },
+    {
+     "step": "esc",
+     "events": "beforetoggle@p1:closed toggle@p1:closed",
+     "open": "d1"
+    },
+    {
+     "step": "esc",
+     "events": "",
+     "open": "d1"
+    }
+   ]
+  },
+  {
+   "name": "popover-then-modal",
+   "html": "<!doctype html><html><body style=\"margin:0\"><button id=b style=\"position:absolute;left:600px;top:500px\">b</button><div id=p1 popover style=\"width:100px;height:50px\">p1</div><dialog id=d1  style=\"width:150px;height:80px;\"><button>x</button></dialog></body></html>",
+   "steps": [
+    "popover:#p1",
+    "modal:#d1",
+    "esc",
+    "esc"
+   ],
+   "result": [
+    {
+     "step": "popover:#p1",
+     "events": "beforetoggle@p1:open toggle@p1:open",
+     "open": "p1"
+    },
+    {
+     "step": "modal:#d1",
+     "events": "beforetoggle@d1:open beforetoggle@p1:closed toggle@d1:open toggle@p1:closed",
+     "open": "d1"
+    },
+    {
+     "step": "esc",
+     "events": "cancel@d1 beforetoggle@d1:closed close@d1 toggle@d1:closed",
+     "open": ""
+    },
+    {
+     "step": "esc",
+     "events": "",
+     "open": ""
+    }
+   ]
+  },
+  {
+   "name": "modal-then-popover",
+   "html": "<!doctype html><html><body style=\"margin:0\"><button id=b style=\"position:absolute;left:600px;top:500px\">b</button><div id=p1 popover style=\"width:100px;height:50px\">p1</div><dialog id=d1  style=\"width:150px;height:80px;\"><button>x</button></dialog></body></html>",
+   "steps": [
+    "modal:#d1",
+    "popover:#p1",
+    "esc",
+    "esc"
+   ],
+   "result": [
+    {
+     "step": "modal:#d1",
+     "events": "beforetoggle@d1:open toggle@d1:open",
+     "open": "d1"
+    },
+    {
+     "step": "popover:#p1",
+     "events": "beforetoggle@p1:open toggle@p1:open",
+     "open": "p1 d1"
+    },
+    {
+     "step": "esc",
+     "events": "beforetoggle@p1:closed toggle@p1:closed",
+     "open": "d1"
+    },
+    {
+     "step": "esc",
+     "events": "cancel@d1 beforetoggle@d1:closed close@d1 toggle@d1:closed",
+     "open": ""
+    }
+   ]
+  },
+  {
+   "name": "modal-none-then-popover",
+   "html": "<!doctype html><html><body style=\"margin:0\"><button id=b style=\"position:absolute;left:600px;top:500px\">b</button><div id=p1 popover style=\"width:100px;height:50px\">p1</div><dialog id=d1 closedby=none style=\"width:150px;height:80px;\"><button>x</button></dialog></body></html>",
+   "steps": [
+    "modal:#d1",
+    "popover:#p1",
+    "esc",
+    "esc",
+    "esc"
+   ],
+   "result": [
+    {
+     "step": "modal:#d1",
+     "events": "beforetoggle@d1:open toggle@d1:open",
+     "open": "d1"
+    },
+    {
+     "step": "popover:#p1",
+     "events": "beforetoggle@p1:open toggle@p1:open",
+     "open": "p1 d1"
+    },
+    {
+     "step": "esc",
+     "events": "beforetoggle@p1:closed toggle@p1:closed",
+     "open": "d1"
+    },
+    {
+     "step": "esc",
+     "events": "",
+     "open": "d1"
+    },
+    {
+     "step": "esc",
+     "events": "",
+     "open": "d1"
+    }
+   ]
+  },
+  {
+   "name": "modal-with-popover-inside",
+   "html": "<!doctype html><html><body style=\"margin:0\"><button id=b style=\"position:absolute;left:600px;top:500px\">b</button><dialog id=d1  style=\"width:150px;height:80px;\"><div id=p1 popover style=\"width:60px;height:30px\">p1</div></dialog></body></html>",
+   "steps": [
+    "modal:#d1",
+    "popover:#p1",
+    "esc",
+    "esc"
+   ],
+   "result": [
+    {
+     "step": "modal:#d1",
+     "events": "beforetoggle@d1:open toggle@d1:open",
+     "open": "d1"
+    },
+    {
+     "step": "popover:#p1",
+     "events": "beforetoggle@p1:open toggle@p1:open",
+     "open": "d1 p1"
+    },
+    {
+     "step": "esc",
+     "events": "beforetoggle@p1:closed toggle@p1:closed",
+     "open": "d1"
+    },
+    {
+     "step": "esc",
+     "events": "cancel@d1 beforetoggle@d1:closed close@d1 toggle@d1:closed",
+     "open": ""
+    }
+   ]
+  },
+  {
+   "name": "two-closerequest-dialogs",
+   "html": "<!doctype html><html><body style=\"margin:0\"><button id=b style=\"position:absolute;left:600px;top:500px\">b</button><dialog id=d1 closedby=closerequest style=\"width:150px;height:80px;\"><button>x</button></dialog><dialog id=d2 closedby=closerequest style=\"width:150px;height:80px;\"><button>x</button></dialog></body></html>",
+   "steps": [
+    "show:#d1",
+    "show:#d2",
+    "esc",
+    "esc",
+    "esc"
+   ],
+   "result": [
+    {
+     "step": "show:#d1",
+     "events": "beforetoggle@d1:open toggle@d1:open",
+     "open": "d1"
+    },
+    {
+     "step": "show:#d2",
+     "events": "beforetoggle@d2:open toggle@d2:open",
+     "open": "d1 d2"
+    },
+    {
+     "step": "esc",
+     "events": "cancel@d2 beforetoggle@d2:closed close@d2 toggle@d2:closed",
+     "open": "d1"
+    },
+    {
+     "step": "esc",
+     "events": "cancel@d1 beforetoggle@d1:closed close@d1 toggle@d1:closed",
+     "open": ""
+    },
+    {
+     "step": "esc",
+     "events": "",
+     "open": ""
+    }
+   ]
+  },
+  {
+   "name": "two-any-dialogs-outside-click",
+   "html": "<!doctype html><html><body style=\"margin:0\"><button id=b style=\"position:absolute;left:600px;top:500px\">b</button><dialog id=d1 closedby=any style=\"width:150px;height:80px;\"><button>x</button></dialog><dialog id=d2 closedby=any style=\"width:150px;height:80px;\"><button>x</button></dialog></body></html>",
+   "steps": [
+    "show:#d1",
+    "show:#d2",
+    "click:5,300",
+    "click:5,300"
+   ],
+   "result": [
+    {
+     "step": "show:#d1",
+     "events": "beforetoggle@d1:open toggle@d1:open",
+     "open": "d1"
+    },
+    {
+     "step": "show:#d2",
+     "events": "beforetoggle@d2:open toggle@d2:open",
+     "open": "d1 d2"
+    },
+    {
+     "step": "click:5,300",
+     "events": "cancel@d2 beforetoggle@d2:closed close@d2 toggle@d2:closed",
+     "open": "d1"
+    },
+    {
+     "step": "click:5,300",
+     "events": "cancel@d1 beforetoggle@d1:closed close@d1 toggle@d1:closed",
+     "open": ""
+    }
+   ]
+  },
+  {
+   "name": "any-dialog-and-popover-outside-click",
+   "html": "<!doctype html><html><body style=\"margin:0\"><button id=b style=\"position:absolute;left:600px;top:500px\">b</button><dialog id=d1 closedby=any style=\"width:150px;height:80px;\"><button>x</button></dialog><div id=p1 popover style=\"width:100px;height:50px\">p1</div></body></html>",
+   "steps": [
+    "show:#d1",
+    "popover:#p1",
+    "click:5,300",
+    "click:5,300"
+   ],
+   "result": [
+    {
+     "step": "show:#d1",
+     "events": "beforetoggle@d1:open toggle@d1:open",
+     "open": "d1"
+    },
+    {
+     "step": "popover:#p1",
+     "events": "beforetoggle@p1:open toggle@p1:open",
+     "open": "d1 p1"
+    },
+    {
+     "step": "click:5,300",
+     "events": "beforetoggle@p1:closed cancel@d1 beforetoggle@d1:closed close@d1 toggle@p1:closed toggle@d1:closed",
+     "open": ""
+    },
+    {
+     "step": "click:5,300",
+     "events": "",
+     "open": ""
+    }
+   ]
+  },
+  {
+   "name": "popover-and-any-dialog-outside-click",
+   "html": "<!doctype html><html><body style=\"margin:0\"><button id=b style=\"position:absolute;left:600px;top:500px\">b</button><dialog id=d1 closedby=any style=\"width:150px;height:80px;\"><button>x</button></dialog><div id=p1 popover style=\"width:100px;height:50px\">p1</div></body></html>",
+   "steps": [
+    "popover:#p1",
+    "show:#d1",
+    "click:5,300",
+    "click:5,300"
+   ],
+   "result": [
+    {
+     "step": "popover:#p1",
+     "events": "beforetoggle@p1:open toggle@p1:open",
+     "open": "p1"
+    },
+    {
+     "step": "show:#d1",
+     "events": "beforetoggle@d1:open beforetoggle@p1:closed toggle@d1:open toggle@p1:closed",
+     "open": "d1"
+    },
+    {
+     "step": "click:5,300",
+     "events": "cancel@d1 beforetoggle@d1:closed close@d1 toggle@d1:closed",
+     "open": ""
+    },
+    {
+     "step": "click:5,300",
+     "events": "",
+     "open": ""
+    }
+   ]
+  },
+  {
+   "name": "click-inside-lower-any-dialog",
+   "html": "<!doctype html><html><body style=\"margin:0\"><button id=b style=\"position:absolute;left:600px;top:500px\">b</button><dialog id=d1 closedby=any style=\"width:150px;height:80px;\"><button>x</button></dialog><dialog id=d2 closedby=any style=\"width:150px;height:80px;\"><button>y</button></dialog></body></html>",
+   "steps": [
+    "show:#d1",
+    "show:#d2",
+    "click:#d1 button",
+    "click:5,300"
+   ],
+   "result": [
+    {
+     "step": "show:#d1",
+     "events": "beforetoggle@d1:open toggle@d1:open",
+     "open": "d1"
+    },
+    {
+     "step": "show:#d2",
+     "events": "beforetoggle@d2:open toggle@d2:open",
+     "open": "d1 d2"
+    },
+    {
+     "step": "click:#d1 button",
+     "events": "",
+     "open": "d1 d2"
+    },
+    {
+     "step": "click:5,300",
+     "events": "cancel@d2 beforetoggle@d2:closed close@d2 toggle@d2:closed",
+     "open": "d1"
+    }
+   ]
+  },
+  {
+   "name": "modal-any-and-nonmodal-closerequest",
+   "html": "<!doctype html><html><body style=\"margin:0\"><button id=b style=\"position:absolute;left:600px;top:500px\">b</button><dialog id=d1 closedby=any style=\"width:150px;height:80px;\"><button>x</button></dialog><dialog id=d2 closedby=closerequest style=\"width:150px;height:80px;\"><button>x</button></dialog></body></html>",
+   "steps": [
+    "modal:#d1",
+    "show:#d2",
+    "esc",
+    "esc"
+   ],
+   "result": [
+    {
+     "step": "modal:#d1",
+     "events": "beforetoggle@d1:open toggle@d1:open",
+     "open": "d1"
+    },
+    {
+     "step": "show:#d2",
+     "events": "beforetoggle@d2:open toggle@d2:open",
+     "open": "d1 d2"
+    },
+    {
+     "step": "esc",
+     "events": "cancel@d2 beforetoggle@d2:closed close@d2 toggle@d2:closed",
+     "open": "d1"
+    },
+    {
+     "step": "esc",
+     "events": "cancel@d1 beforetoggle@d1:closed close@d1 toggle@d1:closed",
+     "open": ""
+    }
+   ]
+  },
+  {
+   "name": "modal-any-with-nonmodal-any-backdrop",
+   "html": "<!doctype html><html><body style=\"margin:0\"><button id=b style=\"position:absolute;left:600px;top:500px\">b</button><dialog id=d1 closedby=any style=\"width:150px;height:80px;\"><button>x</button></dialog><dialog id=d2 closedby=any style=\"width:150px;height:80px;\"><button>x</button></dialog></body></html>",
+   "steps": [
+    "modal:#d1",
+    "show:#d2",
+    "click:5,300",
+    "click:5,300"
+   ],
+   "result": [
+    {
+     "step": "modal:#d1",
+     "events": "beforetoggle@d1:open toggle@d1:open",
+     "open": "d1"
+    },
+    {
+     "step": "show:#d2",
+     "events": "beforetoggle@d2:open toggle@d2:open",
+     "open": "d1 d2"
+    },
+    {
+     "step": "click:5,300",
+     "events": "cancel@d2 beforetoggle@d2:closed close@d2 toggle@d2:closed",
+     "open": "d1"
+    },
+    {
+     "step": "click:5,300",
+     "events": "cancel@d1 beforetoggle@d1:closed close@d1 toggle@d1:closed",
+     "open": ""
+    }
+   ]
+  },
+  {
+   "name": "hint-then-hint",
+   "html": "<!doctype html><html><body style=\"margin:0\"><button id=b style=\"position:absolute;left:600px;top:500px\">b</button><div id=p1 popover=hint style=\"width:100px;height:50px\">p1</div><div id=p2 popover=hint style=\"width:100px;height:50px\">p2</div></body></html>",
+   "steps": [
+    "popover:#p1",
+    "popover:#p2",
+    "esc",
+    "esc"
+   ],
+   "result": [
+    {
+     "step": "popover:#p1",
+     "events": "beforetoggle@p1:open toggle@p1:open",
+     "open": "p1"
+    },
+    {
+     "step": "popover:#p2",
+     "events": "beforetoggle@p2:open beforetoggle@p1:closed toggle@p1:closed toggle@p2:open",
+     "open": "p2"
+    },
+    {
+     "step": "esc",
+     "events": "beforetoggle@p2:closed toggle@p2:closed",
+     "open": ""
+    },
+    {
+     "step": "esc",
+     "events": "",
+     "open": ""
+    }
+   ]
+  },
+  {
+   "name": "auto-then-hint",
+   "html": "<!doctype html><html><body style=\"margin:0\"><button id=b style=\"position:absolute;left:600px;top:500px\">b</button><div id=p1 popover style=\"width:100px;height:50px\">p1</div><div id=p2 popover=hint style=\"width:100px;height:50px\">p2</div></body></html>",
+   "steps": [
+    "popover:#p1",
+    "popover:#p2",
+    "esc",
+    "esc"
+   ],
+   "result": [
+    {
+     "step": "popover:#p1",
+     "events": "beforetoggle@p1:open toggle@p1:open",
+     "open": "p1"
+    },
+    {
+     "step": "popover:#p2",
+     "events": "beforetoggle@p2:open toggle@p2:open",
+     "open": "p1 p2"
+    },
+    {
+     "step": "esc",
+     "events": "beforetoggle@p2:closed toggle@p2:closed",
+     "open": "p1"
+    },
+    {
+     "step": "esc",
+     "events": "beforetoggle@p1:closed toggle@p1:closed",
+     "open": ""
+    }
+   ]
+  },
+  {
+   "name": "hint-then-auto",
+   "html": "<!doctype html><html><body style=\"margin:0\"><button id=b style=\"position:absolute;left:600px;top:500px\">b</button><div id=p1 popover style=\"width:100px;height:50px\">p1</div><div id=p2 popover=hint style=\"width:100px;height:50px\">p2</div></body></html>",
+   "steps": [
+    "popover:#p2",
+    "popover:#p1",
+    "esc",
+    "esc"
+   ],
+   "result": [
+    {
+     "step": "popover:#p2",
+     "events": "beforetoggle@p2:open toggle@p2:open",
+     "open": "p2"
+    },
+    {
+     "step": "popover:#p1",
+     "events": "beforetoggle@p1:open beforetoggle@p2:closed toggle@p2:closed toggle@p1:open",
+     "open": "p1"
+    },
+    {
+     "step": "esc",
+     "events": "beforetoggle@p1:closed toggle@p1:closed",
+     "open": ""
+    },
+    {
+     "step": "esc",
+     "events": "",
+     "open": ""
+    }
+   ]
+  },
+  {
+   "name": "manual-then-auto",
+   "html": "<!doctype html><html><body style=\"margin:0\"><button id=b style=\"position:absolute;left:600px;top:500px\">b</button><div id=p1 popover style=\"width:100px;height:50px\">p1</div><div id=p2 popover=manual style=\"width:100px;height:50px\">p2</div></body></html>",
+   "steps": [
+    "popover:#p2",
+    "popover:#p1",
+    "esc",
+    "esc"
+   ],
+   "result": [
+    {
+     "step": "popover:#p2",
+     "events": "beforetoggle@p2:open toggle@p2:open",
+     "open": "p2"
+    },
+    {
+     "step": "popover:#p1",
+     "events": "beforetoggle@p1:open toggle@p1:open",
+     "open": "p1 p2"
+    },
+    {
+     "step": "esc",
+     "events": "beforetoggle@p1:closed toggle@p1:closed",
+     "open": "p2"
+    },
+    {
+     "step": "esc",
+     "events": "",
+     "open": "p2"
+    }
+   ]
+  },
+  {
+   "name": "lower-any-dialog-click",
+   "html": "<!doctype html><html><body style=\"margin:0\"><button id=b style=\"position:absolute;left:600px;top:500px\">b</button><dialog id=d1 closedby=any style=\"width:150px;height:80px;\"><button>x</button></dialog><dialog id=d2 closedby=any style=\"width:150px;height:80px;margin-top:200px\"><button>y</button></dialog></body></html>",
+   "steps": [
+    "show:#d1",
+    "show:#d2",
+    "click:#d1 button",
+    "click:#d2 button",
+    "click:5,300"
+   ],
+   "result": [
+    {
+     "step": "show:#d1",
+     "events": "beforetoggle@d1:open toggle@d1:open",
+     "open": "d1"
+    },
+    {
+     "step": "show:#d2",
+     "events": "beforetoggle@d2:open toggle@d2:open",
+     "open": "d1 d2"
+    },
+    {
+     "step": "click:#d1 button",
+     "events": "cancel@d2 beforetoggle@d2:closed close@d2 toggle@d2:closed",
+     "open": "d1"
+    },
+    {
+     "step": "click:#d2 button",
+     "events": "cancel@d1 beforetoggle@d1:closed close@d1 toggle@d1:closed",
+     "open": ""
+    },
+    {
+     "step": "click:5,300",
+     "events": "",
+     "open": ""
+    }
+   ]
+  },
+  {
+   "name": "click-popover-above-any-dialog",
+   "html": "<!doctype html><html><body style=\"margin:0\"><button id=b style=\"position:absolute;left:600px;top:500px\">b</button><dialog id=d1 closedby=any style=\"width:150px;height:80px;\"><button>x</button></dialog><div id=p1 popover style=\"width:100px;height:50px\">p1</div></body></html>",
+   "steps": [
+    "show:#d1",
+    "popover:#p1",
+    "click:#p1",
+    "click:5,300"
+   ],
+   "result": [
+    {
+     "step": "show:#d1",
+     "events": "beforetoggle@d1:open toggle@d1:open",
+     "open": "d1"
+    },
+    {
+     "step": "popover:#p1",
+     "events": "beforetoggle@p1:open toggle@p1:open",
+     "open": "d1 p1"
+    },
+    {
+     "step": "click:#p1",
+     "events": "cancel@d1 beforetoggle@d1:closed close@d1 toggle@d1:closed",
+     "open": "p1"
+    },
+    {
+     "step": "click:5,300",
+     "events": "beforetoggle@p1:closed toggle@p1:closed",
+     "open": ""
+    }
+   ]
+  },
+  {
+   "name": "click-dialog-below-popover",
+   "html": "<!doctype html><html><body style=\"margin:0\"><button id=b style=\"position:absolute;left:600px;top:500px\">b</button><dialog id=d1 closedby=any style=\"width:150px;height:80px;\"><button>x</button></dialog><div id=p1 popover style=\"width:100px;height:50px;margin-top:200px\">p1</div></body></html>",
+   "steps": [
+    "show:#d1",
+    "popover:#p1",
+    "click:#d1 button",
+    "click:5,300"
+   ],
+   "result": [
+    {
+     "step": "show:#d1",
+     "events": "beforetoggle@d1:open toggle@d1:open",
+     "open": "d1"
+    },
+    {
+     "step": "popover:#p1",
+     "events": "beforetoggle@p1:open toggle@p1:open",
+     "open": "d1 p1"
+    },
+    {
+     "step": "click:#d1 button",
+     "events": "beforetoggle@p1:closed toggle@p1:closed",
+     "open": "d1"
+    },
+    {
+     "step": "click:5,300",
+     "events": "cancel@d1 beforetoggle@d1:closed close@d1 toggle@d1:closed",
+     "open": ""
+    }
+   ]
+  },
+  {
+   "name": "click-popover-in-modal-any",
+   "html": "<!doctype html><html><body style=\"margin:0\"><button id=b style=\"position:absolute;left:600px;top:500px\">b</button><dialog id=d1 closedby=any style=\"width:150px;height:80px;\"><div id=p1 popover style=\"width:60px;height:30px\">p1</div></dialog></body></html>",
+   "steps": [
+    "modal:#d1",
+    "popover:#p1",
+    "click:#p1",
+    "click:#d1",
+    "click:5,300"
+   ],
+   "result": [
+    {
+     "step": "modal:#d1",
+     "events": "beforetoggle@d1:open toggle@d1:open",
+     "open": "d1"
+    },
+    {
+     "step": "popover:#p1",
+     "events": "beforetoggle@p1:open toggle@p1:open",
+     "open": "d1 p1"
+    },
+    {
+     "step": "click:#p1",
+     "events": "",
+     "open": "d1 p1"
+    },
+    {
+     "step": "click:#d1",
+     "events": "",
+     "open": "d1 p1"
+    },
+    {
+     "step": "click:5,300",
+     "events": "beforetoggle@p1:closed cancel@d1 beforetoggle@d1:closed close@d1 toggle@p1:closed toggle@d1:closed",
+     "open": ""
+    }
+   ]
+  },
+  {
+   "name": "any-click-cancel-prevented",
+   "html": "<!doctype html><html><body style=\"margin:0\"><button id=b style=\"position:absolute;left:600px;top:500px\">b</button><dialog id=d1 closedby=any style=\"width:150px;height:80px;\"><button>x</button></dialog></body></html>",
+   "steps": [
+    "show:#d1",
+    "prevent:#d1",
+    "click:5,300",
+    "allow:#d1",
+    "click:5,300"
+   ],
+   "result": [
+    {
+     "step": "show:#d1",
+     "events": "beforetoggle@d1:open toggle@d1:open",
+     "open": "d1"
+    },
+    {
+     "step": "prevent:#d1",
+     "events": "",
+     "open": "d1"
+    },
+    {
+     "step": "click:5,300",
+     "events": "cancel@d1",
+     "open": "d1"
+    },
+    {
+     "step": "allow:#d1",
+     "events": "",
+     "open": "d1"
+    },
+    {
+     "step": "click:5,300",
+     "events": "cancel@d1 beforetoggle@d1:closed close@d1 toggle@d1:closed",
+     "open": ""
+    }
+   ]
+  },
+  {
+   "name": "manual-popover-then-dialog",
+   "html": "<!doctype html><html><body style=\"margin:0\"><button id=b style=\"position:absolute;left:600px;top:500px\">b</button><div id=p1 popover=manual style=\"width:100px;height:50px\">p1</div><dialog id=d1  style=\"width:150px;height:80px;\"><button>x</button></dialog></body></html>",
+   "steps": [
+    "popover:#p1",
+    "show:#d1",
+    "esc"
+   ],
+   "result": [
+    {
+     "step": "popover:#p1",
+     "events": "beforetoggle@p1:open toggle@p1:open",
+     "open": "p1"
+    },
+    {
+     "step": "show:#d1",
+     "events": "beforetoggle@d1:open toggle@d1:open",
+     "open": "p1 d1"
+    },
+    {
+     "step": "esc",
+     "events": "",
+     "open": "p1 d1"
+    }
+   ]
+  },
+  {
+   "name": "hint-popover-then-dialog",
+   "html": "<!doctype html><html><body style=\"margin:0\"><button id=b style=\"position:absolute;left:600px;top:500px\">b</button><div id=p1 popover=hint style=\"width:100px;height:50px\">p1</div><dialog id=d1  style=\"width:150px;height:80px;\"><button>x</button></dialog></body></html>",
+   "steps": [
+    "popover:#p1",
+    "show:#d1",
+    "esc"
+   ],
+   "result": [
+    {
+     "step": "popover:#p1",
+     "events": "beforetoggle@p1:open toggle@p1:open",
+     "open": "p1"
+    },
+    {
+     "step": "show:#d1",
+     "events": "beforetoggle@d1:open beforetoggle@p1:closed toggle@d1:open toggle@p1:closed",
+     "open": "d1"
+    },
+    {
+     "step": "esc",
+     "events": "",
+     "open": "d1"
+    }
+   ]
+  },
+  {
+   "name": "popover-then-modal-none",
+   "html": "<!doctype html><html><body style=\"margin:0\"><button id=b style=\"position:absolute;left:600px;top:500px\">b</button><div id=p1 popover style=\"width:100px;height:50px\">p1</div><dialog id=d1 closedby=none style=\"width:150px;height:80px;\"><button>x</button></dialog></body></html>",
+   "steps": [
+    "popover:#p1",
+    "modal:#d1",
+    "esc"
+   ],
+   "result": [
+    {
+     "step": "popover:#p1",
+     "events": "beforetoggle@p1:open toggle@p1:open",
+     "open": "p1"
+    },
+    {
+     "step": "modal:#d1",
+     "events": "beforetoggle@d1:open beforetoggle@p1:closed toggle@d1:open toggle@p1:closed",
+     "open": "d1"
+    },
+    {
+     "step": "esc",
+     "events": "",
+     "open": "d1"
+    }
+   ]
+  },
+  {
+   "name": "dialog-inside-popover",
+   "html": "<!doctype html><html><body style=\"margin:0\"><button id=b style=\"position:absolute;left:600px;top:500px\">b</button><div id=p1 popover style=\"width:300px;height:200px\"><dialog id=d1 closedby=any style=\"width:150px;height:80px;\"><button>x</button></dialog></div></body></html>",
+   "steps": [
+    "popover:#p1",
+    "show:#d1",
+    "esc",
+    "esc"
+   ],
+   "result": [
+    {
+     "step": "popover:#p1",
+     "events": "beforetoggle@p1:open toggle@p1:open",
+     "open": "p1"
+    },
+    {
+     "step": "show:#d1",
+     "events": "beforetoggle@d1:open toggle@d1:open",
+     "open": "p1 d1"
+    },
+    {
+     "step": "esc",
+     "events": "cancel@d1 beforetoggle@d1:closed close@d1 toggle@d1:closed",
+     "open": "p1"
+    },
+    {
+     "step": "esc",
+     "events": "beforetoggle@p1:closed toggle@p1:closed",
+     "open": ""
+    }
+   ]
+  },
+  {
+   "name": "hidden-then-escape",
+   "html": "<!doctype html><html><body style=\"margin:0\"><button id=b style=\"position:absolute;left:600px;top:500px\">b</button><div id=p1 popover style=\"width:100px;height:50px\">p1</div><dialog id=d1 closedby=any style=\"width:150px;height:80px;\"><button>x</button></dialog></body></html>",
+   "steps": [
+    "popover:#p1",
+    "hide:#p1",
+    "show:#d1",
+    "hide:#p1",
+    "esc",
+    "esc"
+   ],
+   "result": [
+    {
+     "step": "popover:#p1",
+     "events": "beforetoggle@p1:open toggle@p1:open",
+     "open": "p1"
+    },
+    {
+     "step": "hide:#p1",
+     "events": "beforetoggle@p1:closed toggle@p1:closed",
+     "open": ""
+    },
+    {
+     "step": "show:#d1",
+     "events": "beforetoggle@d1:open toggle@d1:open",
+     "open": "d1"
+    },
+    {
+     "step": "hide:#p1",
+     "events": "",
+     "open": "d1"
+    },
+    {
+     "step": "esc",
+     "events": "cancel@d1 beforetoggle@d1:closed close@d1 toggle@d1:closed",
+     "open": ""
+    },
+    {
+     "step": "esc",
+     "events": "",
+     "open": ""
+    }
+   ]
+  }
+ ]
+}

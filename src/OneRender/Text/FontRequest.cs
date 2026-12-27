@@ -186,6 +186,8 @@ public sealed class FontFeatureSettings : IEquatable<FontFeatureSettings>
     private readonly FontFeature[] _features;
     private readonly int _hash;
 
+    internal const byte EmojiText = 1, EmojiEmoji = 2, EmojiUnicode = 3;
+
     /// <summary>The default: kerning on, the font's default features, nothing else.</summary>
     public static FontFeatureSettings Default { get; } = new([], KerningMode.Normal);
 
@@ -213,6 +215,25 @@ public sealed class FontFeatureSettings : IEquatable<FontFeatureSettings>
     /// <summary>The kerning mode.</summary>
     public KerningMode Kerning { get; }
 
+    // font-variant-emoji: 0 normal, else one of the Emoji* constants.
+    internal byte EmojiPresentation { get; private init; }
+
+    // The same settings with a font-variant-emoji value.
+    internal FontFeatureSettings WithEmoji(byte presentation)
+    {
+        var h = new HashCode();
+        h.Add(_hash);
+        h.Add(presentation);
+        return new FontFeatureSettings(_features, Kerning, h.ToHashCode()) { EmojiPresentation = presentation };
+    }
+
+    private FontFeatureSettings(FontFeature[] features, KerningMode kerning, int hash)
+    {
+        _features = features;
+        Kerning = kerning;
+        _hash = hash;
+    }
+
     /// <summary>
     /// Builds the settings from the CSS text of the properties that choose features. A null or empty text is the property's
     /// initial value (<c>normal</c>/<c>auto</c>). Unknown or malformed values are ignored, as an invalid declaration would be.
@@ -237,7 +258,7 @@ public sealed class FontFeatureSettings : IEquatable<FontFeatureSettings>
             return true;
         }
 
-        if (other is null || _hash != other._hash || Kerning != other.Kerning || _features.Length != other._features.Length)
+        if (other is null || _hash != other._hash || Kerning != other.Kerning || EmojiPresentation != other.EmojiPresentation || _features.Length != other._features.Length)
         {
             return false;
         }

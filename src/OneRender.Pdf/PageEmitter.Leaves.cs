@@ -1,5 +1,7 @@
+using OneFont;
 using System.Numerics;
 using OnePdf;
+using OneRender.Image;
 using OneRender.Painting;
 using OneRender.Text;
 
@@ -137,6 +139,13 @@ internal sealed partial class PageEmitter
             return;
         }
 
+        // Four identical dashed or dotted sides are one line round the box, drawn once: cutting it at the diagonals leaves seams.
+        if (top == right && top == bottom && top == left && top.Style is BorderStyle.Dashed or BorderStyle.Dotted && wt > 0)
+        {
+            DrawSide(in geo, -1, top, wt);
+            return;
+        }
+
         DrawSide(in geo, 0, top, wt);
         DrawSide(in geo, 1, right, wr);
         DrawSide(in geo, 2, bottom, wb);
@@ -175,36 +184,46 @@ internal sealed partial class PageEmitter
             Geo.RoundedRect(b, Rect.X + l, Rect.Y + t, w, h, Geo.Inner(Radii, t, rt, bt, l));
         }
 
-        /// <summary>The part of the ring that belongs to a side: bounded by the diagonals from the outer to the inner corners (§5.3).</summary>
+        // Past the inner corner along the diagonal when the corner is rounded, or its curve would belong to no side.
+        private static double Reach(double rx, double ry, double wx, double wy)
+        {
+            double k = Math.Min(wx > 0 ? rx / wx : double.PositiveInfinity, wy > 0 ? ry / wy : double.PositiveInfinity);
+            return double.IsFinite(k) && k > 1 ? k : 1;
+        }
+
+        /// <summary>The part of the ring that belongs to a side: bounded by the diagonals from the outer to the inner corners (§5.3), carried on across a corner's curve.</summary>
         public void SideQuad(PdfContentBuilder b, int side)
         {
             double x = Rect.X, y = Rect.Y, r = Rect.Right, bo = Rect.Bottom;
-            double ix0 = x + Left, iy0 = y + Top, ix1 = Math.Max(ix0, r - Right), iy1 = Math.Max(iy0, bo - Bottom);
+            double kTl = Reach(Radii.TopLeftX, Radii.TopLeftY, Left, Top), kTr = Reach(Radii.TopRightX, Radii.TopRightY, Right, Top);
+            double kBr = Reach(Radii.BottomRightX, Radii.BottomRightY, Right, Bottom), kBl = Reach(Radii.BottomLeftX, Radii.BottomLeftY, Left, Bottom);
+            double tlx = x + (kTl * Left), tly = y + (kTl * Top), trx = Math.Max(tlx, r - (kTr * Right)), try_ = y + (kTr * Top);
+            double blx = x + (kBl * Left), bly = Math.Max(tly, bo - (kBl * Bottom)), brx = Math.Max(blx, r - (kBr * Right)), bry = Math.Max(try_, bo - (kBr * Bottom));
             switch (side)
             {
                 case 0:
                     b.MoveTo(x, y);
                     b.LineTo(r, y);
-                    b.LineTo(ix1, iy0);
-                    b.LineTo(ix0, iy0);
+                    b.LineTo(trx, try_);
+                    b.LineTo(tlx, tly);
                     break;
                 case 1:
                     b.MoveTo(r, y);
                     b.LineTo(r, bo);
-                    b.LineTo(ix1, iy1);
-                    b.LineTo(ix1, iy0);
+                    b.LineTo(brx, bry);
+                    b.LineTo(trx, try_);
                     break;
                 case 2:
                     b.MoveTo(r, bo);
                     b.LineTo(x, bo);
-                    b.LineTo(ix0, iy1);
-                    b.LineTo(ix1, iy1);
+                    b.LineTo(blx, bly);
+                    b.LineTo(brx, bry);
                     break;
                 default:
                     b.MoveTo(x, bo);
                     b.LineTo(x, y);
-                    b.LineTo(ix0, iy0);
-                    b.LineTo(ix0, iy1);
+                    b.LineTo(tlx, tly);
+                    b.LineTo(blx, bly);
                     break;
             }
 
@@ -220,8 +239,6 @@ internal sealed partial class PageEmitter
         }
     }
 
-    private static PaintColor Dark(in PaintColor c) => new(c.R * (2f / 3f), c.G * (2f / 3f), c.B * (2f / 3f), c.A);
-
     private void DrawSide(in BorderGeometry g, int side, in BorderSide s, double width)
     {
         if (!(width > 0) || s.Style is BorderStyle.None or BorderStyle.Hidden || s.Color.IsTransparent)
@@ -231,8 +248,12 @@ internal sealed partial class PageEmitter
 
         bool topLeft = side is 0 or 3;
         _b.Save();
-        g.SideQuad(_b, side);
-        _b.Clip();
+        if (side >= 0)
+        {
+            g.SideQuad(_b, side);
+            _b.Clip();
+        }
+
         switch (s.Style)
         {
             case BorderStyle.Dashed:
@@ -262,18 +283,22 @@ internal sealed partial class PageEmitter
                 FillRing(in g, 2.0 / 3, 1, s.Color);
                 break;
             case BorderStyle.Groove:
-                FillRing(in g, 0, 0.5, topLeft ? Dark(s.Color) : s.Color);
-                FillRing(in g, 0.5, 1, topLeft ? s.Color : Dark(s.Color));
+                BorderShades.Of(s.Color, out PaintColor lightG, out PaintColor darkG);
+                FillRing(in g, 0, 0.5, topLeft ? darkG : lightG);
+                FillRing(in g, 0.5, 1, topLeft ? lightG : darkG);
                 break;
             case BorderStyle.Ridge:
-                FillRing(in g, 0, 0.5, topLeft ? s.Color : Dark(s.Color));
-                FillRing(in g, 0.5, 1, topLeft ? Dark(s.Color) : s.Color);
+                BorderShades.Of(s.Color, out PaintColor lightR, out PaintColor darkR);
+                FillRing(in g, 0, 0.5, topLeft ? lightR : darkR);
+                FillRing(in g, 0.5, 1, topLeft ? darkR : lightR);
                 break;
             case BorderStyle.Inset:
-                FillRing(in g, 0, 1, topLeft ? Dark(s.Color) : s.Color);
+                BorderShades.Of(s.Color, out PaintColor lightI, out PaintColor darkI);
+                FillRing(in g, 0, 1, topLeft ? darkI : lightI);
                 break;
             case BorderStyle.Outset:
-                FillRing(in g, 0, 1, topLeft ? s.Color : Dark(s.Color));
+                BorderShades.Of(s.Color, out PaintColor lightO, out PaintColor darkO);
+                FillRing(in g, 0, 1, topLeft ? lightO : darkO);
                 break;
             default:
                 FillRing(in g, 0, 1, s.Color);
@@ -329,7 +354,7 @@ internal sealed partial class PageEmitter
             _b.Clip(true);
             bool saved = BeginAlpha(c.A);
             Geo.SetFill(_b, c);
-            Geo.RoundedRect(_b, x, y, w, h, Grow(radii, spread));
+            Geo.RoundedRect(_b, x, y, w, h, spread > 0 ? radii.Outset((float)spread, box.Width, box.Height) : Grow(radii, spread));
             _b.Fill();
             EndAlpha(saved);
             _b.Restore();
@@ -347,7 +372,7 @@ internal sealed partial class PageEmitter
         double hw = box.Width - (2 * spread), hh = box.Height - (2 * spread);
         if (hw > 0 && hh > 0)
         {
-            Geo.RoundedRect(_b, hx, hy, hw, hh, Grow(radii, -spread));
+            Geo.RoundedRect(_b, hx, hy, hw, hh, spread < 0 ? radii.Outset((float)-spread, box.Width, box.Height) : Grow(radii, -spread));
         }
 
         _b.Fill(true);
@@ -372,7 +397,7 @@ internal sealed partial class PageEmitter
             return;
         }
 
-        PdfCreatedImage? img = _s.ImageFor(it.Image);
+        (PdfCreatedImage? img, float scaleX, float scaleY) = _s.ImageFor(it.Image, _token);
         if (img is null)
         {
             return;
@@ -382,7 +407,7 @@ internal sealed partial class PageEmitter
         double sx = 0, sy = 0, sw = img.Width, sh = img.Height;
         if (!src.IsEmpty)
         {
-            (sx, sy, sw, sh) = (src.X, src.Y, src.Width, src.Height);
+            (sx, sy, sw, sh) = (src.X * scaleX, src.Y * scaleY, src.Width * scaleX, src.Height * scaleY);
         }
 
         double kx = dest.Width / sw, ky = dest.Height / sh;
@@ -399,7 +424,7 @@ internal sealed partial class PageEmitter
                 _b.Clip();
             }
 
-            _b.DrawImage(img, fx, fy + fh, fw, -fh);
+            DrawPicture(img, fx, fy + fh, fw, -fh);
             if (partial)
             {
                 _b.Restore();
@@ -419,7 +444,21 @@ internal sealed partial class PageEmitter
 
         int i0 = (int)Math.Floor((area.X - dest.X) / stepX), i1 = (int)Math.Ceiling((area.Right - dest.X) / stepX);
         int j0 = (int)Math.Floor((area.Y - dest.Y) / stepY), j1 = (int)Math.Ceiling((area.Bottom - dest.Y) / stepY);
-        long tiles = (long)(i1 - i0 + 1) * (j1 - j0 + 1);
+        double tiles = ((double)i1 - i0 + 1) * ((double)j1 - j0 + 1);
+        _b.Save();
+        _b.Rectangle(area.X, area.Y, area.Width, area.Height);
+        _b.Clip();
+        if (tiles > 4096 && (dest.Width < 1 || dest.Height < 1))
+        {
+            // Tiles under a pixel read as one flat colour: the image stretched once over the area stands for them.
+            _s.Diagnostics.Add(DiagnosticKind.LimitExceeded, "too many image tiles under a pixel; the image is stretched over the area");
+            double wx = area.Width / sw, wy = area.Height / sh;
+            DrawPicture(img, area.X - (sx * wx), area.Y - (sy * wy) + (img.Height * wy), img.Width * wx, -(img.Height * wy));
+            _b.Restore();
+            EndAlpha(saved);
+            return;
+        }
+
         if (tiles > 4096)
         {
             _s.Diagnostics.Add(DiagnosticKind.LimitExceeded, "a tiled image repeats more than 4,096 times; the rest are not drawn");
@@ -427,9 +466,18 @@ internal sealed partial class PageEmitter
             j1 = j0 + 63;
         }
 
-        _b.Save();
-        _b.Rectangle(area.X, area.Y, area.Width, area.Height);
-        _b.Clip();
+        // A box over many pages repeats on each of them, so the whole document shares one budget.
+        int draws = (i1 - i0 + 1) * (j1 - j0 + 1);
+        if (_s.ImageTileDraws > MaxImageTileDraws + (MaxImageTileDrawsPerPage * (long)_s.Pages)
+            + (MaxImageTileDrawsPerContentPage * (long)_s.ContentPages) - draws)
+        {
+            _s.Diagnostics.Add(DiagnosticKind.LimitExceeded, "too many image tiles in the document; the later ones are not drawn");
+            _b.Restore();
+            EndAlpha(saved);
+            return;
+        }
+
+        _s.ImageTileDraws += draws;
         for (int j = j0; j <= j1; j++)
         {
             for (int i = i0; i <= i1; i++)
@@ -442,7 +490,7 @@ internal sealed partial class PageEmitter
                     _b.Clip();
                 }
 
-                _b.DrawImage(img, fx + ox, fy + oy + fh, fw, -fh);
+                DrawPicture(img, fx + ox, fy + oy + fh, fw, -fh);
                 if (partial)
                 {
                     _b.Restore();
@@ -512,7 +560,8 @@ internal sealed partial class PageEmitter
             }
 
             int cl = Math.Clamp(clusters[i], 0, source.Length);
-            glyphs[i] = new PdfShapedGlyph(gid, cl, advance, 0, -(ys[i] - baseY) * perEm);
+            // Spacing of millions of px is off the page whatever its exact value; the writer takes less than 1e7.
+            glyphs[i] = new PdfShapedGlyph(gid, cl, Math.Clamp(advance, -MaxShift, MaxShift), 0, Math.Clamp(-(ys[i] - baseY) * perEm, -MaxShift, MaxShift));
         }
 
         if (notdefSeen && spaceGlyph == 0)
@@ -528,7 +577,7 @@ internal sealed partial class PageEmitter
         _b.Translate(run.OriginX + xs[0], run.OriginY + baseY);
         _b.Scale(1, -1);
         _b.SetFont(font, size);
-        bool bitmaps = ColorBitmapGlyphs.HasBitmaps(run.Face);
+        bool bitmaps = ColorBitmapGlyphs.HasBitmaps(run.Face) || AllHaveSvg(run.Face, ids);
         // The builder remembers the text render mode itself and q/Q does not rewind that memory, so a mode left at Invisible would be
         // written into every later text object (PDF 32000-1 9.3.6: Tr persists across BT/ET). Each run sets the mode it needs, and a
         // bitmap run restores Fill below. A color bitmap font has no outlines to paint: its text is written invisibly so it stays
@@ -542,29 +591,7 @@ internal sealed partial class PageEmitter
         }
 
         _b.SetTextRenderMode(bitmaps ? PdfTextRenderMode.Invisible : bold ? PdfTextRenderMode.FillStroke : PdfTextRenderMode.Fill);
-        // A right-to-left run arrives in visual order, so a reader that takes each glyph's own text gets the word backwards. One
-        // span with the run's source text in logical order makes extraction read it as written (ISO 32000-2 14.9.4, ActualText).
-        bool visualOrder = false;
-        for (int i = 1; i < glyphs.Length; i++)
-        {
-            if (glyphs[i].Cluster < glyphs[i - 1].Cluster)
-            {
-                visualOrder = true;
-                break;
-            }
-        }
-
-        if (visualOrder)
-        {
-            _b.BeginSpan(actualText: source);
-        }
-
         _b.DrawGlyphRun(0, 0, glyphs, source);
-        if (visualOrder)
-        {
-            _b.EndMarkedContent();
-        }
-
         _b.Restore();
         if (bitmaps)
         {
@@ -616,6 +643,7 @@ internal sealed partial class PageEmitter
         {
             if (!ColorBitmapGlyphs.TryGet(run.Face, ids[i], out ColorBitmapGlyph g))
             {
+                SvgGlyphItem(in run, ids[i], xs[i], ys[i]);
                 continue;
             }
 
@@ -629,7 +657,48 @@ internal sealed partial class PageEmitter
             double left = run.OriginX + xs[i] + (g.BearingX * k);
             double top = run.OriginY + ys[i] - (g.BearingY * k);
             double w = g.Width * k, h = g.Height * k;
-            _b.DrawImage(img, left, top + h, w, -h);
+            DrawPicture(img, left, top + h, w, -h);
         }
+    }
+
+    // A run whose every glyph has an SVG document draws as pictures, with its text kept invisible for extraction, as a bitmap run does.
+    private static bool AllHaveSvg(FontFace face, ReadOnlySpan<int> ids)
+    {
+        if (!SvgGlyphs.HasDocuments(face) || ids.Length == 0)
+        {
+            return false;
+        }
+
+        for (int i = 0; i < ids.Length; i++)
+        {
+            if (!SvgGlyphs.TryGetDocument(face, ids[i], out _, out _))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    // An SVG glyph is rendered once per face and glyph, at 4 pixels per CSS pixel of the first size it is used at (print resolution), and
+    // placed by its box in em.
+    private void SvgGlyphItem(in GlyphRunView run, int glyph, float x, float y)
+    {
+        ColorGlyphPicture? bmp = _s.SvgGlyphFor(run.Face, glyph, run.FontSize * 4.0);
+        if (bmp is null)
+        {
+            return;
+        }
+
+        PdfCreatedImage? img = _s.SvgGlyphImageFor(run.Face, glyph, bmp);
+        if (img is null)
+        {
+            return;
+        }
+
+        double size = run.FontSize;
+        double left = run.OriginX + x + (bmp.LeftEm * size), top = run.OriginY + y - (bmp.TopEm * size);
+        double w = bmp.WidthEm * size, h = bmp.HeightEm * size;
+        DrawPicture(img, left, top + h, w, -h);
     }
 }

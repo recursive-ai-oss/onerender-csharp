@@ -20,6 +20,7 @@ public sealed class TextShaper
 
     private const int MaxClusterCodePoints = 32;
     private const int Ways = 4;
+    private const int FirstCacheEntries = 64;
 
     private struct CacheEntry
     {
@@ -33,11 +34,13 @@ public sealed class TextShaper
     }
 
     private readonly FontCatalog _fonts;
-    private readonly CacheEntry[] _cache;
-    private readonly int _mask;
+    private PagedArray<CacheEntry, Blocks1024> _cache;
+    private readonly int _capacity;
+    private int _mask; // over the entries there are now: they grow to _capacity as the cache fills
     private int _tick;
     private int _cached;
     private readonly ShapedRun _shaped = new();
+    private readonly ShapedRun _shaped2 = new(); // the run without its variation selectors
     private int[] _segStart = new int[16];
     private int[] _segLength = new int[16];
     private ResolvedFace?[] _segFace = new ResolvedFace?[16];
@@ -66,7 +69,9 @@ public sealed class TextShaper
             size <<= 1;
         }
 
-        _cache = new CacheEntry[size];
+        _capacity = size;
+        size = Math.Min(size, FirstCacheEntries);
+        _cache = new PagedArray<CacheEntry, Blocks1024>(size);
         _mask = size - 1;
     }
 
@@ -77,12 +82,12 @@ public sealed class TextShaper
     public int CachedRuns => _cached;
 
     /// <summary>The most runs the cache holds.</summary>
-    public int CacheCapacity => _cache.Length;
+    public int CacheCapacity => _capacity;
 
     /// <summary>Empties the cache.</summary>
     public void ClearCache()
     {
-        Array.Clear(_cache);
+        _cache.Clear();
         _cached = 0;
     }
 
@@ -118,7 +123,7 @@ public sealed class TextShaper
         // Two candidate sets from independent bits of the hash: a word whose first set is full goes to the second, so a cache that is
         // far from full does not evict (one set alone overflows by chance, with 1000 words in 4096 slots).
         int baseIndex = hash & _mask & ~(Ways - 1);
-        int altIndex = (int)((((uint)hash * 2654435761u) >> 11) & (uint)_mask) & ~(Ways - 1);
+        int altIndex = AltSet(hash);
         for (int set = 0; set < 2; set++)
         {
             int at = set == 0 ? baseIndex : altIndex;
@@ -137,20 +142,22 @@ public sealed class TextShaper
         ShapeInto(run, text, request, rightToLeft, vertical);
         list = _fonts.Resolve(request); // a font that failed to load while shaping makes the first list stale
 
-        int victim = -1;
-        for (int set = 0; set < 2 && victim < 0; set++)
+        // It grows while it has not its full size: before it is half full, and when both sets of a run are taken, so that runs are
+        // dropped only once it has grown.
+        if (_cache.Length < _capacity && _cached >= _cache.Length / 2)
         {
-            int at = set == 0 ? baseIndex : altIndex;
-            for (int k = 0; k < Ways; k++)
-            {
-                if (_cache[at + k].Run is null)
-                {
-                    victim = at + k;
-                    break;
-                }
-            }
+            GrowCache();
         }
 
+        int victim = FreeFor(hash);
+        while (victim < 0 && _cache.Length < _capacity)
+        {
+            GrowCache();
+            victim = FreeFor(hash);
+        }
+
+        baseIndex = hash & _mask & ~(Ways - 1);
+        altIndex = AltSet(hash);
         if (victim < 0)
         {
             // Both sets are full: replace the least recently used entry of either.
@@ -175,6 +182,53 @@ public sealed class TextShaper
 
         _cache[victim] = new CacheEntry { Hash = Hash(text, list.Id, request.Size, rightToLeft, vertical), Tick = ++_tick, Size = request.Size, Rtl = rightToLeft, Vertical = vertical, List = list, Run = run };
         return run;
+    }
+
+    private int AltSet(int hash) => (int)((((uint)hash * 2654435761u) >> 11) & (uint)_mask) & ~(Ways - 1);
+
+    // Four times the entries, each run put where a look-up will now ask for it. A run whose two sets are full is dropped.
+    private void GrowCache()
+    {
+        PagedArray<CacheEntry, Blocks1024> old = _cache;
+        int size = Math.Min(_capacity, old.Length * 4);
+        _cache = new PagedArray<CacheEntry, Blocks1024>(size);
+        _mask = size - 1;
+        _cached = 0;
+        for (int i = 0; i < old.Length; i++)
+        {
+            CacheEntry e = old[i];
+            if (e.Run is null)
+            {
+                continue;
+            }
+
+            int at = FreeFor(e.Hash);
+            if (at >= 0)
+            {
+                _cache[at] = e;
+                _cached++;
+            }
+        }
+    }
+
+    // A free entry in either of the two sets of a hash, or -1.
+    private int FreeFor(int hash)
+    {
+        int at = FreeEntry(hash & _mask & ~(Ways - 1));
+        return at >= 0 ? at : FreeEntry(AltSet(hash));
+    }
+
+    private int FreeEntry(int set)
+    {
+        for (int k = 0; k < Ways; k++)
+        {
+            if (_cache[set + k].Run is null)
+            {
+                return set + k;
+            }
+        }
+
+        return -1;
     }
 
     /// <summary>
@@ -204,8 +258,8 @@ public sealed class TextShaper
             throw new ArgumentException("The text is too long to shape in one run.", nameof(text));
         }
 
-        // A face that fails to load while we work makes the list stale; match again without it. Every retry has one more
-        // failed face, so the loop ends.
+        // A face that fails or starts to wait while we work changes the faces; match again with the new list. A list also stays stale
+        // while one of its faces waits for its file, and then the same list comes back: there is nothing to do again.
         for (int attempt = 0; ; attempt++)
         {
             ResolvedFontList list = _fonts.Resolve(request);
@@ -222,6 +276,8 @@ public sealed class TextShaper
                 return;
             }
 
+            _emojiRequest = request.Features.EmojiPresentation;
+            Segmentations++;
             SegmentByFace(text, list);
             if (vertical != VerticalTextMode.None)
             {
@@ -229,7 +285,7 @@ public sealed class TextShaper
             }
 
             bool stale = list.IsStale;
-            if (stale && attempt < FontCatalog.MaxFaces)
+            if (stale && attempt < FontCatalog.MaxFaces && !ReferenceEquals(_fonts.Resolve(request), list))
             {
                 continue;
             }
@@ -239,14 +295,28 @@ public sealed class TextShaper
         }
     }
 
+    // How often text was matched against its faces (for tests).
+    internal long Segmentations { get; private set; }
+
     // ---- choosing faces --------------------------------------------------------------------------------------------
+
+    private byte _emojiRequest; // font-variant-emoji of the run being segmented: 0 normal, else a FontFeatureSettings.Emoji* value
 
     private void SegmentByFace(ReadOnlySpan<char> text, ResolvedFontList list)
     {
         _segCount = 0;
         ResolvedFace primary = list.PrimaryFace!;
         ResolvedFace? previous = null;
-        int pos = 0;
+        // Joiners that open the run (a ZWJ at the start of a line asks the letter after it for its joined form) belong to the face of that
+        // letter: in the primary face they would be a segment of their own and the letter would be shaped without them.
+        int lead = 0;
+        while (lead < text.Length && (text[lead] == (char)0x200C || text[lead] == (char)0x200D))
+        {
+            lead++;
+        }
+
+        int pos = lead < text.Length ? lead : 0;
+        bool attach = pos > 0;
         while (pos < text.Length)
         {
             int length = TextSegmentation.GetGraphemeLength(text[pos..]);
@@ -257,6 +327,62 @@ public sealed class TextShaper
 
             previous = ChooseForCluster(text.Slice(pos, length), pos, list, primary, previous);
             pos += length;
+            if (attach && _segCount > 0)
+            {
+                _segLength[0] += _segStart[0];
+                _segStart[0] = 0;
+                attach = false;
+            }
+        }
+
+        if (_fonts.HasHeld)
+        {
+            KeepWaitingTextApart(text, list);
+        }
+    }
+
+    private int[] _heldStart = [];
+    private int[] _heldLength = [];
+    private ResolvedFace?[] _heldFace = [];
+
+    // Splits the segments where the pending faces a character would come from change (CSS Fonts 4 section 4.9).
+    private void KeepWaitingTextApart(ReadOnlySpan<char> text, ResolvedFontList list)
+    {
+        int count = _segCount;
+        if (_heldStart.Length < count)
+        {
+            _heldStart = new int[_segStart.Length];
+            _heldLength = new int[_segStart.Length];
+            _heldFace = new ResolvedFace?[_segStart.Length];
+        }
+
+        Array.Copy(_segStart, _heldStart, count);
+        Array.Copy(_segLength, _heldLength, count);
+        Array.Copy(_segFace, _heldFace, count);
+        _segCount = 0;
+        for (int s = 0; s < count; s++)
+        {
+            ResolvedFace face = _heldFace[s]!;
+            FontWait? wait = null;
+            for (int pos = _heldStart[s], end = pos + _heldLength[s]; pos < end;)
+            {
+                int length = Math.Clamp(TextSegmentation.GetGraphemeLength(text[pos..]), 1, end - pos);
+                // A cluster of invisible characters only goes with the one before it.
+                for (int i = 0; i < length;)
+                {
+                    int cp = CodePointAt(text, pos + i, out int used);
+                    if (!IsInvisible(cp))
+                    {
+                        wait = _fonts.WaitFor(list, cp, face.Entry);
+                        break;
+                    }
+
+                    i += used;
+                }
+
+                AddUnit(pos, length, wait is null ? face : face.Waiting(wait));
+                pos += length;
+            }
         }
     }
 
@@ -289,10 +415,14 @@ public sealed class TextShaper
         }
 
         int baseCp = cps[baseIndex];
+        int presentation = PresentationOf(cps, count, baseIndex, baseCp, out bool byDefault);
         ResolvedFace? cover = null;
         ResolvedFace? whole = null;
+        ResolvedFace? preferred = null; // the first face that covers the cluster and draws it in the presentation asked for
+        bool wholeNamed = false; // the first covering face is one the author named in font-family
+        bool preferredNamed = false;
         int slots = IsPrivateUse(baseCp) ? list.ListedSlots : list.Slots.Length;
-        for (int s = 0; s < slots && whole is null; s++)
+        for (int s = 0; s < slots && (whole is null || (presentation != 0 && preferred is null)); s++)
         {
             FontSlot slot = list.Slots[s];
             if (IsPrivateUse(baseCp) && slot.IsGeneric)
@@ -309,10 +439,65 @@ public sealed class TextShaper
             cover ??= f;
             if (CoversAll(f, cps, count, baseIndex))
             {
-                whole = f;
+                bool named = s < list.ListedSlots && !slot.IsGeneric;
+                if (whole is null)
+                {
+                    whole = f;
+                    wholeNamed = named;
+                }
+
+                if (presentation != 0 && IsColorFace(f) == (presentation == 2))
+                {
+                    preferred = f;
+                    preferredNamed = named;
+                }
             }
         }
 
+        // A presentation that is only the character's default (no selector, sequence or property) keeps a font the author named that has it.
+        if (byDefault && wholeNamed)
+        {
+            preferred = null;
+        }
+
+        // UTS #51 section 4: a cluster in emoji presentation draws with a colour emoji font before any text face that happens to cover it
+        // (a symbol font has U+1F44D and U+2764 as outlines). The installed system emoji face comes first, a registered colour face next; a
+        // font the author named in font-family that does the job still wins.
+        if (presentation == 2 && !IsPrivateUse(baseCp) && !(preferred is not null && preferredNamed) && !(byDefault && wholeNamed))
+        {
+            ResolvedFace? installed = _fonts.FindInstalledColorEmoji();
+            if (installed is not null && installed.Entry.InRange(baseCp) && installed.Entry.HasGlyph(baseCp, _fonts) && CoversAll(installed, cps, count, baseIndex))
+            {
+                AddUnit(offset, cluster.Length, installed);
+                return installed;
+            }
+        }
+
+        // A host that names no installed emoji face may still answer the fallback query with one (fontconfig picks a colour font for an emoji
+        // character). When no listed face draws the cluster as colour emoji, that face beats a text face that merely covers the base character:
+        // otherwise a heart with U+FE0F comes out as a black text heart and a skin-tone modifier as a separate square.
+        if (presentation == 2 && preferred is null && !IsPrivateUse(baseCp) && !(byDefault && wholeNamed))
+        {
+            ResolvedFace? sys = _fonts.FindSystemFallback(baseCp, list);
+            if (sys is not null && IsColorFace(sys) && CoversAll(sys, cps, count, baseIndex))
+            {
+                AddUnit(offset, cluster.Length, sys);
+                return sys;
+            }
+        }
+
+        // Text presentation, and the listed fonts that have the cluster are all colour fonts the author did not name: a text font of the
+        // host's comes first.
+        if (presentation == 1 && preferred is null && whole is not null && !wholeNamed && !IsPrivateUse(baseCp))
+        {
+            ResolvedFace? sys = _fonts.FindSystemFallback(baseCp, list);
+            if (sys is not null && !IsColorFace(sys) && CoversAll(sys, cps, count, baseIndex))
+            {
+                preferred = sys;
+            }
+        }
+
+        whole = preferred ?? whole;
         if (whole is not null)
         {
             AddUnit(offset, cluster.Length, whole);
@@ -321,7 +506,7 @@ public sealed class TextShaper
 
         if (cover is null)
         {
-            ResolvedFace? sys = IsPrivateUse(baseCp) ? null : _fonts.FindSystemFallback(baseCp);
+            ResolvedFace? sys = IsPrivateUse(baseCp) ? null : _fonts.FindSystemFallback(baseCp, list);
             if (sys is not null && CoversAll(sys, cps, count, baseIndex))
             {
                 AddUnit(offset, cluster.Length, sys);
@@ -352,6 +537,82 @@ public sealed class TextShaper
 
         // Code points beyond the inspected ones stay with the face of the last inspected one.
         return cover;
+    }
+
+    // CSS Fonts 4 section 6.7 and UTS #51 section 4.2: the presentation a character is drawn in. A variation selector after it decides (U+FE0E text,
+    // U+FE0F emoji); else font-variant-emoji does for the characters that have an emoji form, where unicode means the character's own default.
+    // 0 leaves the choice of face to the font list as it is, 1 asks for a text face, 2 for a color emoji face.
+    private int PresentationOf(Span<int> cps, int count, int baseIndex, int baseCp, out bool byDefault)
+    {
+        byDefault = false;
+        for (int i = baseIndex + 1; i < count; i++)
+        {
+            // UTS #51 section 1.4.2: a selector after a character with no emoji form is ignored.
+            if (cps[i] == 0xFE0E && EmojiTables.Contains(EmojiTables.Emoji, baseCp))
+            {
+                return 1;
+            }
+
+            if (cps[i] == 0xFE0F && EmojiTables.Contains(EmojiTables.Emoji, baseCp))
+            {
+                return 2;
+            }
+        }
+
+        // UTS #51 section 2: keycap, ZWJ, modifier, flag and tag sequences are emoji sequences; a face that draws them whole as colour
+        // emoji beats a text face that has only their first character.
+        if (IsEmojiSequence(cps, count, baseIndex, baseCp))
+        {
+            return 2;
+        }
+
+        if (!EmojiTables.Contains(EmojiTables.Emoji, baseCp))
+        {
+            return 0;
+        }
+
+        if (_emojiRequest == 0)
+        {
+            // UTS #51 section 4: where nothing says otherwise a character is drawn in its default presentation, an emoji with
+            // Emoji_Presentation=Yes and text without it (U+2714 is a check mark in the text colour, not a picture). The default yields
+            // to a font the author named. The ASCII ones (digits, # and *) follow the font list: every text font has them.
+            byDefault = baseCp >= 0x80;
+            return !byDefault ? 0 : EmojiTables.Contains(EmojiTables.EmojiPresentation, baseCp) ? 2 : 1;
+        }
+
+        return _emojiRequest == FontFeatureSettings.EmojiText ? 1 : _emojiRequest == FontFeatureSettings.EmojiEmoji ? 2 : EmojiTables.Contains(EmojiTables.EmojiPresentation, baseCp) ? 2 : 1;
+    }
+
+    private static bool IsEmojiSequence(Span<int> cps, int count, int baseIndex, int baseCp)
+    {
+        bool emojiBase = EmojiTables.Contains(EmojiTables.Emoji, baseCp);
+        for (int i = baseIndex + 1; i < count; i++)
+        {
+            int cp = cps[i];
+            if (cp == 0x20E3 && baseCp is '#' or '*' or (>= '0' and <= '9'))
+            {
+                return true;
+            }
+
+            if (emojiBase && (cp is >= 0x1F3FB and <= 0x1F3FF or >= 0xE0020 and <= 0xE007F || (cp == 0x200D && i + 1 < count && EmojiTables.Contains(EmojiTables.Emoji, cps[i + 1]))))
+            {
+                return true;
+            }
+
+            if (cp is >= 0x1F1E6 and <= 0x1F1FF && baseCp is >= 0x1F1E6 and <= 0x1F1FF)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    // A face with color glyphs in any of the formats a font can carry them in draws emoji presentation.
+    internal static bool IsColorFace(ResolvedFace f)
+    {
+        FontFace? face = f.Entry.Face;
+        return face is not null && ((face.HasTable("CBLC") && face.HasTable("CBDT")) || face.HasTable("COLR") || face.HasTable("sbix") || face.HasTable("SVG "));
     }
 
     private bool CoversAll(ResolvedFace f, Span<int> cps, int count, int baseIndex)
@@ -390,7 +651,7 @@ public sealed class TextShaper
             }
         }
 
-        return IsPrivateUse(cp) ? null : _fonts.FindSystemFallback(cp);
+        return IsPrivateUse(cp) ? null : _fonts.FindSystemFallback(cp, list);
     }
 
     private void AddUnit(int start, int length, ResolvedFace face)
@@ -624,6 +885,8 @@ public sealed class TextShaper
             int clusterStart = run.ClusterCountInternal;
             float advance = 0;
             bool upright = _segOrient[s] != 0;
+            bool filtered = false;
+            ShapedRun shaped = _shaped;
             try
             {
                 if (upright && _segOrient[s] == 2)
@@ -631,7 +894,28 @@ public sealed class TextShaper
                     upright = HasVerticalForm(text.Slice(start, length), face, rtl, list);
                 }
 
-                TextShaping.ShapeRun(text.Slice(start, length), face.Face, _shaped, rtl, upright ? VerticalOptionsOf(list) : WithDescriptor(face.Entry, list.Options));
+                ShapingOptions? shapeOptions = upright ? VerticalOptionsOf(list) : WithDescriptor(face.Entry, list.Options);
+                ReadOnlySpan<char> piece = text.Slice(start, length);
+                TextShaping.ShapeRun(piece, face.Face, _shaped, rtl, shapeOptions);
+                if (!upright)
+                {
+                    // A font that has no glyph for a variation selector (Noto Color Emoji has none for U+FE0F), or has one but forms its ligature
+                    // over the sequence without it (a keycap over 1 U+20E3), still has the ligature for the sequence without the selector: shape
+                    // the text with the selectors left out and keep their place in the clusters. A selector that stays a glyph of its own is
+                    // hidden below, so leaving it out is only worth it when it lets the font form something.
+                    int survivors = SelectorGlyphs();
+                    bool missing = SelectorWentMissing();
+                    if ((missing || survivors > 0) && FilterSelectors(piece))
+                    {
+                        TextShaping.ShapeRun(_vsText.AsSpan(0, _vsFiltered), face.Face, _shaped2, rtl, shapeOptions);
+                        if (missing || _shaped2.GlyphCount < _shaped.GlyphCount - survivors)
+                        {
+                            shaped = _shaped2;
+                            filtered = true;
+                        }
+                    }
+                }
+
             }
             catch (FontFormatException)
             {
@@ -642,39 +926,64 @@ public sealed class TextShaper
                 continue;
             }
 
-            foreach (ShapedClusterRange c in _shaped.Clusters)
+            ReadOnlySpan<ShapedClusterRange> clusters = shaped.Clusters;
+            ReadOnlySpan<ShapedGlyphOrigin> origins = shaped.Origins;
+            for (int ci = 0; ci < clusters.Length; ci++)
             {
+                ShapedClusterRange c = clusters[ci];
+                int cs = c.Start, cl = c.Length;
+                if (filtered)
+                {
+                    // The selectors were left out of what the font saw; the cluster's text range still covers them (after its base).
+                    int e = c.Start + c.Length;
+                    cs = c.Start == 0 ? 0 : _vsMap[c.Start];
+                    cl = (e >= _vsFiltered ? length : _vsMap[e]) - cs;
+                }
+
                 int clusterGlyphStart = run.GlyphCount;
                 float clusterAdvance = 0;
                 // Unicode default-ignorable format characters (bidi controls, joiners, invisible operators) never draw and take no room,
                 // even in a font that has a glyph for them (Unicode 15 §5.21).
-                bool formatChar = c.Length > 0 && IsFormatControl(CodePointAt(text, start + c.Start, out int fl)) && fl == c.Length;
-                foreach (ShapedGlyph g in _shaped.GlyphsOf(c))
+                // A cluster whose only unanswered characters are default-ignorable (a selector, a tag character) is not a missing glyph.
+                bool clusterMissing = c.HasMissingGlyph && !(cl > 1 && HasVariationSelector(text.Slice(start + cs, cl)) && OnlyIgnorablesMissing(face.Face, text.Slice(start + cs, cl)));
+                bool formatChar = cl > 0 && IsFormatControl(CodePointAt(text, start + cs, out int fl)) && fl == cl;
+                ReadOnlySpan<ShapedGlyph> own = shaped.GlyphsOf(c);
+                for (int gi = 0; gi < own.Length; gi++)
                 {
+                    ShapedGlyph g = own[gi];
                     if (upright)
                     {
                         // A column shaped by OneFont: the pen moves down by -YAdvance and the glyph's origin lies XOffset right and YOffset up
                         // of it. The run is laid out as a line turned a quarter turn, so the advance is along the line and the glyph's x
                         // offset is how far below the line's centre its origin lies.
                         float vadv = formatChar ? 0 : -g.YAdvance * scale;
-                        run.AddGlyph(formatChar ? 0 : g.GlyphId, vadv, -g.YOffset * scale, -g.XOffset * scale, start + c.Start);
+                        run.AddGlyph(formatChar ? 0 : g.GlyphId, vadv, -g.YOffset * scale, -g.XOffset * scale, start + cs);
                         clusterAdvance += vadv;
                         continue;
                     }
 
                     // U+2028 and U+2029 only separate lines or paragraphs; where a font has a glyph for one it is set as the font's space, not
                     // drawn as the character (Unicode 15 §5.8: they are not graphic characters).
-                    int sepGlyph = !c.HasMissingGlyph && c.Length == 1 && start + c.Start < text.Length && text[start + c.Start] is '\u2028' or '\u2029' ? face.Face.GetGlyphIndex(' ') : 0;
-                    float adv = formatChar ? 0 : sepGlyph != 0 ? face.Face.GetAdvance(sepGlyph) * scale : g.XAdvance * scale;
-                    run.AddGlyph(formatChar ? 0 : sepGlyph != 0 ? sepGlyph : g.GlyphId, adv, g.XOffset * scale, -g.YOffset * scale, start + c.Start);
+                    // A variation selector no font glyph answers to (the font has no variation sequence for it) is a default-ignorable character
+                    // too: it takes no room and draws nothing next to its base.
+                    bool lostSelector = !formatChar && g.GlyphId == 0 && cl > 1 && HasVariationSelector(text.Slice(start + cs, cl));
+                    // Unicode 15 §5.21 and CSS Text 3 §4.1.2: a default-ignorable character that is a glyph of its own (a selector, a joiner or
+                    // a tag character the font maps, Segoe UI Emoji's U+FE0F is 1.4 em wide) draws nothing and takes no room.
+                    // A glyph a ligature made from the joiner and the character after it (Segoe UI Emoji's second figure of a family) is not the joiner's own glyph.
+                    int at = c.GlyphStart + gi;
+                    int cp = at < origins.Length ? origins[at].CodePoint : 0; // the first code point the glyph stands for
+                    bool ignorable = !formatChar && IsDefaultIgnorableOrigin(cp) && (g.GlyphId == 0 || g.GlyphId == face.Face.GetGlyphIndex(cp));
+                    int sepGlyph = !c.HasMissingGlyph && cl == 1 && start + cs < text.Length && text[start + cs] is '\u2028' or '\u2029' ? face.Face.GetGlyphIndex(' ') : 0;
+                    float adv = formatChar || lostSelector || ignorable ? 0 : sepGlyph != 0 ? face.Face.GetAdvance(sepGlyph) * scale : g.XAdvance * scale;
+                    run.AddGlyph(formatChar || ignorable ? 0 : sepGlyph != 0 ? sepGlyph : g.GlyphId, adv, ignorable ? 0 : g.XOffset * scale, ignorable ? 0 : -g.YOffset * scale, start + cs);
                     clusterAdvance += adv;
                 }
 
                 advance += clusterAdvance;
-                run.AddCluster(start + c.Start, c.Length, clusterGlyphStart, run.GlyphCount - clusterGlyphStart, clusterAdvance, c.HasMissingGlyph);
-                if (c.HasMissingGlyph && !formatChar)
+                run.AddCluster(start + cs, cl, clusterGlyphStart, run.GlyphCount - clusterGlyphStart, clusterAdvance, clusterMissing);
+                if (clusterMissing && !formatChar)
                 {
-                    ReportMissing(run, text, start + c.Start, c.Length);
+                    ReportMissing(run, text, start + cs, cl);
                 }
             }
 
@@ -682,6 +991,112 @@ public sealed class TextShaper
         }
 
         run.Finish(rtl);
+    }
+
+    // Default-ignorable characters that stand as glyphs of their own in a shaped run: variation selectors, joiners and tag characters.
+    private static bool IsDefaultIgnorableOrigin(int cp) => cp is (>= 0xFE00 and <= 0xFE0F) or (>= 0xE0100 and <= 0xE01EF) or (>= 0xE0000 and <= 0xE007F) or 0x200C or 0x200D;
+
+    // The number of glyphs of the shaped run that are a variation selector of their own: none went into a ligature.
+    private int SelectorGlyphs()
+    {
+        int n = 0;
+        foreach (ShapedGlyphOrigin o in _shaped.Origins)
+        {
+            if (o.CodePoint is (>= 0xFE00 and <= 0xFE0F) or (>= 0xE0100 and <= 0xE01EF))
+            {
+                n++;
+            }
+        }
+
+        return n;
+    }
+
+    private char[] _vsText = new char[64];
+    private int[] _vsMap = new int[65];
+    private int _vsFiltered;
+
+    // True when a cluster that holds a variation selector got glyph 0 for some glyph.
+    private bool SelectorWentMissing()
+    {
+        foreach (ShapedGlyph g in _shaped.Glyphs)
+        {
+            if (g.GlyphId == 0)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    // Copies the piece without U+FE00..FE0F and U+E0100..E01EF, remembering each kept character's place. False when it holds none.
+    private bool FilterSelectors(ReadOnlySpan<char> piece)
+    {
+        if (_vsText.Length < piece.Length)
+        {
+            _vsText = new char[Math.Max(piece.Length, _vsText.Length * 2)];
+            _vsMap = new int[_vsText.Length + 1];
+        }
+
+        int n = 0;
+        bool any = false;
+        for (int i = 0; i < piece.Length;)
+        {
+            int cp = CodePointAt(piece, i, out int len);
+            if (cp is (>= 0xFE00 and <= 0xFE0F) or (>= 0xE0100 and <= 0xE01EF))
+            {
+                any = true;
+            }
+            else
+            {
+                for (int k = 0; k < len; k++)
+                {
+                    _vsMap[n] = i + k;
+                    _vsText[n++] = piece[i + k];
+                }
+            }
+
+            i += len;
+        }
+
+        _vsFiltered = n;
+        return any && n > 0;
+    }
+
+    private static bool OnlyIgnorablesMissing(FontFace face, ReadOnlySpan<char> cluster)
+    {
+        for (int i = 0; i < cluster.Length;)
+        {
+            int cp = CodePointAt(cluster, i, out int len);
+            i += len;
+            if (cp is (>= 0xFE00 and <= 0xFE0F) or (>= 0xE0000 and <= 0xE0FFF) or 0x200D or 0x200C)
+            {
+                continue;
+            }
+
+            if (face.GetGlyphIndex(cp) == 0)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static bool HasVariationSelector(ReadOnlySpan<char> cluster)
+    {
+        for (int i = 0; i < cluster.Length;)
+        {
+            int cp = CodePointAt(cluster, i, out int len);
+            if (cp is (>= 0xFE00 and <= 0xFE0F) or (>= 0xE0000 and <= 0xE0FFF))
+            {
+                return true;
+            }
+
+            i += len;
+        }
+
+        return false;
     }
 
     // True when the font has a vertical form for the piece: shaping it for a column gives other glyphs than shaping it for a line.

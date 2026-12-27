@@ -25,7 +25,13 @@ public sealed partial class InteractivePage
             slot.TouchTarget = target;
             slot.PanBlocked = false;
             slot.TouchCanceled = false;
+            slot.Moved = false;
             AssignTouchId(slot);
+        }
+        else
+        {
+            double dx = p.X - slot.DownX, dy = p.Y - slot.DownY;
+            slot.Moved |= slot.Active && (dx * dx) + (dy * dy) > _io.TouchSlop * _io.TouchSlop;
         }
 
         slot.TouchX = p.X;
@@ -131,6 +137,6 @@ public sealed partial class InteractivePage
         var e = new TouchEvent(type, true, cancelable);
         e.Reset(type, true, cancelable, p.Time);
         e.Fill(_bridge, _touchAll, all, _touchOnTarget, onTarget, _touchChanged, 1, p.Modifiers);
-        return _events.Dispatch(e, EventTarget.Of(target));
+        return _events.Dispatch(e, TargetOf(target));
     }
 }

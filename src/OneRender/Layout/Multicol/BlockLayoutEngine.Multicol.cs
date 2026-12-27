@@ -96,6 +96,7 @@ public sealed partial class BlockLayoutEngine
         ref Frame t = ref _frames[ti];
         double strip = t.Cursor + _pos + _neg;
         _pos = _neg = 0;
+        _clearedRun = false;
         if (_bsp > 0)
         {
             strip = Math.Max(strip, _bfcs[_bsp - 1].MaxBottom);
@@ -150,6 +151,7 @@ public sealed partial class BlockLayoutEngine
             Columns = t.McCount,
             Balance = v.ColumnFill == ColumnFillKind.Balance,
             Height = height,
+            HeightIsMax = double.IsNaN(t.SpecH) && !double.IsNaN(height) && double.IsNaN(colHeight),
             StripH = strip,
             ColHeight = colHeight,
             Wrap = wrap,
@@ -158,12 +160,15 @@ public sealed partial class BlockLayoutEngine
         if (double.IsNaN(colHeight) && NestedContext(ti, out double firstH, out double outerH))
         {
             input.Nested = true;
+            input.NestOof = HasPositionedDescendant(_boxes.Make(_frames[ti].Box));
             input.NestFirstH = firstH;
             input.NestH = outerH;
             input.NestMinH = t.MinH;
             input.NestSpecH = t.SpecH;
             input.NestAvoidBefore = v.BreakBefore is BreakKind.Avoid or BreakKind.AvoidColumn;
         }
+
+        input.CutRows = wrap && NestedContext(ti, out _, out _);
 
         double outH = _frag.Plan(_out, in input, _token);
         PlanRecord plan = _frag.PlanAt(_frag.PlanCount - 1);
@@ -175,6 +180,12 @@ public sealed partial class BlockLayoutEngine
         }
 
         double firstRow = _frag.FirstRowHeight(in plan);
+        if (plan.RowCount == 1)
+        {
+            double share = Math.Ceiling(strip / Math.Max(1, t.McCount));
+            _frag.NoteColumnHeight(t.Box, firstRow, double.IsNaN(height) ? share : Math.Min(share, height));
+        }
+
         if (v.Ext.Continue == 1 && !double.IsNaN(firstRow) && double.IsNaN(t.SpecH))
         {
             // continue: discard drops the rows below the first, so the container ends with the first row's columns.
@@ -201,8 +212,7 @@ public sealed partial class BlockLayoutEngine
         return contentH;
     }
 
-    // Absolutely positioned boxes are placed after the columns are planned and may reach columns the flow does not, so a container with
-    // one keeps the columns it has on its own rather than following the outer container's.
+    // Whether the container holds absolutely positioned boxes, which may reach columns its flow does not.
     private static bool HasPositionedDescendant(Box root)
     {
         Box b = root.FirstChild;
@@ -278,13 +288,22 @@ public sealed partial class BlockLayoutEngine
         ref Frame o = ref _frames[m];
         ref readonly ComputedValues ov = ref _boxes.Make(o.Box).Values;
         double h = double.NaN;
-        if (ov.ColumnHeight.Kind == LengthKind.Px)
+        bool balanced = ov.ColumnFill == ColumnFillKind.Balance && ov.ColumnHeight.Kind != LengthKind.Px
+            && !(ov.ColumnWrap == ColumnWrapKind.Wrap && !double.IsNaN(o.SpecH));
+        if (balanced)
         {
-            h = ov.ColumnHeight.Value;
-            if (ov.ColumnWrap != ColumnWrapKind.Nowrap)
+            // Positioned boxes set how low the nested columns can be, which the cut into outer columns does not see yet.
+            if (HasPositionedDescendant(_boxes.Make(_frames[ti].Box)))
             {
                 return false;
             }
+
+            // Multicol 1 section 7: the outer columns are as tall as balancing makes them, which a definite height only limits.
+            h = _frag.BalancedColumnHeight(o.Box);
+        }
+        else if (ov.ColumnHeight.Kind == LengthKind.Px)
+        {
+            h = ov.ColumnHeight.Value;
         }
         else if (!double.IsNaN(o.SpecH))
         {

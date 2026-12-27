@@ -35,12 +35,48 @@ public sealed class RasterOptions
     /// <summary>
     /// The page's font collection, so text in inline SVG resolves families as the page's own text does: the generic families and names such as
     /// <c>Arial</c> map to the same packaged faces, and the <c>@font-face</c> files the page has loaded are used for the families the SVG names.
-    /// Null (the default) uses the packaged faces under their own names.
+    /// Null (the default) takes the collection the list was painted with, and without one uses the packaged faces under their own names.
     /// </summary>
     public FontCatalog? SvgFontCatalog { get; set; }
 
     /// <summary>Receives a diagnostic for content the rasterizer could not draw (an inline SVG that failed to render or is too large). Null drops them.</summary>
     public DiagnosticBag? Diagnostics { get; set; }
+
+    /// <summary>
+    /// The work one rendering may spend on the paths of its SVG documents, estimated from their markup: one for each pixel row a segment
+    /// of a path crosses, eight in a document that strokes, and sixteen for each dash. It counts in CSS px, whatever the resolution. A
+    /// document that does not fit in what is left is drawn without dashes, else without strokes, else left out, with a <see cref="DiagnosticKind.LimitExceeded"/> diagnostic. Default 16,000,000, some seconds of drawing.
+    /// </summary>
+    public long MaxSvgPathWork { get; set; } = SvgWork.Default;
+
+    // A budget shared by several rasterizations of one document, such as the pictures of a PDF.
+    internal SvgWork? SvgWork { get; set; }
+
+    /// <summary>The default of <see cref="MaxEffectWork"/>: 2,147,483,648.</summary>
+    public const long DefaultMaxEffectWork = 1L << 31;
+
+    /// <summary>
+    /// The most work one drawing call may spend on effects: filters, backdrop filters, blurred box and text shadows, masks, opacity and
+    /// blend layers, projected transforms, SVG filters, and large fills stacked more than 64 deep. The unit is about one pixel through
+    /// one simple pass: an effect costs the pixels it processes times a weight (a blur 12, a shadow 12, an opacity layer 4). A picture
+    /// of more than 33,554,432 pixels is allowed proportionally more. When an effect does not fit in what is left, it is not applied:
+    /// filtered, masked and faded content is drawn without the effect (content that is nearly invisible, opacity below 0.5, is left
+    /// out), shadows, backdrop filters and projected content are left out, and one diagnostic says so. The call does not fail.
+    /// Default <see cref="DefaultMaxEffectWork"/>; 0 applies no effects; <see cref="long.MaxValue"/> removes the limit.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">The value is negative.</exception>
+    public long MaxEffectWork
+    {
+        get;
+        set
+        {
+            ArgumentOutOfRangeException.ThrowIfNegative(value);
+            field = value;
+        }
+    } = DefaultMaxEffectWork;
+
+    // The PDF writer draws many pictures for one document; they share one budget.
+    internal EffectBudget? Budget { get; init; }
 }
 
 /// <summary>Rasterizing a display list failed for a reason in the list or the surface size, not in the caller's arguments.</summary>
@@ -125,7 +161,7 @@ public sealed class SurfaceTooLargeException : ArgumentOutOfRangeException
 /// <item>Blurs are clamped to a standard deviation of 256 device pixels.</item>
 /// </list>
 /// </summary>
-public static class DisplayListRasterizer
+public static partial class DisplayListRasterizer
 {
     /// <summary>Largest surface edge in device pixels.</summary>
     public const int MaxDimension = 16384;
@@ -194,10 +230,22 @@ public static class DisplayListRasterizer
 
         try
         {
-            using Rasterizer r = new(list, surface.Width, surface.Height, o, cancellationToken);
-            r.LoadPixels(surface);
-            r.Run(new RectI(x0, y0, x1 - x0, y1 - y0));
-            r.StorePixels(surface, new RectI(x0, y0, x1 - x0, y1 - y0));
+            RectI area = new(x0, y0, x1 - x0, y1 - y0);
+            // The region is cleared before anything is drawn, so no pixel of the surface is read. Items that read pixels around the
+            // region (3D projection, backdrop filters) need the whole surface and take the full-size canvas.
+            bool windowed = !list.ReadsAroundRegion;
+            using Rasterizer r = new(list, surface.Width, surface.Height, o, cancellationToken, windowed ? area : null);
+            if (windowed)
+            {
+                r.Run(new RectI(0, 0, area.Width, area.Height));
+                r.StoreWindow(surface);
+            }
+            else
+            {
+                r.LoadPixels(surface);
+                r.Run(area);
+                r.StorePixels(surface, area);
+            }
         }
         catch (Exception ex) when (ex is OneImage.ImageException or OverflowException or ArgumentException or InvalidOperationException or OutOfMemoryException)
         {

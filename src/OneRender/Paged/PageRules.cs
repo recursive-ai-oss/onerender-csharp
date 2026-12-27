@@ -293,7 +293,7 @@ internal sealed class PageRuleSet
 
                         break;
                     case AtRuleKind.Supports:
-                        if (node.HasBlock && stack.Count < MaxRuleDepth)
+                        if (node.HasBlock && stack.Count < MaxRuleDepth && HtmlPage.SupportsHolds(node))
                         {
                             stack.Push(node.Rules.GetEnumerator());
                             layerOf.Push(layerOf.Peek());
@@ -1239,8 +1239,9 @@ internal sealed class PageRuleSet
             h = _defaults.Height;
         }
 
-        w = Math.Clamp(w, 1, 14400);
-        h = Math.Clamp(h, 1, 14400);
+        // A PDF page is at least 3 points (4 px) on a side.
+        w = Math.Clamp(w, 4, 14400);
+        h = Math.Clamp(h, 4, 14400);
         double Edge(int k, double fallback)
         {
             if (margin[k] is null)
