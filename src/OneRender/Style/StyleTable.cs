@@ -492,7 +492,19 @@ public sealed class StyleTable
             bars |= Layout.ScrollbarBits.Horizontal;
         }
 
+        // In a vertical writing mode the stable gutter is the bottom one (CSS Overflow 4 §3, the inline edges).
+        bool vertical = root.WritingMode != WritingModeKind.HorizontalTb;
+        if (vertical)
+        {
+            viewport.ScrollbarGutter = ScrollbarGutterKind.Auto;
+        }
+
         Layout.ScrollbarBits.Gutters(in viewport, bars, out double left, out double right, out double bottom);
+        if (vertical && root.ScrollbarGutter != ScrollbarGutterKind.Auto && root.OverflowX != OverflowKind.Clip)
+        {
+            bottom = Layout.ScrollbarBits.Height(in viewport);
+        }
+
         return (left + right, bottom);
     }
 

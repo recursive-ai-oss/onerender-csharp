@@ -82,4 +82,35 @@ public class VerticalViewportTests
         Rect r = p.Layout.GetRangeBoundingClientRect(text, 0, text, 9);
         Assert.True(r.Height > r.Width, r.ToString());
     }
+
+    [Theory]
+    [InlineData("horizontal-tb", 0, 300, 0, 400)]
+    [InlineData("vertical-rl", -300, 0, -400, 0)]
+    [InlineData("vertical-lr", 300, 0, 400, 0)]
+    public void ScrollAnchoringAdjustsAlongTheBlockAxisOfTheScroller(string mode, double fromX, double fromY, double toX, double toY)
+    {
+        string html = "<!DOCTYPE html><body style='margin:0'><div id=s style='writing-mode:" + mode + ";overflow:scroll;width:200px;height:200px'>"
+            + "<div id=first style='block-size:50px'></div><div style='block-size:1000px'>"
+            + "<div style='block-size:320px'></div><div style='block-size:100px;inline-size:100px'></div></div></div>";
+        MutableDocument document = MutableDocument.Parse(html);
+        InteractivePage p = InteractivePage.Create(document, Options());
+        p.ScrollTo(ById(p, "s"), new ScrollToOptions { Left = fromX, Top = fromY });
+        p.SetAttribute(ById(p, "first"), "style", "block-size:150px");
+        p.Flush();
+        Assert.Equal((toX, toY), (p.Layout.ScrollLeft(ById(p, "s")), p.Layout.ScrollTop(ById(p, "s"))));
+    }
+
+    [Theory]
+    [InlineData("stable")]
+    [InlineData("stable both-edges")]
+    public void AStableGutterOfAVerticalScrollerIsAtItsInlineEdgesOnly(string gutter)
+    {
+        string html = "<!DOCTYPE html><body style='margin:0'><div id=s style='writing-mode:vertical-rl;overflow:auto;scrollbar-gutter:" + gutter
+            + ";width:200px;height:200px'><div id=c style='width:100px;height:100%'></div></div>";
+        InteractivePage p = InteractivePage.Create(html, Options());
+        Rect r = p.Layout.GetBoundingClientRect(ById(p, "c"));
+        Assert.Equal(200, r.Right, 1);
+        Assert.True(r.Height < 200, r.ToString());
+        Assert.Equal(200, p.Layout.ClientWidth(ById(p, "s")));
+    }
 }

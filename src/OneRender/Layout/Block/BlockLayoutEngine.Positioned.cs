@@ -1643,6 +1643,11 @@ public sealed partial class BlockLayoutEngine
                 r = t.Right;
             }
 
+            if (abs && ((target == 0 && !_aloneRun) || scroller.Values.IsScrollContainer) && EntirelyUnreachable(scroller, target, new Rect(ov.X + dx, ov.Y + dy, ov.Width, ov.Height)))
+            {
+                (l, tp, r, b) = (t.X, t.Y, t.Right, t.Bottom);
+            }
+
             _out.SetScrollableOverflow(new Fragment(_out, target), new Rect(l, tp, r - l, b - tp));
             _dirty[target] = 1;
             if (abs)
@@ -1650,6 +1655,23 @@ public sealed partial class BlockLayoutEngine
                 ObserveScrollbarsAfterAbsolutes(target);
             }
         }
+    }
+
+    // CSS Overflow 3 §2.2: a box that lies wholly before a start edge of the scroll container can never be scrolled to, so it does not
+    // lengthen the scrollable area on the other axis either. The area is in the frame the container's content is laid out in.
+    private bool EntirelyUnreachable(Box scroller, int fragment, Rect area)
+    {
+        ref readonly ComputedValues v = ref scroller.Values;
+        bool flowsLeft = v.Direction == DirectionKind.Rtl, flowsUp = false;
+        if (v.Frame == FlowFrame.HorizontalTb && v.WritingMode == WritingModeKind.HorizontalTb)
+        {
+            ScrollRange.Origin(in v, scroller.Context == FormattingContext.Flex, out flowsLeft, out flowsUp);
+        }
+
+        Rect box = _out.BorderBoxOf(fragment);
+        Insets border = _out.BorderOf(fragment);
+        return (flowsLeft ? area.X >= box.Width - border.Right : area.Right <= border.Left)
+            || (flowsUp ? area.Y >= box.Height - border.Bottom : area.Bottom <= border.Top);
     }
 
     private static bool IndefiniteContainingBlockHeight(Box cb) =>
