@@ -439,8 +439,30 @@ public sealed partial class InteractivePage
 
     private static DomPoint ReplaceSelection(HostDom d, DomPoint s, DomPoint e) => s.Node.Equals(e.Node) && s.Offset == e.Offset ? s : d.DeleteRange(s, e);
 
+    // Where the last typed text ended: typing goes on from there, also at the end of a link.
+    private DomPoint _typedEnd;
+
     private InputOutcome HostInsertText(string text, string inputType, double time, CancellationToken ct) =>
-        HostEdit(inputType, text, time, (d, s, e) => d.InsertText(ReplaceSelection(d, s, e), text), ct);
+        HostEdit(inputType, text, time, (d, s, e) =>
+        {
+            DomPoint after;
+            if (d.Plain)
+            {
+                return d.InsertText(ReplaceSelection(d, s, e), text);
+            }
+
+            if (s.Node.Equals(e.Node) && s.Offset == e.Offset)
+            {
+                after = d.InsertText(s.Node.Equals(_typedEnd.Node) && s.Offset == _typedEnd.Offset ? s : d.OutOfLink(s), text);
+            }
+            else if (!d.TryTypeOverInLink(s, e, text, out after))
+            {
+                after = d.InsertText(ReplaceSelection(d, s, e), text);
+            }
+
+            _typedEnd = after;
+            return after;
+        }, ct);
 
     // A plaintext-only host has no paragraphs: Enter is a line break there, as browsers report it.
     private InputOutcome HostInsertParagraph(double time, CancellationToken ct) =>

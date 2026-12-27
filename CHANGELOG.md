@@ -132,6 +132,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- Editing hosts: typing at the start or end of a link goes outside it, and typing over a link's text stays in it.
 - Editing hosts: deleting by word runs on through inline elements; paste as plain text (Ctrl+Shift+V) keeps line feeds in the text where white-space shows them; an element whose class sets `white-space` keeps it when it joins a line.
 - The first change to a parsed page that only edits text or attributes no longer restyles the wrong nodes, or makes `Flush` throw, where the parser reordered content (a misplaced element in a table, misnested formatting tags).
 - A `color-mix()` or relative color that uses `currentcolor` is computed with the color of the element that paints it (it was transparent), and an inherited `light-dark()` color keeps the choice made where it was declared.

@@ -307,4 +307,21 @@ public class EditingWordAndJoinTests
         p.HandleKey(Ix.Key("Backspace", true));
         Assert.Equal("<div>abc<span class=\"k\" style=\"white-space: nowrap;\">def</span></div>", ed.GetHtml());
     }
+
+    // Typing at a link's start or end goes outside it, typing over its text stays inside, and typing goes on where it just was.
+    [Theory]
+    [InlineData("<a href=x>abc</a>", 0, 3, 3, "<a href=\"x\">abc</a>XY")]
+    [InlineData("<a href=x>abc</a>", 0, 0, 0, "XY<a href=\"x\">abc</a>")]
+    [InlineData("<a href=x>abc</a>", 0, 2, 2, "<a href=\"x\">abXYc</a>")]
+    [InlineData("<a href=x>abc</a>", 0, 0, 3, "<a href=\"x\">XY</a>")]
+    [InlineData("<a href=x>abc</a><span>def</span>", 1, 0, 0, "<a href=\"x\">abc</a>XY<span>def</span>")]
+    public void TypingAtTheEdgeOfALinkLeavesIt(string html, int child, int start, int end, string expected)
+    {
+        (_, InteractivePage p, MutableNode ed) = Make(html);
+        MutableNode text = child == 0 ? ed.FirstChild.FirstChild : ed.LastChild.FirstChild;
+        p.SetBaseAndExtent(p.NodeOf(text), start, p.NodeOf(text), end);
+        p.HandleKey(Ix.Key("X"));
+        p.HandleKey(Ix.Key("Y"));
+        Assert.Equal(expected, ed.GetHtml());
+    }
 }

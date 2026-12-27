@@ -1174,6 +1174,76 @@ internal sealed class HostDom
     /// Splits the block at a point in two (Enter): the content after the point moves to a new block after the first. Content directly in the host
     /// moves to a new <c>div</c>. Returns the start of the new block.
     /// </summary>
+    // Where typing at a caret goes: before or after a link whose start or end the caret is at, not into it, as browsers do.
+    public DomPoint OutOfLink(DomPoint p)
+    {
+        if (!IsText(p.Node))
+        {
+            return p;
+        }
+
+        MutableNode link = LinkAround(p.Node);
+        if (link.IsNull)
+        {
+            // The start of the text after a link is the same place as the link's end, which typing leaves.
+            for (MutableNode n = p.Node; p.Offset == 0 && !n.Equals(Host) && !IsBlock(n); n = n.Parent)
+            {
+                MutableNode before = n.PreviousSibling;
+                if (!before.IsNull)
+                {
+                    return IsElement(before) && !LinkAround(before).IsNull ? new DomPoint(n.Parent, IndexOf(n)) : p;
+                }
+            }
+
+            return p;
+        }
+
+        bool start = p.Offset == 0, end = p.Offset >= p.Node.Data.Length;
+        for (MutableNode n = p.Node; !n.Equals(link) && (start || end); n = n.Parent)
+        {
+            for (MutableNode s = n.PreviousSibling; start && !s.IsNull; s = s.PreviousSibling)
+            {
+                start = IsText(s) && s.Data.Length == 0;
+            }
+
+            for (MutableNode s = n.NextSibling; end && !s.IsNull; s = s.NextSibling)
+            {
+                end = (IsText(s) && s.Data.Length == 0) || (IsElement(s) && IsBr(s) && s.NextSibling.IsNull);
+            }
+        }
+
+        return start ? new DomPoint(link.Parent, IndexOf(link)) : end ? new DomPoint(link.Parent, IndexOf(link) + 1) : p;
+    }
+
+    // Types over characters of one text node inside a link: the new text goes in before the old comes out, so the link is never
+    // empty and the text stays in it. False elsewhere.
+    public bool TryTypeOverInLink(DomPoint s, DomPoint e, string text, out DomPoint after)
+    {
+        after = e;
+        if (!s.Node.Equals(e.Node) || !IsText(s.Node) || e.Offset <= s.Offset || LinkAround(s.Node).IsNull)
+        {
+            return false;
+        }
+
+        DomPoint end = InsertText(e, text);
+        s.Node.DeleteData(s.Offset, e.Offset - s.Offset);
+        after = new DomPoint(end.Node, end.Offset - (e.Offset - s.Offset));
+        return true;
+    }
+
+    private MutableNode LinkAround(MutableNode n)
+    {
+        for (; !n.IsNull && !n.Equals(Host); n = n.Parent)
+        {
+            if (IsElement(n) && n.LocalName == "a" && n.GetAttribute("href") is not null)
+            {
+                return n;
+            }
+        }
+
+        return default;
+    }
+
     public DomPoint InsertParagraph(DomPoint p)
     {
         // A plaintext-only host takes no new element of its own, but a block already in it splits as any block does.
