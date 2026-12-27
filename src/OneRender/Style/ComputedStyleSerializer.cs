@@ -907,7 +907,13 @@ public static class ComputedStyleSerializer
             return null;
         }
 
-        double basis = parent.BorderBox.Width - parent.Border.Horizontal - parent.Padding.Horizontal;
+        // A grid item's containing block is its grid area (CSS Grid 2 section 6).
+        double basis = fragment.GridAreaBasis;
+        if (double.IsNaN(basis) || parent.Box.Context != FormattingContext.Grid)
+        {
+            basis = parent.BorderBox.Width - parent.Border.Horizontal - parent.Padding.Horizontal;
+        }
+
         return Px(margin.Value / 100 * basis);
     }
 
