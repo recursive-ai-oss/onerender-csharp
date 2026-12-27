@@ -241,7 +241,69 @@ internal static partial class PropertyAnimator
     // discretely on its own, as the line names do; lists of different lengths are discrete as a whole.
     private static bool GridInterpolable(GridTrackList a, GridTrackList b) =>
         !a.IsSubgrid && !b.IsSubgrid && !a.IsEmpty && !b.IsEmpty && a.AutoFit == b.AutoFit && a.HasAutoRepeat == b.HasAutoRepeat
-        && a.Head.Length == b.Head.Length && a.Auto.Length == b.Auto.Length && a.Tail.Length == b.Tail.Length;
+        && a.Head.Length == b.Head.Length && a.Auto.Length == b.Auto.Length && a.Tail.Length == b.Tail.Length && SameRepeats(a.Written, b.Written);
+
+    // Lists written with integer repeat() combine only when they repeat alike: the same counts in the same order.
+    private static bool SameRepeats(string? a, string? b)
+    {
+        if (a is null || b is null)
+        {
+            return a is null && b is null;
+        }
+
+        int i = 0, k = 0;
+        while (true)
+        {
+            i = a.IndexOf("repeat(", i, StringComparison.Ordinal);
+            k = b.IndexOf("repeat(", k, StringComparison.Ordinal);
+            if (i < 0 || k < 0)
+            {
+                return i < 0 && k < 0;
+            }
+
+            int endA = a.IndexOf(',', i), endB = b.IndexOf(',', k);
+            if (endA < 0 || endB < 0 || !a.AsSpan(i, endA - i).SequenceEqual(b.AsSpan(k, endB - k)))
+            {
+                return false;
+            }
+
+            i = endA;
+            k = endB;
+        }
+    }
+
+    /// <summary>
+    /// False for a pair of grid track lists where some track does not combine. Keyframes that add to or accumulate on the underlying value
+    /// change such a pair discretely as a whole.
+    /// </summary>
+    internal static bool GridTracksAllCombine(PropertyId id, in ComputedValues a, in ComputedValues b)
+    {
+        if (Kinds[(int)id] != Kind.Grid)
+        {
+            return true;
+        }
+
+        GridTrackList x = GridOf(in a, id), y = GridOf(in b, id);
+        return GridInterpolable(x, y) && TracksMatch(x.Head, y.Head) && TracksMatch(x.Auto, y.Auto) && TracksMatch(x.Tail, y.Tail);
+    }
+
+    private static bool TracksMatch(GridTrackSize[] a, GridTrackSize[] b)
+    {
+        if (a.Length != b.Length)
+        {
+            return false;
+        }
+
+        for (int i = 0; i < a.Length; i++)
+        {
+            if (!BreadthMatches(a[i].Min, b[i].Min) || !BreadthMatches(a[i].Max, b[i].Max))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
 
     private static bool BreadthMatches(GridBreadth a, GridBreadth b)
     {
