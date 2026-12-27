@@ -138,6 +138,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 - A grid or block that is given a height after layout, holding a box in a crossing writing mode, takes the width that height gives the box, as a new page does.
 - A fixed box inside a positioned box in a vertical writing mode came out with its width and height swapped.
+- A scroll container in `vertical-rl` or `sideways-rl` reported no scroll width past its own, so it could not be scrolled.
 - The first change to a parsed page that only edits text or attributes no longer restyles the wrong nodes, or makes `Flush` throw, where the parser reordered content (a misplaced element in a table, misnested formatting tags).
 - A positioned box whose writing mode crosses its containing block's, aligned within its insets (`anchor-center`, `center`), no longer runs past the inset given.
 - A box anchored to something that scrolls or sticks is placed by where the anchor shows: its position area, fallback choice and `position-visibility` follow scrolling at the next flush, and it follows a sticky anchor.
