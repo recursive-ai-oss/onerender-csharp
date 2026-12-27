@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text;
 using OneRender.Style;
 using RecursiveAI.OneHtml.Css;
 using OneRender.Tree;
@@ -176,13 +177,14 @@ public sealed partial class InteractivePage
         HostEdit("insertHTML", null, time, (d, s, e) =>
         {
             DomPoint p = ReplaceSelection(d, s, e);
-            if (d.Plain)
-            {
-                return p;
-            }
-
             MutableNode box = _mutable!.CreateElement("div");
             box.SetInnerHtml(html);
+            if (d.Plain)
+            {
+                string text = PlainTextOf(box, ct);
+                return text.Length == 0 ? p : d.InsertText(p, text);
+            }
+
             var nodes = new List<MutableNode>();
             for (MutableNode c = box.FirstChild; !c.IsNull; c = box.FirstChild)
             {
@@ -192,6 +194,57 @@ public sealed partial class InteractivePage
 
             return d.InsertNodes(p, nodes);
         }, ct);
+
+    // What a plaintext-only host takes of markup: its text, with a line feed for each break and between blocks.
+    private static string PlainTextOf(MutableNode root, CancellationToken ct)
+    {
+        var text = new StringBuilder();
+        bool lineOpen = false;
+        MutableNode n = root.FirstChild;
+        while (!n.IsNull)
+        {
+            ct.ThrowIfCancellationRequested();
+            bool element = n.Kind == NodeKind.Element;
+            bool skip = element && n.LocalName is "title" or "style" or "script" or "template";
+            bool block = element && IsBlockTag(n.LocalName);
+            if (element && n.LocalName == "br")
+            {
+                text.Append('\n');
+                lineOpen = false;
+            }
+            else if (n.Kind == NodeKind.Text)
+            {
+                text.Append(n.Data);
+                lineOpen = lineOpen || n.Data.Length > 0;
+            }
+            else if (block && lineOpen)
+            {
+                text.Append('\n');
+                lineOpen = false;
+            }
+
+            if (element && !skip && !n.FirstChild.IsNull)
+            {
+                n = n.FirstChild;
+                continue;
+            }
+
+            // Leaving a block ends its line, when anything follows.
+            while (!n.IsNull && n.NextSibling.IsNull)
+            {
+                n = n.Parent.Equals(root) ? default : n.Parent;
+                if (!n.IsNull && lineOpen && IsBlockTag(n.LocalName) && !n.NextSibling.IsNull)
+                {
+                    text.Append('\n');
+                    lineOpen = false;
+                }
+            }
+
+            n = n.IsNull ? n : n.NextSibling;
+        }
+
+        return text.ToString();
+    }
 
     private InputOutcome HostInsertImage(string source, double time, CancellationToken ct) =>
         HostEdit("insertImage", null, time, (d, s, e) =>

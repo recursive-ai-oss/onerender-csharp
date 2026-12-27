@@ -337,7 +337,7 @@ public sealed partial class BlockLayoutEngine
                 }
                 else
                 {
-                    double frac = SelfFraction(v.JustifySelf, in v, rtl, inlineAxis: true);
+                    double frac = SelfFraction(v.JustifySelf, in v, v.Frame, rtl, inlineAxis: true);
                     if (freeW < 0 && v.JustifySelfOverflow == AlignOverflowKind.Safe)
                     {
                         frac = rtl ? 1 : 0;

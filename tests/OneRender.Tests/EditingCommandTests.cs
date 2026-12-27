@@ -96,6 +96,44 @@ public class EditingCommandTests
         Assert.Equal(after, ed.GetHtml());
     }
 
+    [Theory]
+    [InlineData("<p>abc</p>\n<div contenteditable=\"false\">x</div>")]
+    [InlineData("<div contenteditable=\"false\">x</div>\n<p>abc</p>\n<div contenteditable=\"false\">y</div>")]
+    public void DeletingEverythingLeavesNoEmptiedParagraphBesideUneditableBlocks(string before)
+    {
+        (InteractivePage page, MutableNode ed) = Host(before);
+        Assert.True(page.ExecCommand("selectAll"));
+        Assert.True(page.ExecCommand("delete"));
+        Assert.Equal("<br>", ed.GetHtml());
+    }
+
+    [Fact]
+    public void DeletingALineBreakAfterAnEmptyParagraphKeepsTheParagraph()
+    {
+        (InteractivePage page, MutableNode ed) = Host("<p><br></p><br>");
+        page.CollapseSelection(ed, 1);
+        Assert.True(page.ExecCommand("delete"));
+        Assert.Equal("<p><br></p>", ed.GetHtml());
+    }
+
+    [Theory]
+    [InlineData("<p>A[]B</p>", "insertParagraph", "", "<p>A</p><p>B</p>")]
+    [InlineData("[]", "insertHTML", "<div>abc</div><div>d<br>e</div>", "abc\nd\ne")]
+    public void PlainTextHostSplitsBlocksAndTakesOnlyTheTextOfMarkup(string before, string command, string value, string after)
+    {
+        (InteractivePage page, MutableNode ed) = Host(before, "<div contenteditable=plaintext-only></div>");
+        Assert.True(page.ExecCommand(command, value));
+        Assert.Equal(after, ed.GetHtml());
+    }
+
+    [Fact]
+    public void ForwardDeleteAtTheEndOfAParagraphSkipsTheWhiteSpaceBetweenParagraphs()
+    {
+        (InteractivePage page, MutableNode ed) = Host("<div>abc[]</div>\n<div><b>def</b></div>");
+        Assert.True(page.ExecCommand("forwardDelete"));
+        Assert.Equal("<div>abc<b>def</b></div>", ed.GetHtml());
+    }
+
     [Fact]
     public void ParagraphSeparatorNamesTheNewElement()
     {
