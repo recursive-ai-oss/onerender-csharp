@@ -36,6 +36,7 @@ internal sealed partial class StyleComputer
     private static readonly string[] HyphensWords = ["manual", "none", "auto"];
     private static readonly string[] AlignLastWords = ["auto", "start", "end", "left", "right", "center", "justify", "match-parent"];
     private static readonly string[] JustifyWords = ["auto", "none", "inter-word", "inter-character"];
+    private static readonly string[] DistributeWord = ["distribute"];
     private static readonly string[] DirectionWords = ["ltr", "rtl"];
     private static readonly string[] BidiWords = ["normal", "embed", "isolate", "bidi-override", "isolate-override", "plaintext"];
     private static readonly string[] ListPositionWords = ["outside", "inside"];
@@ -379,6 +380,13 @@ internal sealed partial class StyleComputer
 
             case PropertyId.TextJustify:
             {
+                // CSS Text 3 section 7.3: distribute is a legacy spelling of inter-character.
+                if (Word(v, DistributeWord, out _))
+                {
+                    _r.TextJustify = TextJustifyKind.InterCharacter;
+                    return true;
+                }
+
                 if (!Word(v, JustifyWords, out int k)) { return false; }
                 _r.TextJustify = (TextJustifyKind)k;
                 return true;
@@ -395,6 +403,7 @@ internal sealed partial class StyleComputer
                     return false;
                 }
 
+                _r.Ext.LetterSpacingRelative = ls.Kind == LengthKind.Percent;
                 if (ls.Kind is LengthKind.Percent or LengthKind.Calc)
                 {
                     ls = new Length(LengthKind.Px, ls.Resolve(_r.FontSize));

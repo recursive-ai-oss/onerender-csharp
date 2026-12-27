@@ -12,6 +12,7 @@ internal sealed partial class InlineWorker
     private const byte OppNone = 0;
     private const byte OppAllowed = 1;
     private const byte OppMandatory = 2;
+    private const byte OppAcross = 3; // allowed although the text after the break does not wrap: the box around the boundary does
 
     // ------------------------------------------------------------------ opportunities
 
@@ -183,8 +184,40 @@ internal sealed partial class InlineWorker
                         }
                     }
 
+                    // Whether the boundary with the next text may be broken at, and whether that text wraps itself: where only one of the two
+                    // holds, the boundary is not this element's to decide.
+                    int next = end < n ? NextText(r) : -1;
+                    int across = next >= 0 && _raw[next].Box != e.Box && (_cf[end - 1] & (CfCollapsible | CfPreserved)) == 0 && _t[end - 1] != '\u200B'
+                        ? CommonBox(e.Box, _raw[next].Box)
+                        : -1;
+                    bool governs = across < 0 ? wrap : V(across).TextWrapMode == TextWrapModeKind.Wrap;
+                    bool nextWraps = next < 0 ? wrap : V(_raw[next].Box).TextWrapMode == TextWrapModeKind.Wrap;
+
                     for (int p = e.Start + 1; p <= end && p <= n; p++)
                     {
+                        if (p == end && (governs != wrap || governs && !nextWraps))
+                        {
+                            if (!governs && _opp[p] == OppAllowed && !IsWbrBreak(p))
+                            {
+                                _opp[p] = OppNone;
+                            }
+                            else if (governs)
+                            {
+                                if (_opp[p] == OppNone && across >= 0 && _gs[p] != 0 && V(across).WordBreak == WordBreakKind.BreakAll
+                                    && IsLetterOrNumber(_t[p - 1]) && IsLetterOrNumber(_t[p]))
+                                {
+                                    _opp[p] = OppAllowed;
+                                }
+
+                                if (_opp[p] == OppAllowed && !nextWraps)
+                                {
+                                    _opp[p] = OppAcross;
+                                }
+                            }
+
+                            continue;
+                        }
+
                         if (!wrap)
                         {
                             // A wbr element is a break opportunity whatever white-space says: the reference browser wraps at it under
@@ -385,6 +418,26 @@ internal sealed partial class InlineWorker
         _opp[n] = OppMandatory;
     }
 
+    // The text that follows the raw element on the same line, with nothing between that decides the break itself; -1 when there is none.
+    private int NextText(int r)
+    {
+        for (int q = r + 1; q < _rawN; q++)
+        {
+            EK kind = _raw[q].Kind;
+            if (kind == EK.Text)
+            {
+                return q;
+            }
+
+            if (kind is EK.Atomic or EK.Newline or EK.Tab)
+            {
+                break;
+            }
+        }
+
+        return -1;
+    }
+
     // The nearest box that contains both boxes (the one whose white-space governs a boundary between their contents).
     private int CommonBox(int a, int b)
     {
@@ -429,7 +482,9 @@ internal sealed partial class InlineWorker
     // CSS Text 3 section 5.3 line-break: the strictness of Japanese line breaking. The segmenter gives the strict rules (small kana, the
     // prolonged sound mark, iteration marks and the like stay with the character before them); an explicit normal allows a break before the
     // small kana, the prolonged sound mark, the wave dash and the double hyphen, and loose also before iteration marks, centered
-    // punctuation, postfixes and hyphens, after prefixes, and between inseparable characters.
+    // punctuation, postfixes and hyphens, after prefixes, and between inseparable characters. The wave dash, the double hyphen, the
+    // centered punctuation, the postfixes and the prefixes are so only where the writing system is Chinese or Japanese, and the last two
+    // only for characters whose East Asian width is ambiguous, full or wide.
     private void TailorLineBreaks()
     {
         for (int r = 0; r < _rawN; r++)
@@ -452,6 +507,7 @@ internal sealed partial class InlineWorker
             }
 
             bool loose = v.LineBreak == LineBreakKind.Loose;
+            bool chineseOrJapanese = v.LineBreak == LineBreakKind.Auto ? IsChinese(e.Box) : IsChineseOrJapanese(e.Box);
             int end = e.Start + e.Len;
             for (int p = Math.Max(1, e.Start); p < end; p++)
             {
@@ -470,16 +526,17 @@ internal sealed partial class InlineWorker
                 if (!allow && b is '\u301C' or '\u30A0')
                 {
                     // Under auto the reference browser breaks before these two in Chinese text only.
-                    allow = v.LineBreak != LineBreakKind.Auto || IsChinese(e.Box);
+                    allow = chineseOrJapanese;
                 }
                 if (!allow && loose)
                 {
                     allow = b is '\u3005' or '\u303B' or '\u309D' or '\u309E' or '\u30FD' or '\u30FE'
-                        || b is '\u30FB' or '\uFF1A' or '\uFF1B' or '\uFF65' or '\u203C' or '\u2047' or '\u2048' or '\u2049' or '\uFF01' or '\uFF1F'
-                        || b is '\u00B0' or '\u2030' or '\u2031' or '\u2032' or '\u2033' or '\u2103' or '\uFF05' or '\uFFE0' or '\u00A2'
-                        || a is '\u20AC' or '\u2116' or '\uFF04' or '\uFFE1' or '\uFFE5' or '\u00A3' or '\u00A5'
                         || (a == b && a is '\u2025' or '\u2026')
-                        || (b is '\u2010' or '\u2013' && IsCjk(a) && IsLetterOrNumber(a));
+                        || (b is '\u2010' or '\u2013' && (IsCjk(a) && IsLetterOrNumber(a) || v.WordBreak == WordBreakKind.BreakAll && IsLetterOrNumber(a)))
+                        || chineseOrJapanese
+                        && (b is '\u30FB' or '\uFF1A' or '\uFF1B' or '\uFF65' or '\u203C' or '\u2047' or '\u2048' or '\u2049' or '\uFF01' or '\uFF1F'
+                            || b is '\u00B0' or '\u2030' or '\u2032' or '\u2033' or '\u2035' or '\u2103' or '\u2109' or '\uFE6A' or '\uFF05' or '\uFFE0'
+                            || a is '\u00B1' or '\u20AC' or '\u2116' or '\uFE69' or '\uFF04' or '\uFFE1' or '\uFFE5' or '\uFFE6');
                 }
 
                 if (allow)
@@ -508,6 +565,45 @@ internal sealed partial class InlineWorker
     {
         StyledNode node = _boxes.Make(box).Node;
         return !node.IsNull && node.Tree!.LanguageOf(node.Index).StartsWith("zh", StringComparison.OrdinalIgnoreCase);
+    }
+
+    // The writing system a language tag names (CSS Text 3 section 1.4): its script subtag where it has one, else the language's usual one.
+    private bool IsChineseOrJapanese(int box)
+    {
+        StyledNode node = _boxes.Make(box).Node;
+        if (node.IsNull)
+        {
+            return false;
+        }
+
+        ReadOnlySpan<char> tag = node.Tree!.LanguageOf(node.Index);
+        int dash = tag.IndexOf('-');
+        ReadOnlySpan<char> language = dash < 0 ? tag : tag[..dash];
+        if (dash >= 0)
+        {
+            ReadOnlySpan<char> script = tag[(dash + 1)..];
+            int next = script.IndexOf('-');
+            script = next < 0 ? script : script[..next];
+            if (script.Length == 4)
+            {
+                return IsOneOf(script, "Hans", "Hant", "Hani", "Jpan", "Hira", "Kana", "Hrkt", "Bopo");
+            }
+        }
+
+        return IsOneOf(language, "zh", "ja", "yue");
+    }
+
+    private static bool IsOneOf(ReadOnlySpan<char> value, params ReadOnlySpan<string> names)
+    {
+        foreach (string name in names)
+        {
+            if (value.Equals(name, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static bool IsBidiControl(char c) => c is >= '\u202A' and <= '\u202E' or >= '\u2066' and <= '\u2069';
@@ -728,6 +824,7 @@ internal sealed partial class InlineWorker
 
     private void BuildElements()
     {
+        PlaceAutospaceInBidi();
         for (int r = 0; r < _rawN; r++)
         {
             if ((r & 255) == 0)

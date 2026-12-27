@@ -223,6 +223,11 @@ public sealed partial class ImageStore
     internal RgbaImage? Resolve(ImageHandle handle, CancellationToken cancellationToken, out DrawnImage info)
     {
         RgbaImage? image = ResolveShared(handle, cancellationToken, out info);
+        if (image is { Vector: null } && GetSvg(handle) is { } vector)
+        {
+            image.Vector = vector;
+        }
+
         Report();
         return image;
     }

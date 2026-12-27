@@ -185,7 +185,7 @@ internal sealed partial class InlineWorker
         return half ? BlankHalf(in e, in cl) : 0;
     }
 
-    private double BlankHalf(in Elem e, in GlyphCluster cl) => cl.Advance >= FullWidthAtLeast * V(e.Box).FontSize ? cl.Advance / 2 : 0;
+    private double BlankHalf(in Elem e, in GlyphCluster cl) => cl.Advance >= FullWidthAtLeast * V(e.Box).FontSize * _fit ? cl.Advance / 2 : 0;
 
     // Called for the first character placed on a line: whether an opening mark there is set flush.
     private void StartTrimLine(int e, int pos)

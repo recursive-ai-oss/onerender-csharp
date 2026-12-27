@@ -16,7 +16,7 @@ internal sealed partial class InlineWorker
     private double AutoAfter(in Elem e, in GlyphCluster cl)
     {
         int at = e.Start + cl.TextStart + cl.TextLength - 1;
-        return at >= 0 && at < _asp.Length ? _asp[at] : 0;
+        return at >= 0 && at < _asp.Length ? _asp[at] * _fit : 0;
     }
 
     internal const int AsNone = 0, AsIdeograph = 1, AsLetter = 2, AsNumeral = 3;
@@ -185,6 +185,47 @@ internal sealed partial class InlineWorker
 
             double ic = _fonts.GetMetrics(in v).IdeographicAdvance;
             _asp[p - 1] = (float)(AutospaceSize * (ic > 0 ? ic : v.FontSize));
+        }
+    }
+
+    // The space is added after a cluster in the order it is drawn. Where right-to-left text meets an ideograph that follows it, the run's
+    // last character is drawn at the run's left end, away from the ideograph, so the space goes after the run's first character, which is
+    // the one drawn beside it (CSS Text 4 section 8.4: between the two).
+    private void PlaceAutospaceInBidi()
+    {
+        if ((_paraLevel & 1) != 0)
+        {
+            return;
+        }
+
+        int start = -1;
+        for (int p = 0; p + 1 < _n; p++)
+        {
+            if ((_lv[p] & 1) == 0)
+            {
+                start = -1;
+                continue;
+            }
+
+            if (start < 0)
+            {
+                start = p;
+            }
+
+            if ((_lv[p + 1] & 1) == 0 && _asp[p] != 0 && start < p)
+            {
+                int to = start;
+                while (to < p && (char.IsLowSurrogate(_t[to + 1]) || IsMark(_t[to + 1])))
+                {
+                    to++;
+                }
+
+                if (to < p)
+                {
+                    _asp[to] += _asp[p];
+                    _asp[p] = 0;
+                }
+            }
         }
     }
 }

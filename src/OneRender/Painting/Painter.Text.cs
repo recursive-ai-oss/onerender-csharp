@@ -293,23 +293,6 @@ public sealed partial class Painter
             return;
         }
 
-        // Text Decoration 4 §4: shadows first (the first one on top), then underline and overline, the text, then line-through.
-        ShadowList shadows = v.TextShadow;
-        for (int s = shadows.Count - 1; s >= 0; s--)
-        {
-            ShadowSpec sh = shadows.Items[s];
-            PaintColor sc = ToColor(sh.Color, color);
-            if (sc.IsTransparent)
-            {
-                continue;
-            }
-
-            // A shadow's offset is in the page's axes (CSS Text Decoration 4 §4), so inside the turned frame of vertical text it is turned back.
-            double sx = _shadowTurn == 1 ? sh.OffsetY : _shadowTurn == 2 ? -sh.OffsetY : sh.OffsetX;
-            double sy = _shadowTurn == 1 ? -sh.OffsetX : _shadowTurn == 2 ? sh.OffsetX : sh.OffsetY;
-            DrawRun(Id2(f, 7, s), in run, ox + C(sx), oy + C(sy), sc, kept, text, C(Math.Max(0, sh.Blur)), first, shadow: true);
-        }
-
         // Text Decoration 4 section 2.10.3 (text-decoration-skip-spaces, initial start end): spaces at the end of a line are not decorated. Only the
         // text of a list marker keeps spaces there (its white-space is pre), so that is where it shows.
         bool skipTail = false;
@@ -338,6 +321,33 @@ public sealed partial class Painter
         _decoInkRange = skipTail && !trimmed; // only the trailing spaces are left out, so the ink skipping still sees the whole run
         _decoX = trimmed || skipTail ? decoX0 : 0;
         _decoW = trimmed || skipTail ? decoX1 - decoX0 : _vertWidth;
+        // Text Decoration 4 §4: shadows first (the first one on top), then underline and overline, the text, then line-through. A shadow is
+        // cast by the text and its decorations together.
+        ShadowList shadows = v.TextShadow;
+        for (int s = shadows.Count - 1; s >= 0; s--)
+        {
+            ShadowSpec sh = shadows.Items[s];
+            PaintColor sc = ToColor(sh.Color, color);
+            if (sc.IsTransparent)
+            {
+                continue;
+            }
+
+            // A shadow's offset is in the page's axes (CSS Text Decoration 4 §4), so inside the turned frame of vertical text it is turned back.
+            double sx = _shadowTurn == 1 ? sh.OffsetY : _shadowTurn == 2 ? -sh.OffsetY : sh.OffsetX;
+            double sy = _shadowTurn == 1 ? -sh.OffsetX : _shadowTurn == 2 ? sh.OffsetX : sh.OffsetY;
+            if (decorators > 0)
+            {
+                PaintDecorationShadow(f, s, in run, decorators, under: true, sx, sy, sc, Math.Max(0, sh.Blur));
+            }
+
+            DrawRun(Id2(f, 7, s), in run, ox + C(sx), oy + C(sy), sc, kept, text, C(Math.Max(0, sh.Blur)), first, shadow: true);
+            if (decorators > 0)
+            {
+                PaintDecorationShadow(f, s, in run, decorators, under: false, sx, sy, sc, Math.Max(0, sh.Blur));
+            }
+        }
+
         if (decorators > 0)
         {
             PaintDecorations(f, in run, decorators, color, true);
@@ -366,7 +376,14 @@ public sealed partial class Painter
         PaintControlCharacters(f, v.FontSize, in run, text, kept, first, xs, ox, oy, color);
         if (v.Ext.EmphasisShape != 0 && run.Wait is not { Blocked: true })
         {
-            PaintEmphasis(f, in v, in run, kept, first, xs, ox, oy, text, color);
+            // text-fit draws the run at a used size: the marks are sized from it, as the text is.
+            ComputedValues used = v;
+            if (v.Ext.TextFit != 0)
+            {
+                used.FontSize = run.FontSize;
+            }
+
+            PaintEmphasis(f, in used, in run, kept, first, xs, ox, oy, text, color);
         }
 
         if (decorators > 0)
@@ -801,6 +818,18 @@ public sealed partial class Painter
             }
 
             Box b = _boxes.Make(_tree.BoxOf(p));
+            // CSS Ruby 1 section 3 and Text Decoration 4 section 2.1: a ruby column is part of the text around it, so decorations reach
+            // its base text; its annotations take none from outside.
+            if ((b.Flags & BoxTraits.RubyColumn) != 0)
+            {
+                continue;
+            }
+
+            if (b.Context == FormattingContext.TableRow && (b.Flags & (BoxTraits.RubyPart | BoxTraits.RubyBaseRow)) == BoxTraits.RubyPart)
+            {
+                break;
+            }
+
             if (b.Values.TextDecorationLine != TextDecorationLines.None)
             {
                 _decoratorBoxes[n] = b.Index;
@@ -809,7 +838,7 @@ public sealed partial class Painter
 
             // A block inside an inline box splits the inline around it; the inline's fragments are not ancestors of the block's, but its
             // decoration still reaches the block's text (Text Decoration 3 section 2: every in-flow child of the decorating box).
-            if (b.Kind == BoxKind.Container && !b.IsAtomicInline && b.Values.Floating == FloatKind.None && b.Values.Position is not (PositionKind.Absolute or PositionKind.Fixed))
+            if (b.Kind == BoxKind.Container && !b.IsAtomicInline && (b.Flags & BoxTraits.RubyPart) == 0 && b.Values.Floating == FloatKind.None && b.Values.Position is not (PositionKind.Absolute or PositionKind.Fixed))
             {
                 // Walk the styled parents: the inline elements the block sits in, whose pieces are in sibling anonymous blocks.
                 StyledNode boxParent = b.Parent.IsNull ? default : b.Parent.Node;
@@ -841,6 +870,28 @@ public sealed partial class Painter
         return n;
     }
 
+    // The decorations of one run as one of its text shadows: moved, in the shadow's color, and blurred as it is.
+    private double _decoShadowX, _decoShadowY;
+    private PaintColor _decoShadowColor;
+    private int _decoShadow; // the shadow's place in the list, plus one; 0 outside a shadow
+
+    private void PaintDecorationShadow(int f, int shadow, in GlyphRun run, int decorators, bool under, double x, double y, PaintColor color, double blur)
+    {
+        (_decoShadow, _decoShadowX, _decoShadowY, _decoShadowColor) = (shadow + 1, x, y, color);
+        if (blur > 0)
+        {
+            _list.PushFilter(Id2(f, 46, (shadow * 2) + (under ? 0 : 1)), [new FilterOp(FilterOpKind.Blur, (float)Math.Min(blur, 1e6) / 2f)]);
+        }
+
+        PaintDecorations(f, in run, decorators, color, under);
+        if (blur > 0)
+        {
+            _list.PopFilter();
+        }
+
+        _decoShadow = 0;
+    }
+
     private void PaintDecorations(int f, in GlyphRun run, int decorators, PaintColor textColor, bool under)
     {
         FontFaceMetrics(run.Face, out double runUpem, out double runAsc, out double runUlPos, out double runUlThick, out _, out _);
@@ -854,22 +905,38 @@ public sealed partial class Painter
             return;
         }
 
+        // CSS Text Decoration 3 section 2: a block's decoration reaches the lines of a block inside it through that block's root inline box,
+        // whose font then gives the line its size and position.
+        int lineBlock = _tree.ParentOf(f);
+        for (int steps = 0; lineBlock >= 0 && steps < 4096 && ((FragmentKind)_tree.KindOf(lineBlock) != FragmentKind.Box || _boxes.Make(_tree.BoxOf(lineBlock)).Kind != BoxKind.Container); steps++)
+        {
+            lineBlock = _tree.ParentOf(lineBlock);
+        }
+
         for (int d = 0; d < decorators; d++)
         {
             Box b = _boxes.Make(_decoratorBoxes[d]);
             ref readonly ComputedValues dv = ref b.Values;
+            ref readonly ComputedValues metrics = ref b.Kind == BoxKind.Container && lineBlock >= 0 && _decorators[d] != lineBlock ? ref _boxes.Make(_tree.BoxOf(lineBlock)).Values : ref dv;
 
             // Text Decoration 3 §2.2: the decorations of one decorating box share one thickness and position on a line, those of its own
             // font and baseline, however small or raised the text they run under.
-            double fs = dv.FontSize > 0 ? dv.FontSize : fsRun;
+            double fs = metrics.FontSize > 0 ? metrics.FontSize : fsRun;
 
             // Text Decoration 3 §2.2: the thickness and position come from the decorating box's primary font, so a run drawn in a fallback face
             // (an emoji among Latin text) continues the same line instead of having one of its own.
             double upem = runUpem, asc = runAsc, ulPos = runUlPos, ulThick = runUlThick;
             double adjust = runAdjust;
-            if (FormMetrics.PrimaryFace(_fonts, in dv) is { } primary && !ReferenceEquals(primary, run.Face))
+            if (FormMetrics.PrimaryFace(_fonts, in metrics) is { } primary && !ReferenceEquals(primary, run.Face))
             {
                 FontFaceMetrics(primary, out upem, out asc, out ulPos, out ulThick, out _, out _);
+                adjust = 1;
+            }
+
+            // A line of a given thickness under text-fit with a factor per line stays where the decorating block's computed size puts it; otherwise
+            // position and thickness follow the size the text is used at.
+            if (dv.Ext.TextFit >> 2 != 0 && dv.FontSize > 0 && dv.TextDecorationThickness.Kind == LengthKind.Px)
+            {
                 adjust = 1;
             }
 
@@ -901,7 +968,14 @@ public sealed partial class Painter
                 // the font size, in whole CSS px (probed at 15, 28, 30 and 32 px: 1, 2, 3 and 3 px, where the font's thickness would give 1, 2, 2
                 // and 2), and not less than the font's own.
                 double fromFont = Math.Max(ulThick * scale, 1.0 / _dpr);
-                thick = dv.TextDecorationThickness.Kind == LengthKind.Normal ? fromFont : Math.Max(fromFont, Math.Floor(fs * adjust / 10));
+                thick = dv.TextDecorationThickness.Kind == LengthKind.Normal
+                    ? Math.Max(1, Math.Round(ulThick * scale * _dpr, MidpointRounding.AwayFromZero)) / _dpr
+                    : Math.Max(fromFont, Math.Floor(fs * adjust / 10));
+            }
+            else
+            {
+                // CSS Values 4 section 6.4: a line's thickness is whole device pixels, and a thickness that is not zero is at least one.
+                thick = Math.Max(1, Math.Round(thick * _dpr, MidpointRounding.AwayFromZero)) / _dpr;
             }
 
             if (inset)
@@ -943,7 +1017,7 @@ public sealed partial class Painter
                 // Left and right place the underline only in upright or mixed vertical text (CSS Text Decoration 4 section 2.8).
                 ref readonly ComputedValues v0 = ref _boxes.Make(_tree.BoxOf(f)).Values;
                 Length off = dv.TextUnderlineOffset;
-                double offPx = off.Kind == LengthKind.Px ? off.Value : off.Kind == LengthKind.Calc ? off.Resolve(fs) : off.Kind == LengthKind.Percent ? off.Value / 100 * fs : 0;
+                double offPx = off.Kind == LengthKind.Px ? off.Value : off.Kind == LengthKind.Calc ? off.Resolve(fs) : off.Kind == LengthKind.Percent ? off.Value / 100 * fs * (v0.Ext.TextFit != 0 && v0.FontSize > 0 ? fsRun / v0.FontSize : 1) : 0; // a percentage is of the size the text is used at
                 if (flipSides)
                 {
                     // Aligned as `under` but to the over edge of the text: just outside the ascent line, the offset moving it further out.
@@ -964,6 +1038,17 @@ public sealed partial class Painter
                     // have centred it at; in horizontal text the centred form is what Chrome 156 draws.
                     double centred = verticalMode ? Math.Max(ulThick * scale, 1.0 / _dpr) : thick;
                     top = baseline - (ulPos * scale) - (centred / 2);
+                    if (!verticalMode && (dv.TextUnderlinePosition & TextUnderlinePositionKind.FromFont) != 0)
+                    {
+                        // CSS Text Decoration 4 section 2.8: the position the font's own metrics give, the top of its underline.
+                        top = baseline - (FromFontUnderlinePosition(run.Face, in metrics) * scale);
+                    }
+                    else if (!verticalMode && dv.TextDecorationThickness.Kind is LengthKind.Px or LengthKind.Percent or LengthKind.Calc)
+                    {
+                        // A line of a given thickness starts half of it below the baseline and grows away from the text (Chrome 156, probed
+                        // with the packaged fonts at sizes 10 to 96 px).
+                        top = baseline + (Math.Max(1, Math.Ceiling(thick * _dpr / 2)) / _dpr);
+                    }
                     if (verticalMode && autoSide && !run.Upright)
                     {
                         // With the side left to auto, sideways glyphs in vertical text have the under side of their own frame: the line goes at the edge of the em box
@@ -993,6 +1078,12 @@ public sealed partial class Painter
 
         _waveOrigin = double.NaN;
         _ = textColor;
+    }
+
+    private double FromFontUnderlinePosition(FontFace run, in ComputedValues decorating)
+    {
+        FontFace face = FormMetrics.PrimaryFace(_fonts, in decorating) ?? run;
+        return face.Metrics.UnderlinePosition * (double)run.Metrics.UnitsPerEm / Math.Max(1, (int)face.Metrics.UnitsPerEm);
     }
 
     private static double Q4096(double v) => Math.Round(v * 4096) / 4096;
@@ -1318,6 +1409,12 @@ public sealed partial class Painter
 
     private void DrawDecorationLine(int f, int index, double x, double top, double w, double thick, TextDecorationStyleKind style, PaintColor color)
     {
+        if (_decoShadow != 0)
+        {
+            (x, top, color) = (x + _decoShadowX, top + _decoShadowY, _decoShadowColor);
+            index += _decoShadow * 1024;
+        }
+
         switch (style)
         {
             case TextDecorationStyleKind.DoubleLine:
