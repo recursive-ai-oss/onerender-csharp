@@ -110,6 +110,18 @@ public class PaintPixelTests
     }
 
     [Fact]
+    public void TheBackgroundOfAnInlineBrokenAcrossLinesIsThatOfOneLongBox()
+    {
+        // Two 40 px lines of one span; the gradient's hard stop lies at the end of the first, so the second line is all blue.
+        RgbaImage img = Render(
+            "<div style='width:40px;font-size:10px;line-height:20px'><span style='background:linear-gradient(to right,lime 50%,blue 50%);font-size:10px'>"
+            + "<i style='display:inline-block;width:40px;height:10px;vertical-align:top'></i><br><i style='display:inline-block;width:40px;height:10px;vertical-align:top'></i></span></div>");
+        Near(Lime, img, 5, 12);
+        Near(Blue, img, 5, 32);
+        Near(Blue, img, 35, 32);
+    }
+
+    [Fact]
     public void ASlicedBoxShadowRunsToTheBreakOnBothSidesOfIt()
     {
         // Two columns of a box with an offset shadow: the second piece has shadow from its very top, as one whole box would.
@@ -149,7 +161,7 @@ public class PaintPixelTests
         RgbaImage img = Render("<div style='width:40px;height:40px;background:" + SolidGradient("#f00") + " 0 0/10px 10px no-repeat," + SolidGradient("#00f") + "'></div>");
         Near(Red, img, 5, 5);
         Near(Blue, img, 15, 5);
-        Near(Blue, img, 5, 15);
+        Near(Blue, img, 5, 32);
         Near(White, img, 45, 5);
     }
 

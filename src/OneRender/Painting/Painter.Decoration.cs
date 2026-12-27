@@ -1040,6 +1040,9 @@ public sealed partial class Painter
 
     // CSS Break 3 section 5.4 (box-decoration-break: slice): the fragments of a box are laid end to end along the block axis as if there
     // had been no break, and background layers are positioned in that whole area, so each fragment shows its own part of it.
+    private const FragmentTraits SlicedTraits =
+        FragmentTraits.BlockContinuesBefore | FragmentTraits.BlockContinuesAfter | FragmentTraits.ContinuesBefore | FragmentTraits.ContinuesAfter;
+
     // CSS Break 3 section 5.4 with Masking 1 section 5: under box-decoration-break: slice a clip is that of the box as if it were whole,
     // so a fragment takes its part of it: a length in a shape is measured from the box's edges, not from each fragment's.
     private RectF WholeBoxOf(int f, in ComputedValues v, BackgroundBoxKind kind, RectF piece) =>
@@ -1057,8 +1060,14 @@ public sealed partial class Painter
             return origin;
         }
 
-        bool vertical = v.OwnFrame != FlowFrame.HorizontalTb;
-        bool reverse = v.OwnFrame == FlowFrame.VerticalRl;
+        // Pieces cut by a column or page break follow each other along the block axis; the pieces of an inline box broken across lines
+        // along the inline axis. `vertical` says that they follow each other from left to right or right to left.
+        bool lines = ((FragmentTraits)_tree.TraitsOf(f) & (FragmentTraits.BlockContinuesBefore | FragmentTraits.BlockContinuesAfter)) == 0;
+        bool upright = v.OwnFrame != FlowFrame.HorizontalTb;
+        bool vertical = upright != lines;
+        bool reverse = lines
+            ? (v.Direction == DirectionKind.Rtl) != (v.OwnFrame == FlowFrame.SidewaysLr)
+            : v.OwnFrame == FlowFrame.VerticalRl;
         double before = 0, total = 0;
         bool seen = false;
         int guard = 0;
@@ -1102,7 +1111,9 @@ public sealed partial class Painter
 
         if (!vertical)
         {
-            return new RectF(origin.X, origin.Y - C(before), origin.Width, C(total));
+            return lines && reverse
+                ? new RectF(origin.X, origin.Bottom + C(before) - C(total), origin.Width, C(total))
+                : new RectF(origin.X, origin.Y - C(before), origin.Width, C(total));
         }
 
         return reverse
@@ -1211,7 +1222,7 @@ public sealed partial class Painter
         {
             origin = new RectF(0, 0, C(_vw), C(_vh));
         }
-        else if (!canvas && attach != BackgroundAttachmentKind.Fixed && ((FragmentTraits)_tree.TraitsOf(f) & (FragmentTraits.BlockContinuesBefore | FragmentTraits.BlockContinuesAfter)) != 0
+        else if (!canvas && attach != BackgroundAttachmentKind.Fixed && ((FragmentTraits)_tree.TraitsOf(f) & SlicedTraits) != 0
             && v.BoxDecorationBreak != BoxDecorationBreakKind.Clone)
         {
             origin = SlicedOrigin(f, in v, originKind == BackgroundBoxKind.Text ? BackgroundBoxKind.PaddingBox : originKind, origin);
