@@ -310,6 +310,14 @@ public sealed partial class Painter
         if (v.ClipPath.Kind != ClipPathKind.None && _scopes < MaxScopes - 1)
         {
             BoxGeometry g = GeometryOf(f, in v);
+
+            // Masking 1 §5.1: an inline box split over lines is clipped by one path, placed against its first fragment.
+            if (v.Display.Outside == OuterDisplay.Inline && v.Display.Inside == InnerDisplay.Flow
+                && _tree.BoxOf(f) is >= 0 and int inline && _tree.FirstFragmentOfBox(inline) is >= 0 and int head && head != f)
+            {
+                g = GeometryOf(head, in v);
+            }
+
             _clipViaMask = false;
             if (PushClipPathScope(f, in v, in g))
             {
@@ -737,9 +745,19 @@ public sealed partial class Painter
 
                     double mt = MarginOf(v.MarginTop, cbW), mr = MarginOf(v.MarginRight, cbW), mb = MarginOf(v.MarginBottom, cbW), ml = MarginOf(v.MarginLeft, cbW);
                     RectF b = g.Border;
-                    // Backgrounds 3 §5.2: a rounded corner grows by the margin on its sides; a square corner stays square.
+                    // Shapes 1 §3.3: a corner grows by the margin on its sides, by less where the radius is smaller than the margin, so that a
+                    // square corner stays square.
                     CornerRadii br = g.BorderRadii;
-                    static float Grow(float r, double m) => r > 0f ? C(r + Math.Max(0, m)) : 0f;
+                    static float Grow(float r, double m)
+                    {
+                        if (!(r > 0f) || !(m > 0))
+                        {
+                            return r > 0f ? r : 0f;
+                        }
+
+                        double short0 = r / m - 1;
+                        return C(r + (r < m ? m * (1 + (short0 * short0 * short0)) : m));
+                    }
                     radii = br.IsZero ? CornerRadii.Zero : new CornerRadii(
                         Grow(br.TopLeftX, ml), Grow(br.TopLeftY, mt), Grow(br.TopRightX, mr), Grow(br.TopRightY, mt),
                         Grow(br.BottomRightX, mr), Grow(br.BottomRightY, mb), Grow(br.BottomLeftX, ml), Grow(br.BottomLeftY, mb));

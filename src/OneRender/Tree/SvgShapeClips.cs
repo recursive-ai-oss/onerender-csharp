@@ -41,12 +41,13 @@ internal static class SvgShapeClips
                 r = new RectF((float)x, (float)y, (float)w, (float)h);
                 break;
             case GeometryBox.ViewBox:
-                if (!ViewBox(element, out double vx, out double vy, out double vw, out double vh))
+                if (!ViewBox(element, out _, out _, out double vw, out double vh))
                 {
                     return false;
                 }
 
-                r = new RectF((float)vx, (float)vy, (float)vw, (float)vh);
+                // With a viewBox the box starts at the origin of the coordinates it establishes, not at its min-x and min-y.
+                r = new RectF(0, 0, (float)vw, (float)vh);
                 break;
             default:
                 double sw = StrokeWidth(element);
