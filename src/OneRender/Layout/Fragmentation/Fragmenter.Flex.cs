@@ -511,7 +511,9 @@ internal sealed partial class Fragmenter
         if (grid)
         {
             SortItems(n2, false);
-            if (painted || RowsOverlap(n2))
+            // Rows are told apart by where their items lie, so a grid whose rows cannot be seen that way, or whose breaks are
+            // constrained across rows, keeps the plain cut.
+            if (painted || fv.IsGridLanes || RowsOverlap(n2) || AvoidBetween(0, n2, n2) || HasPositionedChild(tree, fFrag))
             {
                 return 0;
             }
@@ -546,6 +548,11 @@ internal sealed partial class Fragmenter
         double grow;
         try
         {
+            if (grid && !AnyItemGrows(n2, fs))
+            {
+                return 0;
+            }
+
             outcome = column ? UnfoldColumn(tree, fFrag, n2, wrap, fs, in fr, in fbd, in fpd, fv.Height.Kind == LengthKind.Auto, out grow)
                 : UnfoldRow(tree, fFrag, n2, wrap, fs, fv.Height.Kind == LengthKind.Auto, out grow);
         }
@@ -958,6 +965,39 @@ internal sealed partial class Fragmenter
         }
 
         return false;
+    }
+
+    private bool HasPositionedChild(FragmentTree tree, int frag)
+    {
+        for (int g = tree.FirstChildOf(frag); g >= 0; g = tree.NextSiblingOf(g))
+        {
+            if ((FragmentKind)tree.KindOf(g) == FragmentKind.Box && IsAbsolute(_boxes.Make(tree.BoxOf(g))))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    // Whether some item has content a break pushes down (and none has content too tall to move), so that its row has to grow.
+    private bool AnyItemGrows(int n, double fs)
+    {
+        bool grows = false;
+        for (int k = 0; k < n; k++)
+        {
+            ItemCuts(ref _ui[k], fs + _ui[k].Top);
+            if (_ui[k].Over)
+            {
+                grows = false;
+                break;
+            }
+
+            grows |= _ui[k].CutCount > 0;
+        }
+
+        _ucN = 0;
+        return grows;
     }
 
     private bool AvoidBetween(int lo, int mid, int hi)
