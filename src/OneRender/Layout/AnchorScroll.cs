@@ -205,44 +205,31 @@ internal static class AnchorScroll
 
         BoxTree boxes = tree.Boxes;
         ref readonly ComputedValues v = ref boxes.Make(tree.BoxOf(f)).Values;
-        int s = -1;
-        for (int c = p, n = 0; c >= 0 && n < MaxSteps; c = tree.ParentOf(c), n++)
+        int across = StickyScrollerOf(tree, p, vpSource, vertical: false), down = StickyScrollerOf(tree, p, vpSource, vertical: true);
+        StickyPortOf(tree, scroll, across, vw, vh, out Rect port, out double sx, out double sy);
+        if (down != across)
         {
-            int ci = tree.BoxOf(c);
-            if ((FragmentKind)tree.KindOf(c) == FragmentKind.Box && ci >= 0 && ci != vpSource && !boxes.Make(ci).IsAnonymous && boxes.Make(ci).Values.IsScrollContainer)
-            {
-                s = c;
-                break;
-            }
-        }
-
-        Rect port;
-        double sx, sy;
-        if (s < 0)
-        {
-            port = new Rect(0, 0, vw, vh);
-            ScrollRange page = ScrollState.GetViewportRange(tree, vw, vh);
-            sx = page.ClampX(scroll.ViewportX);
-            sy = page.ClampY(scroll.ViewportY);
-        }
-        else
-        {
-            Origin(tree, s, out double ax, out double ay);
-            Rect sb = tree.BorderBoxOf(s);
-            Insets si = tree.BorderOf(s), sp = tree.PaddingOf(s);
-            port = new Rect(ax + si.Left + sp.Left, ay + si.Top + sp.Top, Math.Max(0, sb.Width - si.Horizontal - sp.Horizontal), Math.Max(0, sb.Height - si.Vertical - sp.Vertical));
-            Offsets(tree, scroll, s, out sx, out sy);
+            StickyPortOf(tree, scroll, down, vw, vh, out Rect other, out _, out sy);
+            port = new Rect(port.X, other.Y, port.Width, other.Height);
         }
 
         Rect pb = tree.BorderBoxOf(p);
         Insets pBorder = tree.BorderOf(p), pPad = tree.PaddingOf(p);
         double cbW = Math.Max(0, pb.Width - pBorder.Horizontal - pPad.Horizontal);
         double cbH = Math.Max(0, pb.Height - pBorder.Vertical - pPad.Vertical), cbRectW = cbW;
-        if (p == s)
+        double fromX = 0, fromY = 0;
+        if (p == across)
         {
-            ScrollRange pr = ScrollRange.Of(tree, s, in boxes.Make(tree.BoxOf(s)).Values);
+            ScrollRange pr = ScrollRange.Of(tree, p, in boxes.Make(tree.BoxOf(p)).Values);
             cbRectW = Math.Max(cbW, port.Width + (pr.MaxX - pr.MinX));
+            fromX = pr.MinX;
+        }
+
+        if (p == down)
+        {
+            ScrollRange pr = ScrollRange.Of(tree, p, in boxes.Make(tree.BoxOf(p)).Values);
             cbH = Math.Max(cbH, port.Height + (pr.MaxY - pr.MinY));
+            fromY = pr.MinY;
         }
 
         Origin(tree, p, out double px, out double py);
@@ -251,10 +238,46 @@ internal static class AnchorScroll
         StickyPositioning.ReversedAxes(in boxes.Make(tree.BoxOf(p)).Values, out bool endX, out bool endY);
         StickyPositioning.Offset(
             new Rect(x + bx, y + by, bb.Width, bb.Height), Margin(v.MarginTop, cbW), Margin(v.MarginRight, cbW), Margin(v.MarginBottom, cbW), Margin(v.MarginLeft, cbW),
-            new Rect(px + bx + pBorder.Left + pPad.Left, py + by + pBorder.Top + pPad.Top, cbRectW, cbH), port, sx, sy,
+            new Rect(px + bx + pBorder.Left + pPad.Left + fromX, py + by + pBorder.Top + pPad.Top + fromY, cbRectW, cbH), port, sx, sy,
             Inset(v.Top, port.Height), Inset(v.Right, port.Width), Inset(v.Bottom, port.Height), Inset(v.Left, port.Width), out double ox, out double oy, endX, endY);
         bx += ox;
         by += oy;
+    }
+
+    private static int StickyScrollerOf(FragmentTree tree, int from, int vpSource, bool vertical)
+    {
+        BoxTree boxes = tree.Boxes;
+        for (int c = from, n = 0; c >= 0 && n < MaxSteps; c = tree.ParentOf(c), n++)
+        {
+            int ci = tree.BoxOf(c);
+            if ((FragmentKind)tree.KindOf(c) == FragmentKind.Box && ci >= 0 && ci != vpSource && !boxes.Make(ci).IsAnonymous && boxes.Make(ci).Values.IsScrollContainer
+                && StickyPositioning.ScrollsAlong(in boxes.Make(ci).Values, vertical))
+            {
+                return c;
+            }
+        }
+
+        return -1;
+    }
+
+    private static void StickyPortOf(FragmentTree tree, ScrollState scroll, int s, double vw, double vh, out Rect port, out double sx, out double sy)
+    {
+        if (s < 0)
+        {
+            port = new Rect(0, 0, vw, vh);
+            ScrollRange page = ScrollState.GetViewportRange(tree, vw, vh);
+            sx = page.ClampX(scroll.ViewportX);
+            sy = page.ClampY(scroll.ViewportY);
+            return;
+        }
+
+        BoxTree boxes = tree.Boxes;
+        Origin(tree, s, out double ax, out double ay);
+        Rect sb = tree.BorderBoxOf(s);
+        Insets si = tree.BorderOf(s), sp = tree.PaddingOf(s);
+        ScrollbarBits.PhysicalGuttersOf(boxes, tree.BoxOf(s), in boxes.Make(tree.BoxOf(s)).Values, out double gl, out double gr, out double gb);
+        port = new Rect(ax + si.Left + gl + sp.Left, ay + si.Top + sp.Top, Math.Max(0, sb.Width - si.Horizontal - gl - gr - sp.Horizontal), Math.Max(0, sb.Height - si.Vertical - gb - sp.Vertical));
+        Offsets(tree, scroll, s, out sx, out sy);
     }
 
     private static double Inset(Length l, double basis) => l.Kind is LengthKind.Px or LengthKind.Percent or LengthKind.Calc ? l.Resolve(basis) : double.NaN;

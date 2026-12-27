@@ -23,6 +23,10 @@ public sealed partial class InteractivePage
         public int PathHash;
         public MutableNode AreaY;
         public bool SnapOnly;
+
+        // Where the snapped areas started when the record was taken.
+        public double AreaLeft;
+        public double AreaTop;
     }
 
     // The absolutely positioned boxes of the page before the edits, the document they were in, and the elements that hold one that has since
@@ -172,6 +176,8 @@ public sealed partial class InteractivePage
             AreaY = areaY,
             OldX = x,
             OldY = y,
+            AreaLeft = AreaFragment(areaX) is >= 0 and int iX && SnapAreaBounds(iX, viewport ? -1 : fragment, out Rect atX) ? atX.X : double.NaN,
+            AreaTop = AreaFragment(areaY) is >= 0 and int iY && SnapAreaBounds(iY, viewport ? -1 : fragment, out Rect atY) ? atY.Y : double.NaN,
         };
     }
 
@@ -246,6 +252,37 @@ public sealed partial class InteractivePage
                 _alignedY.Add(i);
             }
         }
+    }
+
+    // The area a container rests in without being aligned to it: of those covering the snapport, the smallest (CSS Scroll Snap 1 §5.2.2).
+    private int CoveringArea(bool viewport, int fragment, in ScrollRange range, double x, double y, bool horizontal)
+    {
+        int found = -1;
+        double smallest = double.PositiveInfinity;
+        FragmentTree tree = _page.Fragments;
+        int start = viewport ? 0 : fragment;
+        for (int i = start; i >= 0; i = NextInSubtree(i, start))
+        {
+            if (i == fragment || (FragmentKind)tree.KindOf(i) != FragmentKind.Box)
+            {
+                continue;
+            }
+
+            AreaPositions(viewport, fragment, in range, i, out _, out _, out bool ax, out bool ay);
+            if (!(horizontal ? ax : ay) || !AreaShown(viewport, fragment, in range, i, x, y))
+            {
+                continue;
+            }
+
+            double length = CoveringLength(viewport, fragment, i, horizontal, horizontal ? x : y);
+            if (length > 0 && length < smallest)
+            {
+                smallest = length;
+                found = i;
+            }
+        }
+
+        return found;
     }
 
     // Where the box must scroll to put one snap area at its alignment, per axis; ax and ay say which axes the area aligns on, within the container's snap type.
@@ -811,13 +848,13 @@ public sealed partial class InteractivePage
             }
         }
 
-        ResnapAll(count);
+        ResnapAll(count, animate: true);
     }
 
     // Snaps every snap container after a layout. Records say where a container rested before the edits: it goes back to the same areas when they
     // still align, and to the nearest snap position otherwise. A container with no record (new, or its snap type was just set) goes to the
-    // nearest snap position, unless a smooth scroll is moving it.
-    private void ResnapAll(int count)
+    // nearest snap position, unless a smooth scroll is moving it. With animate, that last move follows the box's own scroll-behavior.
+    private void ResnapAll(int count, bool animate = false)
     {
         FragmentTree tree = _page.Fragments;
         if (tree.Count == 0)
@@ -841,7 +878,7 @@ public sealed partial class InteractivePage
 
         if (_page.Boxes.Root.Values.ScrollSnapType != ScrollSnapAxis.None && !HasSnapRecord(count, true, default))
         {
-            ResnapNearest(true, -1);
+            ResnapNearest(true, -1, animate);
         }
 
         for (int f = 0, n = MayHaveSnapContainers ? tree.Count : 0; f < n; f++)
@@ -850,7 +887,7 @@ public sealed partial class InteractivePage
             Fragment candidate = tree.Make(f);
             if (!tree.IsDead(f) && !candidate.Box.IsNull && candidate.Box.Values.ScrollSnapType != ScrollSnapAxis.None && _hits.IsSnapContainer(f) && !HasSnapRecord(count, false, tree.Make(f).Box.Node))
             {
-                ResnapNearest(false, f);
+                ResnapNearest(false, f, animate);
             }
         }
     }
@@ -880,11 +917,22 @@ public sealed partial class InteractivePage
         return false;
     }
 
-    private void ResnapNearest(bool viewport, int fragment)
+    private void ResnapNearest(bool viewport, int fragment, bool animate)
     {
         BoxScrollState(viewport, fragment, out double ox, out double oy, out ScrollRange range);
         double tx = ox, ty = oy;
         SnapDestination(viewport, fragment, in range, true, true, ref tx, ref ty);
+        if (animate && ScrollBoxValues(viewport, fragment).ScrollBehavior == ScrollBehaviorKind.Smooth)
+        {
+            Node node = viewport ? default : NodeOfFragment(fragment);
+            if ((SnapScroll(tx) != ox || SnapScroll(ty) != oy) && !IsScrollingSmoothly(viewport, node))
+            {
+                StartSmooth(viewport, node, ox, oy, SnapScroll(tx), SnapScroll(ty));
+            }
+
+            return;
+        }
+
         MoveSnapped(viewport, fragment, ox, oy, tx, ty);
     }
 
@@ -939,7 +987,7 @@ public sealed partial class InteractivePage
             AreaPositions(r.Viewport, fragment, in range, ay, out _, out double cy, out _, out bool alignsY);
             if (alignsY)
             {
-                ty = cy;
+                ty = StaysCovered(r.Viewport, fragment, ay, false, r.AreaTop, oy) ? oy : cy;
                 haveY = true;
             }
         }
@@ -950,7 +998,7 @@ public sealed partial class InteractivePage
             AreaPositions(r.Viewport, fragment, in range, ax, out double cx, out _, out bool alignsX, out _);
             if (alignsX)
             {
-                tx = cx;
+                tx = StaysCovered(r.Viewport, fragment, ax, true, r.AreaLeft, ox) ? ox : cx;
                 haveX = true;
             }
         }
@@ -980,6 +1028,30 @@ public sealed partial class InteractivePage
         MoveSnapped(r.Viewport, fragment, ox, oy, tx, ty);
         BoxScrollState(r.Viewport, fragment, out double nx, out double ny, out _);
         RememberSnapChoice(r.Viewport, r.Scroller, r.Anchor, r.AreaY, nx, ny, snapped);
+    }
+
+    // CSS Scroll Snap 1 §5.2.2: an area that has not moved and still covers the snapport leaves the scroll where it is, which is a snap
+    // position however its alignment changed.
+    private bool StaysCovered(bool viewport, int fragment, int area, bool horizontal, double before, double offset) =>
+        SnapAreaBounds(area, viewport ? -1 : fragment, out Rect a) && Math.Abs((horizontal ? a.X : a.Y) - before) <= 0.01
+        && CoveringLength(viewport, fragment, area, horizontal, offset) > 0;
+
+    // The length on one axis of an area that is larger than the snapport and covers it at the offset, or 0.
+    private double CoveringLength(bool viewport, int fragment, int area, bool horizontal, double offset)
+    {
+        if (!SnapAreaBounds(area, viewport ? -1 : fragment, out Rect a))
+        {
+            return 0;
+        }
+
+        ref readonly ComputedValues cv = ref ScrollBoxValues(viewport, fragment);
+        ref readonly ComputedValues av = ref _page.Boxes.Make(_page.Fragments.BoxOf(area)).Values;
+        Rect port = viewport ? _queries.ViewportRect() : _queries.ScrollportLayoutOf(fragment);
+        double near = horizontal ? (viewport ? 0 : port.X) + PaddingOf(cv.ScrollPaddingLeft, port.Width) : (viewport ? 0 : port.Y) + PaddingOf(cv.ScrollPaddingTop, port.Height);
+        double far = horizontal ? (viewport ? 0 : port.X) + port.Width - PaddingOf(cv.ScrollPaddingRight, port.Width) : (viewport ? 0 : port.Y) + port.Height - PaddingOf(cv.ScrollPaddingBottom, port.Height);
+        double start = horizontal ? a.X - av.ScrollMarginLeft : a.Y - av.ScrollMarginTop;
+        double end = horizontal ? a.Right + av.ScrollMarginRight : a.Bottom + av.ScrollMarginBottom;
+        return end - start > far - near + 0.01 && start <= near + offset + 0.01 && end >= far + offset - 0.01 ? end - start : 0;
     }
 
     // True when the fragment's element is the focused element or contains it.

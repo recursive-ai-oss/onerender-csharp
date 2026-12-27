@@ -6,6 +6,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- `position: sticky` works for inline boxes, inside anonymous blocks, in scrollers that scroll one axis, in reversed scrollers and beside classic scrollbars; absolutely positioned boxes keep their place in tree order when painted and hit.
 - `@font-face`, `@page`, `@property`, `@position-try` and `@keyframes` rules inside an `@supports` block whose condition is false are ignored.
 - An SVG image draws its text with the fonts its own style sheet carries as `data:` addresses.
 - A changed `lang` attribute cases, hyphenates and picks fonts for the text again.
@@ -41,6 +42,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - A table takes its first baseline from its first row and, as a flex or grid item, its last from its last row: the baseline of baseline-aligned cells, else the lowest content edge of the cells; a row with no cell has it at its top.
 - The baseline of a multi-column container whose line ends where its column does is read from that column.
 - A snap area counts as visible in the snapport with its `scroll-margin` around it.
+- Scroll snap: a position covering a large snap area gives way to another area showing in part, a re-snap after a style change follows `scroll-behavior`, `scroll-snap-stop: always` also binds inside its own area, snap events report the covering area, and scroll ranges no longer end a hair short of a whole pixel.
 - Scroll snap chooses among aligned snap areas as CSS Scroll Snap 1 section 6.2.1 says (focused, then targeted, inner before outer, both axes before one, tree order), keeps that choice while only layout changes, and ends a re-snap with `scrollend`.
 - With deferred scroll events, a scroll made while the waiting events are dispatched (from a listener or a promise it resolves) waits for the next dispatch instead of firing at once.
 - A scroll container that follows its snap area after a layout rests on whole device pixels.
