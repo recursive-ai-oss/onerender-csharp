@@ -12,6 +12,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 ### Changed
 
 - Filters: math functions in filter arguments are clamped to their range, and a percentage in a primitive of a referenced `userSpaceOnUse` filter refers to the filtered box.
+- 3D transforms: `preserve-3d` contexts accumulate matrices and paint planes by depth, `backface-visibility` follows the accumulated matrix, `perspective` reaches child elements only, transforms no longer apply to inline boxes, and transformed table rows and row groups contain their positioned content.
 - A filtered inline box contains fixed boxes, which scroll with it, and a filter referred to by `filter: url()` inherits `color-interpolation-filters`.
 - `::selection` covers the text's own box as well as the line, a transparent selection color hides the selected text, the text's decorations take the selection color, and `display: inline` on `::marker` keeps a bullet a shape.
 - `overscroll-behavior` is supported: `contain` and `none` keep a wheel or key scroll from going on to the boxes around, or out of a framed document.
@@ -378,6 +379,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Added
 
+- `InteractivePage.SetTargetText` paints the text a text fragment points at with its `::target-text` style.
 - A `url()` with request modifiers (`cross-origin()`, `integrity()`, `referrer-policy()`): `IImageSource`, `IResourceResolver` and `IFontResourceResolver` are asked for the host's own key for it (`AddressWithModifiers`, `UrlRequestModifiers`), and computed values keep the modifiers.
 - `paint()` images (CSS Painting API 1): the engine asks the host for a bitmap through `IImageSource.TryGetPaintImage`, with the size, zoom, arguments and computed properties of the box, and paints again when a property it read changes.
 - Pages fire `scrollsnapchanging` and `scrollsnapchange` (`SnapEvent`) when the boxes a scroll container is snapped to change.

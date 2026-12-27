@@ -28,7 +28,7 @@ public sealed partial class Painter
     /// <returns>False, with the list as it was or with the painter's record of it dropped, when something else may differ; the caller paints in full.</returns>
     internal bool TryRepaintUnit(FragmentTree fragments, RetainedDisplayList retained, in PaintOptions options, LayoutDelta? delta, bool layoutRan)
     {
-        if (!(_journalValid || _journalRecoverable) || !ReferenceEquals(_journalTree, fragments) || !ReferenceEquals(_journalRetained, retained) || Observer is not null
+        if (_has3D || !(_journalValid || _journalRecoverable) || !ReferenceEquals(_journalTree, fragments) || !ReferenceEquals(_journalRetained, retained) || Observer is not null
             || fragments.Count != _journalCount || fragments.Version != _journalVersion + (layoutRan ? 1 : 0))
         {
             return false;

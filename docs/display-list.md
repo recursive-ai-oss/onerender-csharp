@@ -381,7 +381,7 @@ These are choices of the reference rasterizer where CSS does not decide. None ha
 - `double` borders thinner than 3 px draw solid.
 - "Dark" for groove, ridge, inset and outset is 2/3 of each channel; black is not treated specially.
 - A square corner stays square when a shadow spread grows or shrinks it.
-- `transform-style: preserve-3d` is flattened: each element is projected on its own plane and nested 3D contexts do not intersect.
+- 3D rendering contexts (Transforms 2 §4): each participant is pushed with its own accumulated matrix, flattened, beside its ancestors and not inside their scopes, and the planes of a context are ordered back to front by the depth of their centres, coplanar ones in painting order. Planes that cross each other are not split. While a list holds a context, changes to it are painted again and not patched. A scroll container with `perspective` also asks for a paint after a scroll.
 - Backdrop filters are painted before the element's own group, so the element's `opacity` does not fade them.
 - Filter blur and color operations work on premultiplied sRGB floats; luminance masks use the sRGB coefficients 0.2126, 0.7152 and 0.0722.
 - A clip shape beyond ±33,554,432 device pixels leaves the previous clip in place.

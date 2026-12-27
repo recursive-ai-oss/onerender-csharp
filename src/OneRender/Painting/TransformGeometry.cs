@@ -131,28 +131,6 @@ internal static class TransformGeometry
         return MapPoint(in m, ox, oy, out _, out _) && float.IsFinite(ox) && float.IsFinite(oy);
     }
 
-    /// <summary>Signed area test: true when the box's plane faces away from the viewer after the matrix (CSS Transforms 2 §11, backface-visibility).</summary>
-    public static bool FacesAway(in Matrix4x4 m, in RectF box)
-    {
-        Span<float> xs = stackalloc float[4], ys = stackalloc float[4];
-        float[] cx = [box.X, box.Right, box.Right, box.X], cy = [box.Y, box.Y, box.Bottom, box.Bottom];
-        for (int i = 0; i < 4; i++)
-        {
-            if (!MapPoint(in m, cx[i], cy[i], out xs[i], out ys[i]))
-            {
-                return false;
-            }
-        }
-
-        float area = 0f;
-        for (int i = 0; i < 4; i++)
-        {
-            int j = (i + 1) & 3;
-            area += (xs[i] * ys[j]) - (xs[j] * ys[i]);
-        }
-
-        return area < 0f;
-    }
 
     // Row-major 3x3 for the homography of the z = 0 plane: rows are (A B C), (D E F), (G H I).
     private readonly struct Matrix3x3Lite(float a, float b, float c, float d, float e, float f, float g, float h, float i)
