@@ -160,7 +160,7 @@ public sealed partial class Painter
             if (c is '"' or '\'')
             {
                 quote = c;
-                if (j >= 7 && markup.AsSpan(j - 7, 7).SequenceEqual("style=\"") || (j >= 7 && markup.AsSpan(j - 7, 7).SequenceEqual("style='")))
+                if (j >= 7 && markup.AsSpan(j - 7, 7).SequenceEqual(" style="))
                 {
                     styleClose = -2;
                 }

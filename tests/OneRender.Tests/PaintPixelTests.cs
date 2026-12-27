@@ -97,6 +97,18 @@ public class PaintPixelTests
         Near(Blue, img, 20, 38);
     }
 
+    [Theory]
+    [InlineData("alpha", 0)]
+    [InlineData("luminance", 237)]
+    public void MaskModeOverridesTheTypeOfAReferencedMask(string mode, int red)
+    {
+        // The mask element gets a style of its own from the cascade; the override has to join it, not stand beside it.
+        RgbaImage img = Render(
+            "<div style='width:40px;height:40px;background:blue;mask-image:url(#m);mask-mode:" + mode + "'></div>"
+            + "<svg height='0'><mask id='m'><rect width='100%' height='100%' fill='blue'/></mask></svg>");
+        Near(((byte)red, (byte)red, 255), img, 20, 20);
+    }
+
     [Fact]
     public void ASlicedBoxShadowRunsToTheBreakOnBothSidesOfIt()
     {
