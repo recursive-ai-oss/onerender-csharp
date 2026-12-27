@@ -344,12 +344,23 @@ public sealed partial class Painter
             }
         }
 
-        if (decorators > 0)
+        bool highlighted = !_recolor && !_maskText && _highlights is not null && CollectHighlights(f);
+        if (highlighted)
+        {
+            ColorHighlightPieces(f, ToColor(v.Ext.FillColor, color));
+            PaintHighlightBackgrounds(f, in run, ox, oy, gridOrigin, first, kept, start, length);
+            PaintHighlightDecorations(f, in run, decorators, color, true);
+        }
+        else if (decorators > 0)
         {
             PaintDecorations(f, in run, decorators, color, true);
         }
 
-        if (_selFgFrom >= 0 && !_maskText && !trimmed && SelectedGlyphWindow(in run, first, kept, start, out int selLo, out int selHi))
+        if (highlighted)
+        {
+            PaintHighlightedGlyphs(f, in run, ox, oy, gridOrigin, first, kept, start, length);
+        }
+        else if (_selFgFrom >= 0 && !_maskText && !trimmed && SelectedGlyphWindow(in run, first, kept, start, out int selLo, out int selHi))
         {
             // Selected text (::selection { color }): the glyphs inside the highlight are drawn in its color instead of the text's, and the rest as usual,
             // so no glyph is drawn twice and no edge of the text's own color shows around the selected one.
@@ -382,7 +393,11 @@ public sealed partial class Painter
             PaintEmphasis(f, in used, in run, kept, first, xs, ox, oy, text, color);
         }
 
-        if (decorators > 0)
+        if (highlighted)
+        {
+            PaintHighlightDecorations(f, in run, decorators, color, false);
+        }
+        else if (decorators > 0)
         {
             PaintDecorations(f, in run, decorators, color, false);
         }
@@ -416,7 +431,7 @@ public sealed partial class Painter
     }
 
     // Draws the glyphs g0 to g1 (exclusive) of a run as one item that carries only their part of the text.
-    private void DrawGlyphWindow(ItemId id, in GlyphRun run, int f, float ox, float oy, double gridOrigin, int g0, int g1, int start, int length, PaintColor color)
+    private void DrawGlyphWindow(ItemId id, in GlyphRun run, int f, float ox, float oy, double gridOrigin, int g0, int g1, int start, int length, PaintColor color, float blur = 0f, bool shadow = false)
     {
         int n = g1 - g0;
         if (n <= 0)
@@ -456,7 +471,7 @@ public sealed partial class Painter
         ReadOnlySpan<char> all = _boxes.Make(_tree.BoxOf(f)).Text;
         int s0 = Math.Clamp(start, 0, all.Length);
         ReadOnlySpan<char> text = all.Slice(s0, Math.Clamp(length, 0, all.Length - s0)).Slice(tmin, Math.Max(0, tend - tmin));
-        DrawRun(id, in run, ox, oy, color, n, text, 0f, g0);
+        DrawRun(id, in run, ox, oy, color, n, text, blur, g0, shadow);
     }
 
     // CSS Text 3 §4.1.1: a control character other than a tab or a segment break is not removed or hidden; it is shown. A face has no
@@ -912,8 +927,8 @@ public sealed partial class Painter
         for (int d = 0; d < decorators; d++)
         {
             Box b = _boxes.Make(_decoratorBoxes[d]);
-            ref readonly ComputedValues dv = ref b.Values;
-            ref readonly ComputedValues metrics = ref b.Kind == BoxKind.Container && lineBlock >= 0 && _decorators[d] != lineBlock ? ref _boxes.Make(_tree.BoxOf(lineBlock)).Values : ref dv;
+            ref readonly ComputedValues dv = ref (_decoStyle is null ? ref b.Values : ref _decoStyle.Values);
+            ref readonly ComputedValues metrics = ref _decoStyle is null && b.Kind == BoxKind.Container && lineBlock >= 0 && _decorators[d] != lineBlock ? ref _boxes.Make(_tree.BoxOf(lineBlock)).Values : ref dv;
 
             // Text Decoration 3 §2.2: the decorations of one decorating box share one thickness and position on a line, those of its own
             // font and baseline, however small or raised the text they run under.
@@ -941,8 +956,8 @@ public sealed partial class Painter
             // percentage lengths still follow the font size itself.
             double scale = fs * adjust / upem;
             double baseline = DecoratorBaseline(f, in run, _decorators[d]);
-            _waveOrigin = _absX[_decorators[d]];
-            PaintColor color = _maskText ? PaintColor.Black : ToColor(dv.TextDecorationColor, new PaintColor(dv.Color.R, dv.Color.G, dv.Color.B, dv.Color.A));
+            _waveOrigin = _decoStyle is null ? _absX[_decorators[d]] : _decoX;
+            PaintColor color = _maskText ? PaintColor.Black : _decoForce ?? ToColor(dv.TextDecorationColor, new PaintColor(dv.Color.R, dv.Color.G, dv.Color.B, dv.Color.A));
             if (color.IsTransparent)
             {
                 continue;

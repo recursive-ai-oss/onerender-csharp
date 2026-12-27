@@ -38,6 +38,9 @@ internal sealed class FormState
     /// <summary>What the painter draws for the editing host being edited, or null.</summary>
     internal HostEditView? HostView { get; set; }
 
+    // The custom highlights the painter draws, or null for none.
+    internal Painting.HighlightView? Highlights { get; set; }
+
     // The misspelled ranges of editable text, kept by the page that checks spelling; null when there are none.
     internal SpellingView? Spelling { get; set; }
 

@@ -100,7 +100,8 @@ public sealed partial class Painter
     // not touch, which paints as usual.
     private bool PaintSelectedText(int f)
     {
-        if (!SelectedSpan(f, out int from, out int to, out bool continues, out SelectionHighlight h))
+        // Text a custom highlight also covers is painted by the highlight layers, the selection on top of them.
+        if (!SelectedSpan(f, out int from, out int to, out bool continues, out SelectionHighlight h) || (_highlights is not null && CollectHighlights(f)))
         {
             return false;
         }

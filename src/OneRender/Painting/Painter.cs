@@ -540,8 +540,9 @@ public sealed partial class Painter
         ResolveEditing(in options);
         ResolveHostEditing(in options);
         ResolveSpelling(in options);
+        ResolveHighlights(in options);
         PrepareTags(in options);
-        _cullOn = !DisableCulling && !options.Tags && Observer is null && _hostEdit is null && !_tree.HasTableBorders && !_tree.HasGapRules;
+        _cullOn = !DisableCulling && !options.Tags && Observer is null && _hostEdit is null && _highlights is null && !_tree.HasTableBorders && !_tree.HasGapRules;
         _cullUsed = false;
         _cullEditFirst = -2;
         if (!reuse)

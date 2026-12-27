@@ -1615,6 +1615,7 @@ public sealed partial class InteractivePage
     // After a flush the node numbers moved; the focus may also have taken the editing host's keys away.
     private void RefreshHostViewAfterFlush()
     {
+        RefreshHighlightsAfterEdit();
         RefreshHostView(_lastTime, restart: false);
         SpellAfterFlush();
     }
