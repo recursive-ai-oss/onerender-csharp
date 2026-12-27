@@ -363,6 +363,30 @@ public class ScrollControlsTests
         Assert.Equal(Draw(fresh).Pixels, drawn.Pixels);
     }
 
+    [Fact]
+    public void TheLiveDocumentMatchesTargetCurrentOnALinkAndNotOnAMarkersElement()
+    {
+        const string html = "<!DOCTYPE html><style>#nav{scroll-target-group:auto}#s{scroll-marker-group:before;height:100px;overflow:auto}#s div{height:80px}#s div::scroll-marker{content:'x'}</style>" +
+            "<div id=nav><a id=l1 href='#a'>A</a><a id=l2 href='#b'>B</a></div><div id=s><div id=a>one</div><div id=b>two</div><div style='height:200px'></div></div>";
+        var document = RecursiveAI.OneHtml.Mutation.MutableDocument.Parse(html);
+        InteractivePage p = InteractivePage.Create(document, new HtmlPageOptions(FontProviders.CreateDefault()) { ViewportWidth = 300, ViewportHeight = 200 });
+        bool Matches(string id) => document.Root.QuerySelector("#" + id).Matches(":target-current");
+
+        p.UpdateScrollControls();
+        Assert.True(Matches("l1"));
+        Assert.False(Matches("l2"));
+        Assert.False(Matches("a"));
+
+        p.ScrollElementTo(Ix.Id(p, "s"), 0, 90);
+        Assert.False(Matches("l1"));
+        Assert.True(Matches("l2"));
+
+        document.Root.QuerySelector("body").AppendChild(document.CreateElement("div"));
+        p.Flush();
+        p.UpdateScrollControls();
+        Assert.True(Matches("l2"));
+    }
+
     // Indicative only: the time of 40 scrolls that each flip :disabled or :target-current, restyled in place and built again. Written to the dump folder when set.
     [Fact]
     public void InPlaceUpdatesAreNotSlowerThanRebuilding()
