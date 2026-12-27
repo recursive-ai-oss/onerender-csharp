@@ -303,7 +303,7 @@ internal sealed partial class Fragmenter
         : plan.ContentLeft + (g * plan.Stride) + plan.ColW;
 
     // Percentage insets resolve against a gap that a break cuts off; they count as none here.
-    private static double FixedInset(RuleInset i) => i.OverlapJoin || i.Percent ? 0 : i.Value;
+    private static double FixedInset(RuleInset i) => i.OverlapJoin || i.Percent != 0 ? 0 : i.Px;
 
     private GapRuleRecord[] _gapSplit = new GapRuleRecord[16];
     private const int MaxLostGaps = 64;

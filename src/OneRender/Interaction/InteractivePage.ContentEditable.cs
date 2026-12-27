@@ -504,7 +504,7 @@ public sealed partial class InteractivePage
             }
 
             DomPoint to = word ? d.StepWord(s, forward) : d.Step(s, forward);
-            return forward ? d.DeleteRange(s, to) : d.DeleteRange(to, s);
+            return d.DropCollapsedLead(forward ? d.DeleteRange(s, to) : d.DeleteRange(to, s));
         }, ct);
     }
 

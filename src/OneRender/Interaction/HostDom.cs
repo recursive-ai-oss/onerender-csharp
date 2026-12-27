@@ -896,6 +896,21 @@ internal sealed class HostDom
         }
     }
 
+    // Spaces that open a line never showed; a deletion that leaves only them before the caret takes them too, rather than
+    // turning them into spaces that do.
+    public DomPoint DropCollapsedLead(DomPoint caret)
+    {
+        MutableNode text = caret.Node;
+        if (!IsText(text) || caret.Offset == 0 || caret.Offset != text.Data.Length || text.Data.AsSpan().ContainsAnyExcept(' ') || PreservesSpaces(text.Parent)
+            || !TouchesBlockEdge(text, atEnd: false) || !TouchesBlockEdge(text, atEnd: true))
+        {
+            return caret;
+        }
+
+        text.DeleteData(0, caret.Offset);
+        return Settle(new DomPoint(text, 0), default);
+    }
+
     private static MutableNode ImageBefore(DomPoint p)
     {
         MutableNode before = !IsText(p.Node) ? (p.Offset > 0 ? ChildAt(p.Node, p.Offset - 1) : default) : p.Offset == 0 ? p.Node.PreviousSibling : default;
@@ -958,6 +973,11 @@ internal sealed class HostDom
         }
 
         after = after.IsNull ? TextBeside(before, forward: true) : after;
+        if (!after.IsNull && after.Equals(before.NextSibling) && after.Data.StartsWith("\u00A0\u00A0", StringComparison.Ordinal) && !before.Data.EndsWith(' ') && !before.Data.EndsWith('\u00A0'))
+        {
+            NormalizeRun(after, 0);
+        }
+
         if (!after.IsNull && before.Data.EndsWith(' ') && after.Data.StartsWith(' ') && !PreservesSpaces(before.Parent) && !PreservesSpaces(after.Parent))
         {
             after.ReplaceData(0, 1, "\u00A0");

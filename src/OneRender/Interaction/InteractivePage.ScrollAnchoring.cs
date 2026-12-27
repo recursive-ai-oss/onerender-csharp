@@ -137,7 +137,7 @@ public sealed partial class InteractivePage
         BoxScrollState(viewport, fragment, out _, out _, out ScrollRange r);
         double tx = x, ty = y;
         SnapDestination(viewport, fragment, in r, true, true, ref tx, ref ty);
-        if (Math.Abs(tx - x) >= 0.01 || Math.Abs(ty - y) >= 0.01)
+        if ((Math.Abs(tx - x) >= 0.01 && Math.Abs(SnapScroll(tx) - x) >= 0.01) || (Math.Abs(ty - y) >= 0.01 && Math.Abs(SnapScroll(ty) - y) >= 0.01))
         {
             return; // not resting on a snap position (a scroll in flight, or a proximity container away from its areas)
         }
@@ -147,14 +147,15 @@ public sealed partial class InteractivePage
             Array.Resize(ref _anchors, _anchors.Length * 2);
         }
 
-        FindSnappedAreas(viewport, fragment, in r, x, y, out int areaX, out int areaY);
+        MutableNode key = _snap!.ToMutable(_page.Document.GetNode(scroller.SourceIndex));
+        SnappedAreas(viewport, fragment, key, in r, x, y, out MutableNode areaX, out MutableNode areaY);
         _anchors[_anchorCount++] = new AnchorRecord
         {
             SnapOnly = true,
             Viewport = viewport,
-            Scroller = _snap!.ToMutable(_page.Document.GetNode(scroller.SourceIndex)),
-            Anchor = AreaNode(areaX),
-            AreaY = AreaNode(areaY),
+            Scroller = key,
+            Anchor = areaX,
+            AreaY = areaY,
             OldX = x,
             OldY = y,
         };
@@ -200,10 +201,11 @@ public sealed partial class InteractivePage
         return -1;
     }
 
-    // The snap area fragment sitting at the box's current offset on each axis (-1 when none): the first in tree order.
-    private void FindSnappedAreas(bool viewport, int fragment, in ScrollRange range, double x, double y, out int areaX, out int areaY)
+    // The snap area fragments sitting at the box's offset on each axis.
+    private void FindSnappedAreas(bool viewport, int fragment, in ScrollRange range, double x, double y)
     {
-        areaX = areaY = -1;
+        _alignedX.Clear();
+        _alignedY.Clear();
         FragmentTree tree = _page.Fragments;
         int start = viewport ? 0 : fragment;
         for (int i = start; i >= 0; i = NextInSubtree(i, start))
@@ -214,15 +216,20 @@ public sealed partial class InteractivePage
             }
 
             AreaPositions(viewport, fragment, in range, i, out double cx, out double cy, out bool ax, out bool ay);
-            // CSS Scroll Snap 1 §4.1.2: of several areas the container rests on, the focused one is the one to keep.
-            if (ax && Math.Abs(cx - x) < 0.5 && (areaX < 0 || (!IsFocusedArea(areaX) && IsFocusedArea(i))))
+            // CSS Scroll Snap 1 §5.2.1: a box wholly outside the snapport is not snapped to, however one of its edges lines up.
+            if (!(ax && Math.Abs(cx - x) < 0.5) && !(ay && Math.Abs(cy - y) < 0.5) || !AreaShown(viewport, fragment, in range, i, x, y))
             {
-                areaX = i;
+                continue;
             }
 
-            if (ay && Math.Abs(cy - y) < 0.5 && (areaY < 0 || (!IsFocusedArea(areaY) && IsFocusedArea(i))))
+            if (ax && Math.Abs(cx - x) < 0.5)
             {
-                areaY = i;
+                _alignedX.Add(i);
+            }
+
+            if (ay && Math.Abs(cy - y) < 0.5)
+            {
+                _alignedY.Add(i);
             }
         }
     }
@@ -520,13 +527,13 @@ public sealed partial class InteractivePage
                 continue;
             }
 
-            if (r.Viewport)
+            (_anchoring, _anchorFromX, _anchorFromY) = (true, r.OldX, r.OldY);
+            bool moved = r.Viewport ? MoveViewport(r.OldX, r.OldY + delta) : MoveContainer(sf.Index, r.OldX, r.OldY + delta);
+            _anchoring = false;
+            if (moved)
             {
-                MoveViewport(r.OldX, r.OldY + delta);
-            }
-            else
-            {
-                MoveContainer(sf.Index, r.OldX, r.OldY + delta);
+                BoxScrollState(r.Viewport, r.Viewport ? -1 : sf.Index, out double nx, out double ny, out _);
+                DropUndoneAnchoring(r.Viewport ? _page.Document.Root : sNode, nx, ny);
             }
         }
 
@@ -609,18 +616,25 @@ public sealed partial class InteractivePage
 
     private void MoveSnapped(bool viewport, int fragment, double ox, double oy, double tx, double ty)
     {
+        // The same whole device pixels a script's scroll comes to rest on.
+        tx = SnapScroll(tx);
+        ty = SnapScroll(ty);
         if (tx == ox && ty == oy)
         {
             return;
         }
 
+        // A re-snap is a scroll of its own, done at once, so it ends with scrollend (CSSOM View "perform a scroll").
         if (viewport)
         {
-            MoveViewport(tx, ty);
+            if (MoveViewport(tx, ty))
+            {
+                FireScrollEnd(_page.Document.Root);
+            }
         }
-        else
+        else if (MoveContainer(fragment, tx, ty) && NodeOfFragment(fragment) is { IsNull: false } n)
         {
-            MoveContainer(fragment, tx, ty);
+            FireScrollEnd(n);
         }
     }
 
@@ -669,8 +683,8 @@ public sealed partial class InteractivePage
 
         if (haveX && haveY && !AreaShown(r.Viewport, fragment, in range, ax, tx, ty) && !AreaShown(r.Viewport, fragment, in range, ay, tx, ty))
         {
-            // §4.1.2: the focused box is kept in view first; with none focused the block axis wins.
-            if (IsFocusedArea(ax) && !IsFocusedArea(ay))
+            // §4.1.2: the focused box is kept in view first, then the targeted one; with neither the block axis wins.
+            if (IsFocusedArea(ax) != IsFocusedArea(ay) ? IsFocusedArea(ax) : IsTargetArea(ax) && !IsTargetArea(ay))
             {
                 haveY = false;
                 ty = oy;
@@ -687,7 +701,11 @@ public sealed partial class InteractivePage
             SnapDestination(r.Viewport, fragment, in range, !haveX, !haveY, ref tx, ref ty);
         }
 
+        ulong key = r.Viewport ? 0 : r.Scroller.Key;
+        MutableNode[] snapped = _snapChoices.TryGetValue(key, out SnapChoice choice) ? choice.Snapped : [];
         MoveSnapped(r.Viewport, fragment, ox, oy, tx, ty);
+        BoxScrollState(r.Viewport, fragment, out double nx, out double ny, out _);
+        RememberSnapChoice(r.Viewport, r.Scroller, r.Anchor, r.AreaY, nx, ny, snapped);
     }
 
     // True when the fragment's element is the focused element or contains it.
@@ -753,6 +771,8 @@ public sealed partial class InteractivePage
         double pl = PaddingOf(cv.ScrollPaddingLeft, portW), pr = PaddingOf(cv.ScrollPaddingRight, portW);
         double pt = PaddingOf(cv.ScrollPaddingTop, portH), pb = PaddingOf(cv.ScrollPaddingBottom, portH);
         SnapAreaBounds(area, viewport ? -1 : fragment, out Rect a);
+        ref readonly ComputedValues av = ref _page.Boxes.Make(_page.Fragments.BoxOf(area)).Values;
+        a = new Rect(a.X - av.ScrollMarginLeft, a.Y - av.ScrollMarginTop, a.Width + av.ScrollMarginLeft + av.ScrollMarginRight, a.Height + av.ScrollMarginTop + av.ScrollMarginBottom);
         return SnapAreaVisible(in a, offX, offY, portX, portY, portW, portH, pl, pr, pt, pb, in range);
     }
 }

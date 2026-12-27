@@ -11,6 +11,11 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - A grid without a baseline-aligned item takes its first baseline from the first item in row-major grid order, and its last from the last, not by document order; a grid item with an auto block margin takes no part in baseline alignment.
 - A table takes its first baseline from its first row and, as a flex or grid item, its last from its last row: the baseline of baseline-aligned cells, else the lowest content edge of the cells; a row with no cell has it at its top.
 - The baseline of a multi-column container whose line ends where its column does is read from that column.
+- A snap area counts as visible in the snapport with its `scroll-margin` around it.
+- Scroll snap chooses among aligned snap areas as CSS Scroll Snap 1 section 6.2.1 says (focused, then targeted, inner before outer, both axes before one, tree order), keeps that choice while only layout changes, and ends a re-snap with `scrollend`.
+- With deferred scroll events, a scroll made while the waiting events are dispatched (from a listener or a promise it resolves) waits for the next dispatch instead of firing at once.
+- A scroll container that follows its snap area after a layout rests on whole device pixels.
+- Gap decorations: the rule width, style, color, inset, break, visibility and overlap properties have computed values (`getComputedStyle` keeps their `repeat()` notations); rule widths, colors and insets animate and transition, lists item by item (CSS Gaps 1 section 4.7); insets take `calc()` with percentages.
 - Anchor positioning: `anchor-name`, `anchor-scope`, `position-anchor` and `anchor()` names are scoped to the tree whose style sheet declares them, so `::part()`, `::slotted()` and `:host` rules name anchors of the right shadow tree.
 - A live page over a mutable document applies `:target` and `:target-within` from `MutableDocument.TargetElement`, when it is made and whenever the target changes.
 - The end margin of an in-flow child that reaches past a scroll container can be scrolled to, with the end padding after it.
@@ -150,6 +155,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- Editing hosts: a deletion that leaves only the spaces that opened a line removes them; a run of no-break spaces joined to text reads as before.
 - Editing hosts: `delete` and `forwardDelete` report that they ran where nothing lies that way; deleting a selection of a whole editable document keeps its body; an inline host gets no placeholder break; focus puts the caret inside an opening line block.
 - Editing hosts: an image inserted into a run of spaces leaves the spaces after it as they were.
 - `contain-intrinsic-size: auto` uses the last remembered size while a box skips its contents (CSS Sizing 4 section 5.2.1), recorded when the host runs a frame with `InteractivePage.Advance`; computed values keep the `auto`.

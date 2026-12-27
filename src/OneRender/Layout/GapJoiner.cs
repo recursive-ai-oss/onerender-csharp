@@ -69,7 +69,7 @@ internal sealed class GapJoiner
                 return junction ? -(crossW + crossRule) / 2 : 0;
             }
 
-            return inset.Percent ? inset.Value / 100 * crossW : inset.Value;
+            return inset.Px + (inset.Percent / 100 * crossW);
         }
 
         /// <summary>
