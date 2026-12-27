@@ -283,6 +283,12 @@ public sealed partial class Painter
     internal bool TryPatch(FragmentTree fragments, RetainedDisplayList retained, in PaintOptions options, LayoutDelta? delta, bool layoutRan)
     {
         LastPatchDecline = 0;
+        if (_has3D)
+        {
+            // Planes of a 3D rendering context depend on all their ancestors and on each other's depth.
+            return false;
+        }
+
         // Fragments added and removed, with the two trees paired by the layout, are followed too (Painter.Structural.cs).
         bool mapped = layoutRan && delta is { Mapped: true, Aligned: false } && StructuralPatchEnabled && delta.OldCount == _journalCount && delta.NewCount == fragments.Count;
         if (!_journalValid || !ReferenceEquals(_journalTree, fragments) || !ReferenceEquals(_journalRetained, retained) || Observer is not null
@@ -315,7 +321,7 @@ public sealed partial class Painter
         _list.RemapClashes = true;
         try
         {
-            bool ok = Patch(retained, delta, layoutRan, in options, mapped) && list.Clashes == 0;
+            bool ok = Patch(retained, delta, layoutRan, in options, mapped) && list.Clashes == 0 && !_has3D;
             if (!ok)
             {
                 // Items were rewritten in their own slots, so the list is as sound as before; only the record of what each fragment painted can no longer be
