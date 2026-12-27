@@ -217,7 +217,7 @@ public sealed partial class InteractivePage
                 ColorValue r = cv.CaretColor.Resolve(cv.Color);
                 v.CaretColor = cv.CaretColorAuto ? default : new Painting.PaintColor(r.R, r.G, r.B, r.A);
                 Node inSnapshot = InSnapshot(element);
-                v.Caret = CaretLook.Read(_live is not null ? _live.GetStyle(inSnapshot) : _view.GetStyle(inSnapshot), in cv, _page.Options.Fonts);
+                v.Caret = CaretLook.Read(_live is not null ? _live.GetStyle(inSnapshot) : _view.GetStyle(inSnapshot), in cv);
             }
         }
     }

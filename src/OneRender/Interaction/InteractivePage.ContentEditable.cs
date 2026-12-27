@@ -1512,7 +1512,7 @@ public sealed partial class InteractivePage
         ColorValue r = cv.CaretColor.Resolve(cv.Color);
         v.CaretColor = cv.CaretColorAuto ? default : new PaintColor(r.R, r.G, r.B, r.A);
         Node inSnapshot = InSnapshot(element);
-        v.Caret = CaretLook.Read(_live is not null ? _live.GetStyle(inSnapshot) : _view.GetStyle(inSnapshot), in cv, _page.Options.Fonts);
+        v.Caret = CaretLook.Read(_live is not null ? _live.GetStyle(inSnapshot) : _view.GetStyle(inSnapshot), in cv);
         v.LineHeight = FormMetrics.LineSpacing(_page.Options.Fonts, in cv, withGap: false);
         // The caret is as tall as the font's ascent and descent (each rounded) and sits on the baseline of the line, so inside a taller line
         // it starts after the half-leading, rounded down as line layout does (CSS Inline 3 section 4.2).

@@ -188,7 +188,8 @@ public sealed partial class Painter
         _hostEmptyDone = true;
         Box box = _boxes.Make(_hostEmptyBox);
         ref readonly ComputedValues v = ref box.Values;
-        double lh = e.LineHeight > 0 ? e.LineHeight : v.FontSize * 1.15;
+        // Asked again here: a face that arrived after the caret was placed changes the line.
+        double lh = _fonts is not null ? FormMetrics.LineSpacing(_fonts, in v, withGap: false) : e.LineHeight > 0 ? e.LineHeight : v.FontSize * 1.15;
         if (e.CaretEdge != 0)
         {
             // Between two elements with no text beside the caret: it stands at the edge of the element it touches, as tall as that element
@@ -262,7 +263,7 @@ public sealed partial class Painter
         }
 
         PaintColor c = _hostEdit.CaretVisible ? look.Color(_hostEdit.CaretColor, in v) : default;
-        _list.FillRect(ControlId(f, HostPart + 2), CaretRectOf(clip ? InsideClip(f, x) : x, y, h, look, next), c);
+        _list.FillRect(ControlId(f, HostPart + 2), CaretRectOf(clip ? InsideClip(f, x) : x, y, h, look, CaretWidth(look, next, in v)), c);
     }
 
     // A caret at the end of a line that exactly fills a clipping box would lie wholly outside it: it is drawn 1 px inside (Chrome 156).

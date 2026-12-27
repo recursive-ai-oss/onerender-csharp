@@ -199,6 +199,19 @@ public sealed partial class Painter
         return r.Width < 1f || r.Height < 1f ? new RectF(r.X, r.Y, Math.Max(1f, r.Width), Math.Max(1f, r.Height)) : r;
     }
 
+    // Where no character follows the caret (the end of a line, an empty element, before an atomic inline) a block or underscore is 1ch wide
+    // (Chrome 156). Asked at each paint, since the face may have arrived after the caret was placed.
+    private double CaretWidth(CaretLook look, double next, in ComputedValues v)
+    {
+        if (next > 0 || look.Shape == CaretShape.Bar)
+        {
+            return next;
+        }
+
+        double zero = _fonts?.GetMetrics(in v).ZeroAdvance ?? 0;
+        return zero > 0 ? zero : v.FontSize / 2;
+    }
+
     private PaintColor CaretColorOf(in ComputedValues v) => _edit!.Caret.Color(_edit.CaretColor, in v);
 
     // How far the character after the caret reaches, or zero at the end of the fragment; in right-to-left text it lies before the caret, so
@@ -237,7 +250,7 @@ public sealed partial class Painter
     {
         if (!_edit!.Caret.Hidden)
         {
-            _list.FillRect(ControlId(f, EditPart + 3), CaretRectOf(x, y, h, _edit.Caret, next), CaretColorOf(in v));
+            _list.FillRect(ControlId(f, EditPart + 3), CaretRectOf(x, y, h, _edit.Caret, CaretWidth(_edit.Caret, next, in v)), CaretColorOf(in v));
         }
     }
 

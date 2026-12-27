@@ -84,6 +84,20 @@ public class CaretShapeTests
         Assert.Equal(mode == "sideways-lr" ? 100 - 24 : 12, caret.Box.Y, 1.0);
     }
 
+    [Theory]
+    [InlineData("<img style='width:40px;height:20px'>")]
+    [InlineData("<svg width=40 height=20></svg>")]
+    public void ABlockBeforeAnAtomicInlineIsOneZeroWide(string atom)
+    {
+        MutableDocument md = MutableDocument.Parse(
+            "<!DOCTYPE html><body style='margin:0'><div id=ed contenteditable style='font:20px/1 Liberation Mono;caret-color:#f00;caret-shape:block'>a" + atom + "</div>");
+        var p = InteractivePage.Create(md, new HtmlPageOptions(FontProviders.CreateDefault()) { ViewportWidth = 400, ViewportHeight = 100 });
+        p.CollapseSelection(md.Root.LastChild.LastChild.LastChild, 1);
+        var caret = Assert.Single(Red(p));
+        Assert.Equal(12, caret.Box.X, 1.0);
+        Assert.Equal(12, caret.Box.Width, 1.0);
+    }
+
     [Fact]
     public void ASelectionPutInWithoutFocusShowsItsCaretUntilTheFocusMoves()
     {

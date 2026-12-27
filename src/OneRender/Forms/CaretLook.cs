@@ -3,7 +3,6 @@ using RecursiveAI.OneHtml.Css;
 using OneRender.Layout;
 using OneRender.Painting;
 using OneRender.Style;
-using OneRender.Text;
 
 namespace OneRender.Forms;
 
@@ -15,9 +14,7 @@ internal enum CaretShape : byte
 }
 
 // CSS UI 4 §5.2 (caret-color, caret-shape, caret-animation): how the caret of the edited element is drawn. "auto" is a bar, as Chrome draws it.
-// ZeroAdvance is how wide a block or underscore caret is where no character follows it (Chrome 156 draws one 1ch wide at the end of a line, in
-// an empty element and before an atomic inline).
-internal readonly record struct CaretLook(CaretShape Shape, bool Manual, bool Hidden, float ZeroAdvance)
+internal readonly record struct CaretLook(CaretShape Shape, bool Manual, bool Hidden)
 {
     private static readonly int ShapeId = PropertyTable.IdOf("caret-shape");
     private static readonly int AnimationId = PropertyTable.IdOf("caret-animation");
@@ -46,7 +43,7 @@ internal readonly record struct CaretLook(CaretShape Shape, bool Manual, bool Hi
         return string.Empty;
     }
 
-    public static CaretLook Read(ComputedStyle? style, in ComputedValues v, IFontProvider? fonts)
+    public static CaretLook Read(ComputedStyle? style, in ComputedValues v)
     {
         CaretShape shape = Keyword(style, ShapeId) switch
         {
@@ -56,8 +53,7 @@ internal readonly record struct CaretLook(CaretShape Shape, bool Manual, bool Hi
         };
         bool manual = Keyword(style, AnimationId) == "manual";
         bool hidden = !v.CaretColorAuto && v.CaretColor.Resolve(v.Color).A <= 0;
-        float zero = shape == CaretShape.Bar || fonts is null ? 0 : fonts.GetMetrics(in v).ZeroAdvance;
-        return new CaretLook(shape, manual, hidden, zero > 0 ? zero : (float)(v.FontSize / 2));
+        return new CaretLook(shape, manual, hidden);
     }
 
     /// <summary>A bar, which the painter may rewrite in place.</summary>
@@ -74,10 +70,9 @@ internal readonly record struct CaretLook(CaretShape Shape, bool Manual, bool Hi
         return new PaintColor(v.Color.R, v.Color.G, v.Color.B, Shape == CaretShape.Block ? v.Color.A / 2 : v.Color.A);
     }
 
-    /// <summary>The rectangle drawn for a caret at <paramref name="x"/> on a line box part from <paramref name="y"/> of height <paramref name="h"/>; <paramref name="next"/> is the advance of the character after it, or zero.</summary>
-    public Rect Area(double x, double y, double h, double next)
+    /// <summary>The rectangle drawn for a caret at <paramref name="x"/> on a line box part from <paramref name="y"/> of height <paramref name="h"/>; <paramref name="width"/> is how wide a block or underscore is.</summary>
+    public Rect Area(double x, double y, double h, double width)
     {
-        double width = next > 0 ? next : ZeroAdvance;
         return Shape switch
         {
             CaretShape.Block => new Rect(x, y, width, h),
