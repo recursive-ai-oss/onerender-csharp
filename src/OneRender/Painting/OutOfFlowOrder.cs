@@ -9,7 +9,10 @@ internal sealed class OutOfFlowOrder
 {
     private int[] _boxRank = [];
     private int[] _boxRankEnd = [];
-    private long[] _unitHeads = new long[16];
+    private long[] _blocks = new long[64];
+    private int[] _starts = new int[64];
+    private long[] _rest = new long[64];
+    private int[] _earliest = new int[128];
     private int[] _unitEndAt = new int[64];
     private int[] _newPlace = new int[64];
     private FragmentTree _tree = null!;
@@ -45,60 +48,72 @@ internal sealed class OutOfFlowOrder
         {
             _unitEndAt = new int[sortKeys.Length];
             _newPlace = new int[sortKeys.Length];
+            _blocks = new long[sortKeys.Length];
+            _starts = new int[sortKeys.Length];
+            _rest = new long[sortKeys.Length];
+            _earliest = new int[sortKeys.Length * 2];
         }
 
-        // A unit is an out-of-flow box with the entries of its subtree, which the walk put right after it.
-        Array.Clear(_unitEndAt, 0, count);
-        int units = 0;
-        for (int k = first; k < count;)
+        // A unit is an out-of-flow box with the entries of its subtree, which the walk put right after it; every other entry is on its own.
+        int rest = 0;
+        for (int k = 0; k < count;)
         {
-            if (!IsOutOfFlowFragment(sortFrags[k]))
-            {
-                k++;
-                continue;
-            }
-
-            int head = _tree.BoxOf(sortFrags[k]);
             int end = k + 1;
-            while (end < count && RankOf(sortFrags[end]) is var r && r > _boxRank[head] && r < _boxRankEnd[head])
+            if (IsOutOfFlowFragment(sortFrags[k]))
             {
-                end++;
-            }
-
-            if (units == _unitHeads.Length)
-            {
-                Array.Resize(ref _unitHeads, units * 2);
-            }
-
-            _unitHeads[units++] = ((long)_boxRank[head] << 32) | (uint)k;
-            _unitEndAt[k] = end;
-            k = end;
-        }
-
-        // The units in tree order are merged with the rest, which keeps the order the walk gave it (flex and grid `order` included).
-        Array.Sort(_unitHeads, 0, units);
-        bool moved = false;
-        int next = 0, unit = 0, place = 0;
-        while (place < count)
-        {
-            while (next < count && _unitEndAt[next] != 0)
-            {
-                next = _unitEndAt[next];
-            }
-
-            if (unit < units && (next >= count || (int)(_unitHeads[unit] >> 32) < RankOf(sortFrags[next])))
-            {
-                int start = (int)_unitHeads[unit++];
-                for (int k = start; k < _unitEndAt[start]; k++)
+                int head = _tree.BoxOf(sortFrags[k]);
+                while (end < count && RankOf(sortFrags[end]) is var r && r > _boxRank[head] && r < _boxRankEnd[head])
                 {
-                    moved |= k != place;
-                    _newPlace[k] = place++;
+                    end++;
                 }
             }
             else
             {
-                moved |= next != place;
-                _newPlace[next++] = place++;
+                _rest[rest++] = ((long)RankOf(sortFrags[k]) << 32) | (uint)k;
+            }
+
+            _unitEndAt[k] = end;
+            k = end;
+        }
+
+        // The entries on their own by rank, with a tree over them that gives the earliest place in the walk of any run of ranks.
+        Array.Sort(_rest, 0, rest);
+        for (int i = 0; i < rest; i++)
+        {
+            _earliest[rest + i] = (int)_rest[i];
+        }
+
+        for (int i = rest - 1; i > 0; i--)
+        {
+            _earliest[i] = Math.Min(_earliest[i * 2], _earliest[(i * 2) + 1]);
+        }
+
+        // An out-of-flow box goes before the first entry that comes from a later sibling of its own, where the walk had that sibling first.
+        // Only siblings are compared: elsewhere the walk's order stands, which carries the `order` of flex and grid items.
+        int blocks = 0;
+        for (int k = 0; k < count; k = _unitEndAt[k])
+        {
+            long at = ((long)k << 32) | 0x80000000L;
+            if (IsOutOfFlowFragment(sortFrags[k]))
+            {
+                int head = _tree.BoxOf(sortFrags[k]);
+                int parent = _boxes.ParentOf(head);
+                int before = parent < 0 ? k : Math.Min(k, EarliestOfRanks(rest, _boxRankEnd[head], _boxRankEnd[parent]));
+                at = ((long)before << 32) | (uint)_boxRank[head];
+            }
+
+            _starts[blocks] = k;
+            _blocks[blocks++] = at;
+        }
+
+        Array.Sort(_blocks, _starts, 0, blocks);
+        bool moved = false;
+        for (int i = 0, place = 0; i < blocks; i++)
+        {
+            for (int k = _starts[i]; k < _unitEndAt[_starts[i]]; k++)
+            {
+                moved |= k != place;
+                _newPlace[k] = place++;
             }
         }
 
@@ -126,6 +141,45 @@ internal sealed class OutOfFlowOrder
         (FragmentKind)_tree.KindOf(f) == FragmentKind.Box && _tree.BoxOf(f) is var b && b >= 0
         && _boxes.Make(b).Values.Position is PositionKind.Absolute or PositionKind.Fixed
         && (_boxes.ParentOf(b) is var p && (p < 0 || _boxes.Make(p).Context is not (FormattingContext.Flex or FormattingContext.Grid)));
+
+    // The least walk place among the entries on their own whose rank is in [from, to), or int.MaxValue.
+    private int EarliestOfRanks(int rest, int from, int to)
+    {
+        int low = FirstAtRank(rest, from), high = FirstAtRank(rest, to), least = int.MaxValue;
+        for (low += rest, high += rest; low < high; low >>= 1, high >>= 1)
+        {
+            if ((low & 1) != 0)
+            {
+                least = Math.Min(least, _earliest[low++]);
+            }
+
+            if ((high & 1) != 0)
+            {
+                least = Math.Min(least, _earliest[--high]);
+            }
+        }
+
+        return least;
+    }
+
+    private int FirstAtRank(int rest, int rank)
+    {
+        int low = 0, high = rest;
+        while (low < high)
+        {
+            int middle = (low + high) >> 1;
+            if ((int)(_rest[middle] >> 32) < rank)
+            {
+                low = middle + 1;
+            }
+            else
+            {
+                high = middle;
+            }
+        }
+
+        return low;
+    }
 
     private int RankOf(int f) => (FragmentKind)_tree.KindOf(f) == FragmentKind.Box && _tree.BoxOf(f) is var b && b >= 0 ? _boxRank[b] : 0;
 
