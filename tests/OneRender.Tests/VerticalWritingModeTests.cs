@@ -193,4 +193,25 @@ public class VerticalWritingModeTests
             + size + "px;align-self:" + overflow + "center'></div></div>");
         TableLayoutTests.Is(l, "a", 0, y, 40, size);
     }
+
+    [Theory]
+    [InlineData("display:flex")]
+    [InlineData("display:flex;flex-direction:column")]
+    public void AVerticalFlexContainerIsLaidOutAsAnItemOfAHorizontalOne(string inner)
+    {
+        TableLayoutTests.Lay l = TableLayoutTests.Run(
+            "<div style='display:flex;align-items:flex-start'><div id=a style='writing-mode:vertical-lr;" + inner + "'><div style='width:20px;height:30px'></div></div></div>");
+        TableLayoutTests.Is(l, "a", 0, 0, 20, 30);
+    }
+
+    [Fact]
+    public void VerticalItemsOfAColumnShareTheirBaselines()
+    {
+        // CSS Box Alignment 3 §9: the central baselines of vertical-rl boxes, 5px in from their right edges, group at the column's right.
+        TableLayoutTests.Lay l = TableLayoutTests.Run(
+            "<div style='display:flex;flex-direction:column;width:200px;align-items:baseline;font:10px/10px Liberation Mono'>"
+            + "<div id=a style='writing-mode:vertical-rl;padding-left:30px'>two<br>lines</div><div id=b style='writing-mode:vertical-rl;margin-right:8px'>one</div></div>");
+        Assert.Equal(142, l["a"].X, 2);
+        Assert.Equal(182, l["b"].X, 2);
+    }
 }
