@@ -6,6 +6,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- Scroll snap chooses among aligned snap areas as CSS Scroll Snap 1 section 6.2.1 says (focused, then targeted, inner before outer, both axes before one, tree order), keeps that choice while only layout changes, and ends a re-snap with `scrollend`.
 - With deferred scroll events, a scroll made while the waiting events are dispatched (from a listener or a promise it resolves) waits for the next dispatch instead of firing at once.
 - A scroll container that follows its snap area after a layout rests on whole device pixels.
 - A live page over a mutable document applies `:target` and `:target-within` from `MutableDocument.TargetElement`, when it is made and whenever the target changes.

@@ -62,6 +62,7 @@ public sealed partial class InteractivePage
             return false;
         }
 
+        _snapChoices.Remove(0);
         _page.Scroll.SetViewportOffset(nx, ny);
         FireScroll(_page.Document.Root);
         return true;
@@ -212,6 +213,7 @@ public sealed partial class InteractivePage
 
         _page.Scroll.SetOffset(box, nx, ny);
         StyledNode sn = box.Node;
+        ForgetSnapChoice(sn);
         if (sn.SourceIndex >= 0)
         {
             FireScroll(_page.Document.GetNode(sn.SourceIndex));
