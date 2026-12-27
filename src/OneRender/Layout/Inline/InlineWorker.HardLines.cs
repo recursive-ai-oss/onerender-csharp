@@ -141,7 +141,7 @@ internal sealed partial class InlineWorker
     private bool HardLineContainerEligible(in InlineLayoutRequest request)
     {
         ref readonly ComputedValues cv = ref _container.Values;
-        return !(request.HasLineLimit || request.BalanceLines != 0 || cv.Frame != FlowFrame.HorizontalTb || cv.Ext.InitialLetterOwner || cv.Ext.TextWrapStyle == 1
+        return !(request.HasLineLimit || request.BalanceLines != 0 || cv.Frame != FlowFrame.HorizontalTb || cv.Ext.InitialLetterOwner || cv.Ext.TextWrapStyle == 1 || cv.Ext.TextFit != 0
             || cv.UnicodeBidi != UnicodeBidiKind.Normal || cv.Ext.BlockEllipsisKind != 0 || _boxes.TwinOf(_container.Index) >= 0);
     }
 

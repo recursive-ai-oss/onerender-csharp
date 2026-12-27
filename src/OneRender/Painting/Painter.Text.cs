@@ -366,7 +366,14 @@ public sealed partial class Painter
         PaintControlCharacters(f, v.FontSize, in run, text, kept, first, xs, ox, oy, color);
         if (v.Ext.EmphasisShape != 0 && run.Wait is not { Blocked: true })
         {
-            PaintEmphasis(f, in v, in run, kept, first, xs, ox, oy, text, color);
+            // text-fit draws the run at a used size: the marks are sized from it, as the text is.
+            ComputedValues used = v;
+            if (v.Ext.TextFit != 0)
+            {
+                used.FontSize = run.FontSize;
+            }
+
+            PaintEmphasis(f, in used, in run, kept, first, xs, ox, oy, text, color);
         }
 
         if (decorators > 0)
@@ -801,6 +808,18 @@ public sealed partial class Painter
             }
 
             Box b = _boxes.Make(_tree.BoxOf(p));
+            // CSS Ruby 1 section 3 and Text Decoration 4 section 2.1: a ruby column is part of the text around it, so decorations reach
+            // its base text; its annotations take none from outside.
+            if ((b.Flags & BoxTraits.RubyColumn) != 0)
+            {
+                continue;
+            }
+
+            if (b.Context == FormattingContext.TableRow && (b.Flags & (BoxTraits.RubyPart | BoxTraits.RubyBaseRow)) == BoxTraits.RubyPart)
+            {
+                break;
+            }
+
             if (b.Values.TextDecorationLine != TextDecorationLines.None)
             {
                 _decoratorBoxes[n] = b.Index;
@@ -809,7 +828,7 @@ public sealed partial class Painter
 
             // A block inside an inline box splits the inline around it; the inline's fragments are not ancestors of the block's, but its
             // decoration still reaches the block's text (Text Decoration 3 section 2: every in-flow child of the decorating box).
-            if (b.Kind == BoxKind.Container && !b.IsAtomicInline && b.Values.Floating == FloatKind.None && b.Values.Position is not (PositionKind.Absolute or PositionKind.Fixed))
+            if (b.Kind == BoxKind.Container && !b.IsAtomicInline && (b.Flags & BoxTraits.RubyPart) == 0 && b.Values.Floating == FloatKind.None && b.Values.Position is not (PositionKind.Absolute or PositionKind.Fixed))
             {
                 // Walk the styled parents: the inline elements the block sits in, whose pieces are in sibling anonymous blocks.
                 StyledNode boxParent = b.Parent.IsNull ? default : b.Parent.Node;
@@ -870,6 +889,13 @@ public sealed partial class Painter
             if (FormMetrics.PrimaryFace(_fonts, in dv) is { } primary && !ReferenceEquals(primary, run.Face))
             {
                 FontFaceMetrics(primary, out upem, out asc, out ulPos, out ulThick, out _, out _);
+                adjust = 1;
+            }
+
+            // A line of a given thickness under text-fit with a factor per line stays where the decorating block's computed size puts it; otherwise
+            // position and thickness follow the size the text is used at.
+            if (dv.Ext.TextFit >> 2 != 0 && dv.FontSize > 0 && dv.TextDecorationThickness.Kind == LengthKind.Px)
+            {
                 adjust = 1;
             }
 
@@ -943,7 +969,7 @@ public sealed partial class Painter
                 // Left and right place the underline only in upright or mixed vertical text (CSS Text Decoration 4 section 2.8).
                 ref readonly ComputedValues v0 = ref _boxes.Make(_tree.BoxOf(f)).Values;
                 Length off = dv.TextUnderlineOffset;
-                double offPx = off.Kind == LengthKind.Px ? off.Value : off.Kind == LengthKind.Calc ? off.Resolve(fs) : off.Kind == LengthKind.Percent ? off.Value / 100 * fs : 0;
+                double offPx = off.Kind == LengthKind.Px ? off.Value : off.Kind == LengthKind.Calc ? off.Resolve(fs) : off.Kind == LengthKind.Percent ? off.Value / 100 * fs * (v0.Ext.TextFit != 0 && v0.FontSize > 0 ? fsRun / v0.FontSize : 1) : 0; // a percentage is of the size the text is used at
                 if (flipSides)
                 {
                     // Aligned as `under` but to the over edge of the text: just outside the ascent line, the offset moving it further out.

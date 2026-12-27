@@ -468,6 +468,8 @@ internal sealed partial class StyleComputer
                 return ParseAutospace(v);
             case PropertyId.TextSpacingTrim:
                 return ParseSpacingTrim(v);
+            case PropertyId.TextFit:
+                return ParseTextFit(v);
 
             case PropertyId.HangingPunctuation:
                 return ParseHangingPunctuation(v);
@@ -615,6 +617,54 @@ internal sealed partial class StyleComputer
         }
 
         return false;
+    }
+
+    // CSS Text 5 section 1.1: none | [ grow | shrink ] [ consistent | per-line | per-line-all ]? <percentage>?, in that order.
+    private static readonly string[] TextFitKinds = ["grow", "shrink"];
+    private static readonly string[] TextFitScopes = ["consistent", "per-line", "per-line-all"];
+
+    private bool ParseTextFit(ComponentValueList v)
+    {
+        if (IsWord(v, "none"))
+        {
+            _r.Ext.TextFit = 0;
+            _r.Ext.TextFitLimit = 0;
+            return true;
+        }
+
+        int count = SplitParts(v);
+        if (count is < 1 or > 3 || !IsIdentPart(_parts[0], out ReadOnlySpan<char> first) || WordIndex(first, TextFitKinds) is not (>= 0 and var kind))
+        {
+            return false;
+        }
+
+        int at = 1, scope = 0;
+        if (at < count && IsIdentPart(_parts[at], out ReadOnlySpan<char> second) && WordIndex(second, TextFitScopes) is >= 0 and var s)
+        {
+            scope = s;
+            at++;
+        }
+
+        double limit = 0;
+        if (at < count)
+        {
+            if (!Len(ListOf(_parts[at]), LengthAllow.Percent, out Length percent) || percent.Kind != LengthKind.Percent || percent.Value < 0)
+            {
+                return false;
+            }
+
+            limit = percent.Value / 100;
+            at++;
+        }
+
+        if (at != count)
+        {
+            return false;
+        }
+
+        _r.Ext.TextFit = (byte)((kind + 1) | (scope << 2));
+        _r.Ext.TextFitLimit = limit;
+        return true;
     }
 
     // CSS Inline 3 section 6.3: text-box-edge: auto | <text-edge>, where text-edge is [ text | cap | ex | ideographic | ideographic-ink ]

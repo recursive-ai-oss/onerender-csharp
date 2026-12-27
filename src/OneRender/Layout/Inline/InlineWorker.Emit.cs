@@ -59,7 +59,7 @@ internal sealed partial class InlineWorker
             double half = ((m.A - m.D) / 2) + (m.Size / 2);
             if (over == 2)
             {
-                double cap = _fonts.GetMetrics(in box.Values).CapHeight;
+                double cap = _fonts.GetMetrics(in box.Values).CapHeight * _fit;
                 above = cap > 0 ? cap : m.Size * 0.7;
             }
             else if (over == 3)
@@ -180,8 +180,20 @@ internal sealed partial class InlineWorker
     private void InitBoxMetrics(int b, bool isRoot)
     {
         Box bx = _boxes.Make(isRoot && _flOn ? _flRoot : b);
-        ref readonly ComputedValues v = ref bx.Values;
-        FontBox(in v, bx.Style, out double a, out double d, out double gap, out double xh);
+        ref readonly ComputedValues v = ref Fitted(in bx.Values);
+        double a, d, gap, xh;
+        if (_fit == 1)
+        {
+            FontBox(in v, bx.Style, out a, out d, out gap, out xh);
+        }
+        else
+        {
+            // The cache is by style, and these are metrics of the fitted size.
+            FontMetricsInfo scaled = _fonts.GetMetrics(in v);
+            RoundMetrics(scaled, out a, out d, out gap);
+            xh = scaled.XHeight > 0 ? scaled.XHeight : v.FontSize * 0.5;
+        }
+
         double l = LineHeightOf(in v, a, d, gap);
         ref BM m = ref _bm[b];
         m.Stamp = _stamp;
@@ -1543,7 +1555,7 @@ internal sealed partial class InlineWorker
             return;
         }
 
-        ShapedText st = hyphen ? _fonts.Shape(hyphenText, in tb.Values, (el.Flags & EF.Rtl) != 0) : _shaped[p.Elem]!;
+        ShapedText st = hyphen ? _fonts.Shape(hyphenText, in Fitted(in tb.Values), (el.Flags & EF.Rtl) != 0) : _shaped[p.Elem]!;
         ReadOnlySpan<GlyphCluster> cls = st.Clusters;
         ReadOnlySpan<ShapedTextSegment> segs = st.Segments;
         ReadOnlySpan<int> ids = st.GlyphIds;
