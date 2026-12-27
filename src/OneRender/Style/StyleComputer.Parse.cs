@@ -1442,7 +1442,12 @@ internal sealed partial class StyleComputer
             _legacyFunction = SinglePart(v, out ComponentValue only) && IsLegacyFunction(only);
             value = ToColorValue(in c);
             _legacyFunction = false;
-            if (id == PropertyId.Color && value.IsFunctionOfCurrentColor)
+            if (id == PropertyId.Color && value.IsFunctionOfCurrentColor && _hasParent && !_source.Declares(id))
+            {
+                // An inherited color is the parent's computed one; resolving the function again would compound it.
+                value = _parent.Color;
+            }
+            else if (id == PropertyId.Color && value.IsFunctionOfCurrentColor)
             {
                 // For `color` itself currentcolor is the inherited color (CSS Color 4 section 4.5), inside a function too.
                 value = value.Resolve(_hasParent ? _parent.Color : SystemColors.CanvasText(_r.DarkScheme, _env.Palette));

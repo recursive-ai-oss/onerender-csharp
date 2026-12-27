@@ -51,6 +51,16 @@ public class AnchorPositioningTests
         Assert.Equal(160, l["t"].X);
     }
 
+    [Theory]
+    [InlineData(150)]
+    [InlineData(20)]
+    public void AFlexBoxInsideABoxWithFallbacksKeepsItsContent(int width)
+    {
+        PositioningTests.Lay l = PositioningTests.Run(Anchor + "<div style='position:absolute;position-anchor:--a;position-area:left;position-try-fallbacks:flip-inline;width:" + width +
+            "px;height:10px'><div style='display:flex'><div id=c style='width:15px;height:5px'></div></div></div>");
+        Assert.Equal(15, l["c"].Width);
+    }
+
     [Fact]
     public void PositionVisibilityHidesAnOverflowingBox()
     {
