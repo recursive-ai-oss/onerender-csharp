@@ -6,6 +6,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- Columns: positioned boxes in flex and grid containers continue into the next column, the room alignment leaves above grid and flex items can be cut, positioned content with an empty flow is balanced, and columns filled under `max-height` end with their content.
 - An SVG image draws its text with the fonts its own style sheet carries as `data:` addresses.
 - A changed `lang` attribute cases, hyphenates and picks fonts for the text again.
 - SVG images up to 16384 px on an edge are drawn (before, 8192), so a `cover` background of a tall drawing shows; one drawn at its own ratio is no longer letterboxed by a pixel when its box is snapped to whole pixels.
