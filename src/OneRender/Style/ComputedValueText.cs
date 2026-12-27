@@ -242,8 +242,8 @@ internal static partial class ComputedValueText
             case PropertyId.ColumnFill: return v.ColumnFill == ColumnFillKind.Auto ? "auto" : "balance";
             case PropertyId.ColumnSpan: return v.ColumnSpan == ColumnSpanKind.All ? "all" : "none";
             case PropertyId.ColumnRuleWidth or PropertyId.ColumnRuleStyle or PropertyId.ColumnRuleColor: return GapText(id, in v)!;
-            case PropertyId.GridTemplateColumns: return v.GridTemplateColumns.Written ?? v.GridTemplateColumns.ToString();
-            case PropertyId.GridTemplateRows: return v.GridTemplateRows.Written ?? v.GridTemplateRows.ToString();
+            case PropertyId.GridTemplateColumns: return TrackListText(v.GridTemplateColumns, in v);
+            case PropertyId.GridTemplateRows: return TrackListText(v.GridTemplateRows, in v);
             case PropertyId.GridTemplateAreas: return v.GridTemplateAreas.Text;
             case PropertyId.GridAutoColumns: return string.Join(' ', Array.ConvertAll(v.GridAutoColumns, t => t.ToCss()));
             case PropertyId.GridAutoRows: return string.Join(' ', Array.ConvertAll(v.GridAutoRows, t => t.ToCss()));
@@ -300,6 +300,10 @@ internal static partial class ComputedValueText
             default: return GapText(id, in v) ?? (id >= PropertyId.TransitionProperty && id <= PropertyId.AnimationPlayState ? MotionText(id, in v) : PaintText(id, in v)) ?? string.Empty;
         }
     }
+
+    // The written repeat() stands for an element that is not a grid container; grid lanes report their tracks.
+    private static string TrackListText(GridTrackList list, in ComputedValues v) =>
+        v.Display.Inside == InnerDisplay.GridLanes ? list.ToString() : list.Written ?? list.ToString();
 
     // CSS Overflow 4 §3.2: the box is left out when it is the default (padding-box), and the length when it is zero, unless nothing else would remain.
     private static string OverflowClipMarginText(in ComputedValues v)

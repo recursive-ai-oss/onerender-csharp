@@ -408,10 +408,9 @@ internal sealed partial class StyleComputer
         radians = 0;
         if (p.Kind == ComponentValueKind.Function && CssQuantity.TryParse(ListOf(p), QuantityKinds.Angle, out CssQuantity math))
         {
-            // CSS Values 4 §10: calc(), min(), max(), clamp(), round() and the trigonometric functions can make an angle. Angles carry
-            // no font or viewport units, so no length context is needed; the result is in degrees.
-            LengthContext none = default;
-            radians = math.Resolve(in none) * Math.PI / 180;
+            // CSS Values 4 §10: calc(), min(), max(), clamp(), round() and the trigonometric functions can make an angle, and atan2()
+            // may take lengths in font or viewport units, so the element's length context is used; the result is in degrees.
+            radians = math.Resolve(in _ctx) * Math.PI / 180;
             // CSS Values 4 section 10.9: not a number is zero; an infinite angle has no direction left to keep, so it is zero as well.
             radians = double.IsFinite(radians) ? radians : 0;
             return true;
