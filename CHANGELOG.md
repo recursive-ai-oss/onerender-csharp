@@ -6,6 +6,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- A column break that would fall among a box's bottom padding and border falls before them, at the end of its content.
 - `getComputedStyle` resolves a grid item's percentage margins against its grid area, as layout does.
 - A grid without a baseline-aligned item takes its first baseline from the first item in row-major grid order, and its last from the last, not by document order; a grid item with an auto block margin takes no part in baseline alignment.
 - A table takes its first baseline from its first row and, as a flex or grid item, its last from its last row: the baseline of baseline-aligned cells, else the lowest content edge of the cells; a row with no cell has it at its top.

@@ -143,13 +143,22 @@ internal sealed partial class Fragmenter
 
             // A break right after the last child, where the empty room that follows it begins, is as good as one inside the room (class C).
             bool atTop = f.TailGap && !_nestMode && Math.Abs(cut - f.Top) <= Eps;
-            if ((atTop || cut > f.Top + f.EdgeTop + Eps) && (cut < f.Bottom - f.EdgeBottom - Eps || (f.ToCaption && !_nestMode && cut <= f.Bottom - f.EdgeBottom + Eps)) && cut > start + Eps)
+            // A limit among a box's bottom padding and border cuts before them, at the end of its content.
+            double contentEnd = f.Bottom - f.EdgeBottom;
+            bool beforeTail = !f.ToCaption && !f.Mono && !_nestMode && f.EdgeBottom > 0 && (f.TailGap || (f.CloneBottom <= 0 && contentEnd > f.Top + f.EdgeTop + Eps))
+                && cut >= contentEnd - Eps && cut < f.Bottom - Eps;
+            if (beforeTail)
+            {
+                cut = contentEnd;
+            }
+
+            if ((beforeTail || atTop || cut > f.Top + f.EdgeTop + Eps) && (beforeTail || cut < contentEnd - Eps || (f.ToCaption && !_nestMode && cut <= contentEnd + Eps)) && cut > start + Eps)
             {
                 y = cut;
                 inRow = f.InRow;
                 _fillerOverflows = f.Clip > 0 && f.Clip <= cut + Eps;
                 _fillerTrailMargin = f.TrailingMargin;
-                _fillerEnd = f.Bottom;
+                _fillerEnd = f.TailGap && !f.ToCaption ? contentEnd : f.Bottom;
                 rowBottom = f.RowBottom;
                 cloneTop = f.CloneTop;
                 cloneBottom = f.CloneBottom;
