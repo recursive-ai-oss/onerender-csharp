@@ -736,6 +736,7 @@ public sealed partial class BlockLayoutEngine
             if (IsAtOrBelow(boxes, d, root))
             {
                 ForgetIntrinsic(d);
+                ForgetSizesOfHeightTakers(boxes, d, keep: false);
             }
         }
 
