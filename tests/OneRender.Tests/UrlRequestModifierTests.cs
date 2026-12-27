@@ -60,6 +60,6 @@ public class UrlRequestModifierTests
         catalog.AddFontFace(TestFonts.Rule("f", "url('f.ttf' cross-origin(use-credentials)) format('truetype')"));
         _ = catalog.Resolve(TestFonts.Request("f")).PrimaryFace;
 
-        Assert.Equal(["use-credentials,,|f.ttf"], host.Asked);
+        Assert.Equal(["use-credentials,,|https://example.test/css/f.ttf"], host.Asked);
     }
 }
