@@ -144,9 +144,9 @@ internal sealed partial class Fragmenter
         return double.NaN;
     }
 
-    private void NoteUnfoldHeight(int box, double used, double final)
+    private void NoteUnfoldHeight(int box, double used, double final, bool overflows)
     {
-        if (!(final >= 1) || double.IsInfinity(final) || (Math.Abs(final - used) <= Eps && double.IsNaN(UnfoldHeight(box))))
+        if (!(final >= 1) || double.IsInfinity(final) || ((!overflows || Math.Abs(final - used) <= Eps) && double.IsNaN(UnfoldHeight(box))))
         {
             return;
         }

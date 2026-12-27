@@ -175,7 +175,7 @@ internal sealed partial class Fragmenter
 
                 if (inp.Balance && !inp.Wrap && !inp.Nested && !double.IsNaN(unfoldedAt) && _plans[_planN - 1].RowCount == 1)
                 {
-                    NoteUnfoldHeight(inp.Box, unfoldedAt, _rows[rowMark].H);
+                    NoteUnfoldHeight(inp.Box, unfoldedAt, _rows[rowMark].H, _rows[rowMark].FkCount > inp.Columns);
                 }
 
                 return outH;
@@ -396,6 +396,12 @@ internal sealed partial class Fragmenter
                             }
 
                             balancedLast = true;
+                        }
+
+                        // Containers unfolded for a height keep it: with their pushes made, a lower balance would cut them elsewhere.
+                        if (spans == 0 && !inp.Nested && UnfoldHeight(inp.Box) is double kept && h < kept)
+                        {
+                            h = Math.Min(kept, avail);
                         }
                     }
                     else

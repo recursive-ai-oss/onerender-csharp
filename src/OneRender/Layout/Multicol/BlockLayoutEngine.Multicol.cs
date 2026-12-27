@@ -289,6 +289,12 @@ public sealed partial class BlockLayoutEngine
             && !(ov.ColumnWrap == ColumnWrapKind.Wrap && !double.IsNaN(o.SpecH));
         if (balanced)
         {
+            // Positioned boxes set how low the nested columns can be, which the cut into outer columns does not see yet.
+            if (HasPositionedDescendant(_boxes.Make(_frames[ti].Box)))
+            {
+                return false;
+            }
+
             // Multicol 1 section 7: the outer columns are as tall as balancing makes them, which a definite height only limits.
             h = _frag.BalancedColumnHeight(o.Box);
         }
