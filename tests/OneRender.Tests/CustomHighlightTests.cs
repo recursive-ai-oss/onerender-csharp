@@ -254,6 +254,19 @@ public class CustomHighlightTests
             screen.Draw());
     }
 
+    // ::first-letter cuts the text node: the pieces keep their places in it.
+    [Fact]
+    public void ARangeOverTextCutByAFirstLetterKeepsItsOffsets()
+    {
+        const string rules = "<style>div::first-letter { color: purple } ::highlight(a) { background-color: yellow }</style>";
+        (MutableDocument md, InteractivePage page) = Open(rules + "<body><div>(abcdef</div>");
+        page.SetCustomHighlights([new CustomHighlight("a", [Range(page, Body(md).FirstChild.FirstChild, 1, 4)])]);
+
+        Assert.Equal(
+            Draw("<style>span { background: yellow } b { font-weight: normal; color: purple }</style><body><div><b>(</b><span><b>a</b>bc</span>def</div>"),
+            new Screen(page).Draw());
+    }
+
     [Fact]
     public void AnInnerBoxsDecorationLiesOverAnOuterOnes()
     {

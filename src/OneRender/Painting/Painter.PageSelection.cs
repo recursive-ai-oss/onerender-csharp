@@ -70,20 +70,20 @@ public sealed partial class Painter
         highlight = default;
         Box box = _boxes.Make(_tree.BoxOf(f));
         StyledNode node = box.Node;
-        if (node.IsNull || node.Kind != StyledNodeKind.Text)
+        if (node.IsNull || node.Kind is not (StyledNodeKind.Text or StyledNodeKind.FirstLetter))
         {
             return false;
         }
 
-        int source = _boxes.Styled.TextSourceOf(node.Index);
+        (int source, int cut) = _boxes.Styled.TextOriginOf(node.Index);
         if (source < _selStartSource || source > _selEndSource)
         {
             return false;
         }
 
         int start = _tree.TextStartOf(f), end = start + _tree.TextLengthOf(f);
-        from = Math.Max(source == _selStartSource ? _selStartOffset : 0, start);
-        to = Math.Min(source == _selEndSource ? _selEndOffset : int.MaxValue, end);
+        from = Math.Max(source == _selStartSource ? _selStartOffset - cut : 0, start);
+        to = Math.Min(source == _selEndSource ? _selEndOffset - cut : int.MaxValue, end);
         if (to <= from)
         {
             return false;
@@ -96,7 +96,7 @@ public sealed partial class Painter
         }
 
         highlight = HighlightOf(parent);
-        continues = source == _selEndSource ? _selEndOffset > end : _selEndOffset > 0 || TextFollows(source, end);
+        continues = source == _selEndSource ? _selEndOffset > end + cut : _selEndOffset > 0 || TextFollows(source, end + cut);
         return highlight.Selectable;
     }
 
@@ -120,7 +120,8 @@ public sealed partial class Painter
                     continue;
                 }
 
-                (int Source, int End) at = (_boxes.Styled.TextSourceOf(node), _tree.TextStartOf(f) + _tree.TextLengthOf(f));
+                (int source_, int cut) = _boxes.Styled.TextOriginOf(node);
+                (int Source, int End) at = (source_, cut + _tree.TextStartOf(f) + _tree.TextLengthOf(f));
                 if (at.Source < _selEndSource && at.CompareTo(_selLast) > 0)
                 {
                     _selLast = at;
@@ -343,7 +344,7 @@ public sealed partial class Painter
                 continue;
             }
 
-            int source = (FragmentKind)_tree.KindOf(f) == FragmentKind.Text ? _boxes.Styled.TextSourceOf(node) : _boxes.Styled.SourceIndexOf(node);
+            int source = (FragmentKind)_tree.KindOf(f) == FragmentKind.Text ? _boxes.Styled.TextOriginOf(node).Source : _boxes.Styled.SourceIndexOf(node);
             if ((source >= a0 && source <= a1) || (source >= b0 && source <= b1))
             {
                 Mark(f);
