@@ -37,6 +37,14 @@ internal static class TransformMath
 
     private static float F(double v) => double.IsFinite(v) ? (float)Math.Clamp(v, -1e30, 1e30) : 0f;
 
+    /// <summary>Whether a matrix has an inverse, so that it can be decomposed.</summary>
+    public static bool Invertible(in Matrix4x4 matrix)
+    {
+        Span<double> m = stackalloc double[16];
+        Load(in matrix, m);
+        return Math.Abs(Determinant(m)) > 1e-10;
+    }
+
     /// <summary>Decomposes <paramref name="m"/>. Returns false for a matrix that cannot be (m44 = 0 or a singular perspective part).</summary>
     public static bool Decompose(ReadOnlySpan<double> m, ref Decomposed r)
     {

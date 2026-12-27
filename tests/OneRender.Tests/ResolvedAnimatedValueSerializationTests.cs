@@ -171,4 +171,28 @@ public class ResolvedAnimatedValueSerializationTests
         a.CurrentTime = 500;
         Assert.Equal(expected, Value(p, "transform"));
     }
+
+    [Theory]
+    [InlineData("scale", "2 1", "3 1", "4 1", "7 1")]
+    [InlineData("translate", "100px 200px", "10px 50%", "30px 50%", "120px calc(50% + 200px)")]
+    [InlineData("rotate", "100deg", "10deg", "30deg", "120deg")]
+    [InlineData("rotate", "x 90deg", "x 90deg", "x 90deg", "x 180deg")]
+    public void TheSingleTransformPropertiesAddIntoOneValue(string property, string underlying, string from, string to, string expected)
+    {
+        InteractivePage p = Page("#a{width:10px;height:10px;" + property + ":" + underlying + "}");
+        PageAnimation a = p.Animate(Ix.Id(p, "a"), [new AnimationKeyframe { Composite = AnimationComposite.Add }.Set(property, from), new AnimationKeyframe { Composite = AnimationComposite.Add }.Set(property, to)], new AnimationTiming { Duration = 1000 });
+        a.Pause();
+        a.CurrentTime = 500;
+        Assert.Equal(expected, Value(p, property));
+    }
+
+    [Fact]
+    public void ATransitionToASingularMatrixDoesNotStart()
+    {
+        InteractivePage p = Page("#a{width:10px;height:10px;transition:transform 10s}#a:focus{transform:matrix(0,0,0,0,0,0)}", "<div id=a tabindex=0></div>");
+        p.Advance(0);
+        p.Focus(Ix.Id(p, "a"));
+        p.Advance(0);
+        Assert.Null(p.GetAnimatedValue(Ix.Id(p, "a"), "transform"));
+    }
 }

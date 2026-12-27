@@ -55,6 +55,29 @@ internal static partial class PropertyAnimator
 
         int slot = SlotOf(id);
         TransformSpec? work = scratch?.Working[slot];
+        if (paired < n && id == PropertyId.Rotate)
+        {
+            // CSS Transforms 2 section 12: rotations about different axes interpolate as quaternions, and stay a rotation.
+            if (work is not { Functions.Length: 1 } || work.Functions[0].Kind != TransformKind.Rotate)
+            {
+                work = new TransformSpec([new TransformFunction { Kind = TransformKind.Rotate }], string.Empty);
+                if (scratch is not null)
+                {
+                    scratch.Working[slot] = work;
+                }
+            }
+
+            SlerpRotations(work.Functions[0], fa[0], fb[0], t);
+            work.Touch();
+            return work;
+        }
+
+        // A matrix that cannot be decomposed leaves the two lists as discrete values (CSS Transforms 1 section 11).
+        if (!TransformsInterpolable(a, b, in ctx))
+        {
+            return t < 0.5 ? a : b;
+        }
+
         if (paired < n)
         {
             Span<double> ma = stackalloc double[16];
@@ -144,6 +167,28 @@ internal static partial class PropertyAnimator
         }
 
         return product;
+    }
+
+    // Whether every matrix that interpolating the two lists needs can be decomposed, that is, has an inverse.
+    private static bool TransformsInterpolable(TransformSpec a, TransformSpec b, in InterpolationContext ctx)
+    {
+        TransformFunction[] fa = a.Functions, fb = b.Functions;
+        int n = Math.Max(fa.Length, fb.Length);
+        for (int i = 0; i < n; i++)
+        {
+            TransformFunction? x = i < fa.Length ? fa[i] : null, y = i < fb.Length ? fb[i] : null;
+            if (x is not null && y is not null && !Compatible(x, y))
+            {
+                return TransformMath.Invertible(Product(fa, i, in ctx)) && TransformMath.Invertible(Product(fb, i, in ctx));
+            }
+
+            if ((x?.Kind == TransformKind.Matrix && !TransformMath.Invertible(x.M)) || (y?.Kind == TransformKind.Matrix && !TransformMath.Invertible(y.M)))
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     private static TransformKind KindOfPair(TransformFunction? a, TransformFunction? b) => (a ?? b)!.Kind;
@@ -238,6 +283,51 @@ internal static partial class PropertyAnimator
                 break;
             }
         }
+    }
+
+    // ---------------------------------------------------------------------------------------------------------------- rotations
+
+    // The unit quaternion (x, y, z, w) of a rotation.
+    private static (double X, double Y, double Z, double W) Quaternion(TransformFunction f)
+    {
+        double length = Math.Sqrt((f.A * f.A) + (f.B * f.B) + (f.C * f.C));
+        double s = length > 0 ? Math.Sin(f.Angle / 2) / length : 0;
+        return (f.A * s, f.B * s, f.C * s, length > 0 ? Math.Cos(f.Angle / 2) : 1);
+    }
+
+    private static void SetRotation(TransformFunction f, (double X, double Y, double Z, double W) q)
+    {
+        double length = Math.Sqrt((q.X * q.X) + (q.Y * q.Y) + (q.Z * q.Z));
+        double angle = 2 * Math.Atan2(length, q.W);
+        bool still = length < 1e-9;
+        f.A = still ? 0 : q.X / length;
+        f.B = still ? 0 : q.Y / length;
+        f.C = still ? 1 : q.Z / length;
+        f.Angle = still ? 0 : angle;
+    }
+
+    // The rotation of first applied around second, as the list [first second] would compose them.
+    private static void ComposeRotations(TransformFunction result, TransformFunction first, TransformFunction second)
+    {
+        (double ax, double ay, double az, double aw) = Quaternion(first);
+        (double bx, double by, double bz, double bw) = Quaternion(second);
+        SetRotation(result, (
+            (aw * bx) + (ax * bw) + (ay * bz) - (az * by),
+            (aw * by) - (ax * bz) + (ay * bw) + (az * bx),
+            (aw * bz) + (ax * by) - (ay * bx) + (az * bw),
+            (aw * bw) - (ax * bx) - (ay * by) - (az * bz)));
+    }
+
+    private static void SlerpRotations(TransformFunction result, TransformFunction from, TransformFunction to, double t)
+    {
+        (double X, double Y, double Z, double W) a = Quaternion(from), b = Quaternion(to);
+        double dot = Math.Clamp((a.X * b.X) + (a.Y * b.Y) + (a.Z * b.Z) + (a.W * b.W), -1, 1);
+        double theta = Math.Acos(dot), sin = Math.Sin(theta);
+
+        // Equal or opposite quaternions leave no arc to follow: the first stands until halfway.
+        double wa = sin > 1e-9 ? Math.Sin((1 - t) * theta) / sin : t < 0.5 ? 1 : 0;
+        double wb = sin > 1e-9 ? Math.Sin(t * theta) / sin : 1 - wa;
+        SetRotation(result, ((a.X * wa) + (b.X * wb), (a.Y * wa) + (b.Y * wb), (a.Z * wa) + (b.Z * wb), (a.W * wa) + (b.W * wb)));
     }
 
     // ---------------------------------------------------------------------------------------------------------------- shadows
