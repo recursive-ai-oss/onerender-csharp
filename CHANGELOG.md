@@ -6,6 +6,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- 3D transforms: `preserve-3d` contexts accumulate matrices and paint planes by depth, `backface-visibility` follows the accumulated matrix, `perspective` reaches child elements only, transforms no longer apply to inline boxes, and transformed table rows and row groups contain their positioned content.
 - Container queries: CSS and script keyframes follow the container in their container units, `cqi` and `cqb` follow the element's own writing mode, a scrollbar a query would make come and go stays, up to 64 nested containers settle, and a size container scopes its counters.
 - Columns: positioned boxes in flex and grid containers continue into the next column, the room alignment leaves above grid and flex items can be cut, positioned content with an empty flow is balanced, and columns filled under `max-height` end with their content.
 - Animations: CSS keyframes take `sibling-index()` and `sibling-count()`, recomputed when siblings come or go, and `attr()` in a custom property reads the element's attribute.
