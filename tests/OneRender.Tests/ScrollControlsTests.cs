@@ -451,6 +451,25 @@ public class ScrollControlsTests
         Assert.Single(p.GetScrollControls(Ix.Id(p, "s")));
     }
 
+    // Elements with buttons are replaced and pressed in turn, as a script that rewrites a container does.
+    [Fact]
+    public void ButtonsSurviveTheirElementsBeingReplacedAndClicked()
+    {
+        var document = RecursiveAI.OneHtml.Mutation.MutableDocument.Parse("<!DOCTYPE html><style>body{margin:0}#c{margin-top:100px}a{display:block}.o{width:100px;height:50px}.sc{overflow:auto;white-space:nowrap}.sc span{display:inline-block;width:300px;height:10px}.o::scroll-button(inline-end){content:'';position:absolute;top:0;left:0;width:20px;height:20px}</style><div id=c></div>");
+        InteractivePage p = InteractivePage.Create(document, new HtmlPageOptions(FontProviders.CreateDefault()) { ViewportWidth = 800, ViewportHeight = 600 });
+        MutableNode c = document.Root.QuerySelector("#c");
+        foreach (string markup in new[] { "<a href='#nav' class=o></a>", "<a href='#nav'><div class=o></div></a>", "<a href='#nav' class='o sc'><span></span></a>", "<a href='#nav'><div class='o sc'><span></span></div></a>" })
+        {
+            c.SetInnerHtml(markup);
+            p.Flush();
+            p.UpdateScrollControls();
+            p.HandlePointer(Ix.Move(10, 10));
+            p.HandlePointer(Ix.Down(10, 10));
+            p.HandlePointer(Ix.Up(10, 10));
+            c.SetInnerHtml("");
+        }
+    }
+
     // Indicative only: the time of 40 scrolls that each flip :disabled or :target-current, restyled in place and built again. Written to the dump folder when set.
     [Fact]
     public void InPlaceUpdatesAreNotSlowerThanRebuilding()

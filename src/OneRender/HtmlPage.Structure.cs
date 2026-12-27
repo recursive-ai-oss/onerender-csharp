@@ -253,10 +253,7 @@ public sealed partial class HtmlPage
         }
 
         // A scroll button stands beside its element and a marker in another element's group, so neither leaves or moves with it.
-        if (st.ScrollParts.Count > 0 && changes.Removed.Count + changes.Moved.Count > 0 && MovesScrollPartOwners(st, changes, from))
-        {
-            return Fail("scroll controls");
-        }
+        bool partOwnersMove = st.ScrollParts.Count > 0 && changes.Removed.Count + changes.Moved.Count > 0 && MovesScrollPartOwners(st, changes, from);
 
         int[] movedStyled = changes.Moved.Count == 0 ? [] : new int[changes.Moved.Count];
         for (int i = 0; i < movedStyled.Length; i++)
@@ -281,6 +278,11 @@ public sealed partial class HtmlPage
         st.RemapSource(doc, oldToNew, doc.NodeCount);
         Document = doc;
         Motion?.RemapKeys(oldToNew);
+        if (partOwnersMove)
+        {
+            return Fail("scroll controls");
+        }
+
         foreach ((int styled, _, MutableNode put) in replacedText ?? [])
         {
             st.RebindText(styled, to.ToNode(put).Index);
