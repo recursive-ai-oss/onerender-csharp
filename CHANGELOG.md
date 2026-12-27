@@ -134,6 +134,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 - Editing hosts: `delete` and `forwardDelete` report that they ran where nothing lies that way; deleting a selection of a whole editable document keeps its body; an inline host gets no placeholder break; focus puts the caret inside an opening line block.
 - Editing hosts: an image inserted into a run of spaces leaves the spaces after it as they were.
+- Editing hosts: a deletion that leaves only the spaces that opened a line removes them; a run of no-break spaces joined to text reads as before.
 - Editing hosts: two spaces a deletion brings together from different text nodes both stay visible.
 - Ctrl+C copies a selection of text that is not editable.
 - `execCommand` run by a listener of another command does nothing; `insertText` edits a focused text control; what a listener writes to the clipboard during a paste is not pasted.
