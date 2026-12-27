@@ -108,7 +108,8 @@ internal static class ScriptEffects
             var f = new ScriptKeyframe { Offset = offsets[i], Easing = easing, Composite = k.Composite };
             foreach (KeyValuePair<string, string> v in k.Values)
             {
-                if (v.Key.StartsWith("--", StringComparison.Ordinal))
+                // The properties only SVG elements have are kept as text, as custom properties are.
+                if (v.Key.StartsWith("--", StringComparison.Ordinal) || (SvgValues.IsName(v.Key) && !Properties.TryGet(v.Key, out _)))
                 {
                     if (v.Value.Length <= StyleComputer.MaxValueLength)
                     {

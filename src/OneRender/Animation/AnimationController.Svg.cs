@@ -148,10 +148,29 @@ internal sealed partial class AnimationController
         return !element.IsNull && _styles.GetStyle(element).GetSource(name) is { IsImportant: true, Origin: StyleOrigin.Author or StyleOrigin.User or StyleOrigin.UserAgent };
     }
 
-    // CSS Animations 1 section 3 for the SVG properties: each gets a track of its values, beside those of custom properties.
+    private static bool NamesSvgProperty(ResolvedKeyframes resolved)
+    {
+        int count = Math.Min(resolved.Keyframes.Count, MaxKeyframes);
+        for (int b = 0; b < count; b++)
+        {
+            foreach (KeyframeValue v in resolved.Keyframes[b].Values)
+            {
+                if (SvgValues.IsName(v.Property) && !Properties.TryGet(v.Property, out _))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    // CSS Animations 1 section 3 for the SVG properties: each gets a track of its values, beside those of custom properties. An element
+    // outside a drawing has them too: nothing draws them there, but getComputedStyle shows them.
     private static void ResolveSvgKeyframes(StyledTree tree, ElementEffects e, AnimationInstance inst, ResolvedKeyframes resolved)
     {
-        if (tree.SvgStateOf(e.NodeIndex) is not { } state)
+        StyledTree.SvgMotionState? state = tree.SvgStateOf(e.NodeIndex);
+        if (state is null && !NamesSvgProperty(resolved))
         {
             return;
         }
@@ -163,6 +182,12 @@ internal sealed partial class AnimationController
         List<CustomTrack>? tracks = null;
         foreach (string name in SvgValues.Names)
         {
+            if (state is null && Properties.TryGet(name, out _))
+            {
+                continue; // width and height of a box are the box's own properties
+            }
+
+            var composites = new List<Interaction.AnimationComposite>();
             var offsets = new List<double>();
             var values = new List<string?>();
             var easings = new List<EasingFunction?>();
@@ -178,7 +203,9 @@ internal sealed partial class AnimationController
                     }
 
                     offsets.Add(frame.Offset);
-                    values.Add(SvgValues.Normalize(name, v.Value, state.Lengths, fontSize, color, dark));
+                    values.Add(SvgValues.Normalize(name, v.Value, state?.Lengths, fontSize, color, dark));
+                    // CSS Animations 2 section 3.5: a keyframe's own animation-composition wins, else the animation's item applies.
+                    composites.Add(ParseComposite(frame.Composition ?? resolved.Composition));
                     easings.Add(frame.TimingFunction.Equals(resolved.TimingFunction, StringComparison.Ordinal) ? null : StyleComputer.ParseEasing(frame.TimingFunction));
                     break;
                 }
@@ -195,6 +222,7 @@ internal sealed partial class AnimationController
                 offsets.Insert(0, 0);
                 values.Insert(0, null);
                 easings.Insert(0, null);
+                composites.Insert(0, Interaction.AnimationComposite.Replace);
             }
 
             if (offsets[^1] != 1)
@@ -202,9 +230,10 @@ internal sealed partial class AnimationController
                 offsets.Add(1);
                 values.Add(null);
                 easings.Add(null);
+                composites.Add(Interaction.AnimationComposite.Replace);
             }
 
-            (tracks ??= []).Add(new CustomTrack { Name = name, Offsets = [.. offsets], Values = [.. values], Easings = [.. easings] });
+            (tracks ??= []).Add(new CustomTrack { Name = name, Offsets = [.. offsets], Values = [.. values], Easings = [.. easings], Composites = [.. composites] });
         }
 
         if (tracks is not null)
