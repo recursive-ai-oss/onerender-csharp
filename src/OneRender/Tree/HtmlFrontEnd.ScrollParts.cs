@@ -122,12 +122,16 @@ public sealed partial class HtmlFrontEnd
         }
 
         int groupPlace = ov.Ext.ScrollMarkerGroup & 3;
-        if (parent >= 0 && ov.IsScrollContainer && groupPlace != 0 && styles.GetPseudoStyle(owner, PseudoElementKind.ScrollMarkerGroup) is { } group)
+        if ((parent < 0 || ov.IsScrollContainer) && groupPlace != 0 && styles.GetPseudoStyle(owner, PseudoElementKind.ScrollMarkerGroup) is { } group)
         {
             // CSS Overflow 5 section 3.1: the group is a sibling of the container, in front of it for before and after it for after. It is added
             // once the container is complete, since the markers it holds are the scroll targets inside.
-            // It inherits from the container, which is not its parent.
-            if (CreatePseudoNode(StyledNodeKind.ScrollMarkerGroup, group, parent, owner, depth, styles, PseudoElementKind.ScrollMarkerGroup, ownerIdx, groupPlace == 1 ? ownerIdx : -1))
+            // It inherits from the container, which is not its parent. The root element, which the viewport scrolls, has no parent to share with
+            // a sibling, so its group is its own first or last child.
+            bool made = parent >= 0
+                ? CreatePseudoNode(StyledNodeKind.ScrollMarkerGroup, group, parent, owner, depth, styles, PseudoElementKind.ScrollMarkerGroup, ownerIdx, groupPlace == 1 ? ownerIdx : -1)
+                : CreatePseudoNode(StyledNodeKind.ScrollMarkerGroup, group, ownerIdx, owner, depth, styles, PseudoElementKind.ScrollMarkerGroup, ownerIdx, groupPlace == 1 ? _tree.FirstChildOf(ownerIdx) : -1);
+            if (made)
             {
                 int groupIdx = _madePseudo;
                 _tree.SetPartOwner(groupIdx, owner.Index);
