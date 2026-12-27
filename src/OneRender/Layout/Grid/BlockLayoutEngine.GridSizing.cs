@@ -2024,7 +2024,8 @@ public sealed partial class BlockLayoutEngine
             {
                 // An orthogonal item in row lanes or in fixed rows is as wide as its content is tall, which depends on the length its area gives its lines
                 // (CSS Writing Modes 4 section 7.3.1).
-                double lineRoom = Math.Max(0, lineLength - BlockMargin(v.MarginTop, areaW) - BlockMargin(v.MarginBottom, areaW));
+                // The flow root takes its own margins off the room it is given; lanes hand it their length with them already off.
+                double lineRoom = cx.LaneAxis < 0 ? lineLength : Math.Max(0, lineLength - BlockMargin(v.MarginTop, areaW) - BlockMargin(v.MarginBottom, areaW));
                 MeasureFlowRoot(b, _out.Count == 0 ? default : _out.Root, in v, double.NaN, lineRoom, FixedPadding(b.Index, in v), 0, double.NaN, double.NaN, out double fw, out _);
                 if (double.IsFinite(fw))
                 {

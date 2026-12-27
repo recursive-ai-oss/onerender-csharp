@@ -515,7 +515,7 @@ public class InlineLayoutTests
     {
         // In vertical-lr the over side of a line is its right side, so the baseline of a line that only a bottom-aligned box sizes is on
         // the left, the box's under side.
-        var r = Run("<div id=a style='writing-mode:vertical-lr;font-size:0;width:100px;height:100px'><i id=i style='display:inline-block'></i><b style='display:inline-block;width:25px;height:25px;vertical-align:bottom'></b></div>");
+        var r = Run("<div id=a style='writing-mode:vertical-lr;font-size:0;line-height:0;width:100px;height:100px'><i id=i style='display:inline-block'></i><b style='display:inline-block;width:25px;height:25px;vertical-align:bottom'></b></div>");
         Assert.Equal(r["a"].X, r["i"].X, 3);
     }
 
