@@ -63,8 +63,8 @@ public class FormattingInputTests
         (MutableDocument _, InteractivePage p, MutableNode ed) = Make("<strong>ab</strong>cd");
         Select(p, ed.FirstChild.FirstChild, 0, ed.LastChild, 2);
         p.ApplyFormat(TextFormat.Bold);
-        // Not every text had it: the plain part gets wrapped, the strong text keeps its element.
-        Assert.Equal("<strong>ab</strong><b>cd</b>", ed.GetHtml());
+        // Not every text had it: the whole selection is given one b element (execCommand draft, "set the selection's value").
+        Assert.Equal("<b>abcd</b>", ed.GetHtml());
         p.ApplyFormat(TextFormat.Bold);
         Assert.Equal("abcd", ed.TextContent);
         Assert.DoesNotContain("<b>", ed.GetHtml(), StringComparison.Ordinal);
@@ -78,7 +78,7 @@ public class FormattingInputTests
         MutableNode first = ed.FirstChild.FirstChild, last = ed.LastChild.FirstChild;
         Select(p, first, 2, last, 2);
         p.ApplyFormat(TextFormat.Italic);
-        Assert.Equal("<p>on<i>e </i><a href=\"x\"><i>two</i></a><i> three</i></p><p><i>fo</i>ur</p>", ed.GetHtml());
+        Assert.Equal("<p>on<i>e <a href=\"x\">two</a> three</i></p><p><i>fo</i>ur</p>", ed.GetHtml());
     }
 
     [Fact]
@@ -89,12 +89,12 @@ public class FormattingInputTests
         p.ApplyFormat(TextFormat.Underline);
         Assert.Equal("<u>abc</u>", ed.GetHtml());
         p.ApplyFormat(TextFormat.StrikeThrough);
-        Assert.Equal("<u><s>abc</s></u>", ed.GetHtml());
+        Assert.Equal("<strike><u>abc</u></strike>", ed.GetHtml());
         p.ApplyFormat(TextFormat.Superscript);
-        Assert.Equal("<u><s><sup>abc</sup></s></u>", ed.GetHtml());
+        Assert.Equal("<sup><strike><u>abc</u></strike></sup>", ed.GetHtml());
         // Superscript and subscript replace each other.
         p.ApplyFormat(TextFormat.Subscript);
-        Assert.Equal("<u><s><sub>abc</sub></s></u>", ed.GetHtml());
+        Assert.Equal("<sub><strike><u>abc</u></strike></sub>", ed.GetHtml());
     }
 
     [Fact]
@@ -105,7 +105,7 @@ public class FormattingInputTests
         p.HandleKey(Ix.Key("b", true, KeyModifiers.Control));
         Assert.Equal("<b>ab</b>c", ed.GetHtml());
         p.HandleKey(Ix.Key("i", true, KeyModifiers.Meta));
-        Assert.Equal("<b><i>ab</i></b>c", ed.GetHtml());
+        Assert.Equal("<i><b>ab</b></i>c", ed.GetHtml());
         p.HandleKey(Ix.Key("u", true, KeyModifiers.Control));
         Assert.Contains("<u>", ed.GetHtml(), StringComparison.Ordinal);
         string before = ed.GetHtml();
