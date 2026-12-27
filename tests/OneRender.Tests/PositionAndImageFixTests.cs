@@ -126,6 +126,46 @@ public class PositionAndImageFixTests
     }
 
     [Theory]
+    [InlineData(false, 8)]
+    [InlineData(true, 16)]
+    public void APngOrientationAfterTheImageDataIsIgnored(bool late, int expectedWidth)
+    {
+        var img = OneImage.Image.FromPixels<Rgba32>(new Rgba32[16 * 8], 16, 8);
+        using var ms = new MemoryStream();
+        img.Save(ms, OneImage.PngFormat.Instance);
+        byte[] png = ms.ToArray();
+
+        // An eXIf chunk with Orientation = 6 (a quarter turn), after IHDR or in front of IEND; decoders do not check its CRC.
+        byte[] exif =
+        [
+            0, 0, 0, 26, (byte)'e', (byte)'X', (byte)'I', (byte)'f',
+            (byte)'M', (byte)'M', 0, 0x2A, 0, 0, 0, 8, 0, 1, 0x01, 0x12, 0, 3, 0, 0, 0, 1, 0, 6, 0, 0, 0, 0, 0, 0,
+            0, 0, 0, 0,
+        ];
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(exif.AsSpan(34), Crc(exif.AsSpan(4, 30)));
+        int at = late ? png.Length - 12 : 33;
+        byte[] bytes = [.. png[..at], .. exif, .. png[at..]];
+        var store = new ImageStore(_ => bytes);
+        Assert.True(store.TryGetImage("a.png", false, out OneRender.Painting.ImageInfo info));
+        Assert.Equal(expectedWidth, info.Width);
+    }
+
+    private static uint Crc(ReadOnlySpan<byte> data)
+    {
+        uint crc = uint.MaxValue;
+        foreach (byte b in data)
+        {
+            crc ^= b;
+            for (int i = 0; i < 8; i++)
+            {
+                crc = (crc >> 1) ^ (0xEDB88320u & (uint)-(int)(crc & 1));
+            }
+        }
+
+        return ~crc;
+    }
+
+    [Theory]
     [InlineData("none", "none")]
     [InlineData("from-image", "from-image")]
     public void ImageOrientationParsesAndInherits(string css, string expected)

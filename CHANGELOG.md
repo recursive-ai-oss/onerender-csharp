@@ -6,6 +6,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- `background-attachment: fixed` under a transform behaves as `scroll` (CSS Transforms 1), and a PNG orientation recorded after the image data is ignored (CSS Images 3).
 - A change of style sheets on a page with many shadow trees, and starting many animations, take much less time: the rules of `@keyframes` and `@counter-style` are no longer joined into one text per name, and the sheets are searched once per animation name rather than once per element.
 - `RecursiveAI.OneRender.Image` uses OneImage 1.16.0.
 - The packaged fonts are held in memory once for both page text and SVG text, not once for each: a process that has drawn SVG text, inline and in an SVG image, holds about 15 MB less with the default fonts, and about 110 MB less with the CJK and emoji packages.

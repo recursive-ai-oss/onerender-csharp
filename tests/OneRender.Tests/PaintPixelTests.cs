@@ -86,6 +86,17 @@ public class PaintPixelTests
     // ---------------------------------------------------------------- backgrounds
 
     [Fact]
+    public void AFixedBackgroundUnderATransformScrollsWithItsBox()
+    {
+        // CSS Transforms 1 section 3: the image is placed against the box, not the viewport.
+        RgbaImage img = Render(
+            "<div style='margin:20px;width:40px;height:40px;transform:translateX(0px)'><div style='width:40px;height:40px;"
+            + "background:linear-gradient(blue,blue) 0 0/10px 10px no-repeat fixed lime'></div></div>");
+        Near(Blue, img, 25, 25);
+        Near(Lime, img, 35, 35);
+    }
+
+    [Fact]
     public void LayersPaintFirstOnTop()
     {
         RgbaImage img = Render("<div style='width:40px;height:40px;background:" + SolidGradient("#f00") + " 0 0/10px 10px no-repeat," + SolidGradient("#00f") + "'></div>");

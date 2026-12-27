@@ -1062,7 +1062,8 @@ public sealed partial class Painter
         }
 
         ClipBoxOf(originKind == BackgroundBoxKind.Text ? BackgroundBoxKind.PaddingBox : originKind, f, in v, in g, out RectF origin, out _);
-        bool fixedToViewport = attach == BackgroundAttachmentKind.Fixed && _vw > 0 && _vh > 0;
+        // CSS Transforms 1 §3: under a transform of its own or an ancestor's, a fixed background behaves as scroll.
+        bool fixedToViewport = attach == BackgroundAttachmentKind.Fixed && _vw > 0 && _vh > 0 && (canvas || !IsTransformed(f));
         if (fixedToViewport)
         {
             origin = new RectF(0, 0, C(_vw), C(_vh));

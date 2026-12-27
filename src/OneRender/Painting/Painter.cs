@@ -2813,6 +2813,19 @@ public sealed partial class Painter
         return false;
     }
 
+    private bool IsTransformed(int f)
+    {
+        for (int a = f; a >= 0; a = _tree.ParentOf(a))
+        {
+            if ((FragmentKind)_tree.KindOf(a) == FragmentKind.Box && _boxes.Make(_tree.BoxOf(a)).Values.CreatesTransformContext)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     // A transform, perspective or filter makes its box the containing block of fixed (and absolute) descendants; the root is excepted for filters.
     private bool FormsFixedBlock(int a)
     {
