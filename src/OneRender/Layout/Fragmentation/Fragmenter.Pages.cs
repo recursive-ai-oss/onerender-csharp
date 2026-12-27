@@ -23,11 +23,26 @@ internal sealed partial class Fragmenter
     internal void BeginPages(FragmentTree tree, int root, CancellationToken ct)
     {
         _pageRoot = root;
+        _t = tree;
         _pageCt = ct;
         _repeatLimit = double.PositiveInfinity;
         _avoidLimit = double.PositiveInfinity;
-        Collect(tree, root, 0, FragmentationKind.Page, false, ct);
-        Finish();
+        CollectPages();
+    }
+
+    // The flex and grid containers are noted as the flow is collected, for UnfoldPages.
+    private void CollectPages()
+    {
+        _flexCollect = true;
+        try
+        {
+            Collect(_t, _pageRoot, 0, FragmentationKind.Page, false, _pageCt);
+            Finish();
+        }
+        finally
+        {
+            _flexCollect = false;
+        }
     }
 
     /// <summary>
@@ -35,34 +50,27 @@ internal sealed partial class Fragmenter
     /// items break on their own and the container grows by what a break pushes down. The pages must all be <paramref name="pageHeight"/>
     /// tall, because the content is moved to fit those boundaries.
     /// </summary>
-    /// <returns>True when the tree changed, so the pages have to be planned again.</returns>
-    internal bool UnfoldPages(FragmentTree tree, double pageHeight, double stride, bool firstPageRight, int maxPages)
+    /// <returns>True when the last plan was replaced, so the pages have to be planned again; false when the flow has no such container.</returns>
+    internal bool UnfoldPages(FragmentTree tree, double contentWidth, double pageHeight, double stride, bool firstPageRight, int maxPages)
     {
-        bool changed = false;
+        if (_flexN == 0)
+        {
+            return false;
+        }
+
         _ufN = 0;
         _ufBN = 0;
         ReadOnlySpan<double> sizes = [pageHeight];
-        var input = new PlanInput { Frag = _pageRoot, ColW = 0 };
-        try
+        var input = new PlanInput { Frag = _pageRoot, ColW = contentWidth };
+        while (true)
         {
-            _flexCollect = true;
-            while (true)
+            _pageCt.ThrowIfCancellationRequested();
+            CollectPages();
+            PlanPages(contentWidth, sizes, false, firstPageRight, maxPages, stride, out _);
+            if (!TryUnfold(tree, ref input, _pageCt))
             {
-                _pageCt.ThrowIfCancellationRequested();
-                Collect(tree, _pageRoot, 0, FragmentationKind.Page, false, _pageCt);
-                Finish();
-                PlanPages(0, sizes, false, firstPageRight, maxPages, stride, out _);
-                if (!TryUnfold(tree, ref input, _pageCt))
-                {
-                    return changed;
-                }
-
-                changed = true;
+                return true;
             }
-        }
-        finally
-        {
-            _flexCollect = false;
         }
     }
 
@@ -99,8 +107,7 @@ internal sealed partial class Fragmenter
         if (_tallestRepeated > _repeatLimit + Eps || _shortestNotRepeated <= _repeatLimit + Eps
             || _tallestKept > _avoidLimit + Eps || _shortestTooTall <= _avoidLimit + Eps)
         {
-            Collect(_t, _pageRoot, 0, FragmentationKind.Page, false, _pageCt);
-            Finish();
+            CollectPages();
         }
 
         ClearPlans();

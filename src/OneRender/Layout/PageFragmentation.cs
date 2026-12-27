@@ -128,7 +128,7 @@ public static class PageFragmentation
 
         // Flex and grid containers fragment by their own rules where every page has one size; their content moves down, which adds pages.
         if (!verticalRoot && !truncated && pages > 0 && UniformPages(sizer, names, blank, contentWidth, out double pageHeight)
-            && fragmenter.UnfoldPages(tree, pageHeight, stride, firstPageRight, maxPages))
+            && fragmenter.UnfoldPages(tree, contentWidth, pageHeight, stride, firstPageRight, maxPages))
         {
             pages = fragmenter.PlanPages(contentWidth, [pageHeight], false, firstPageRight, maxPages, stride, out truncated);
             names = new string?[pages];
