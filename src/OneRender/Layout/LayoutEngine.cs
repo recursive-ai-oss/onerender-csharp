@@ -75,6 +75,9 @@ public readonly struct LayoutInput
     /// callers opt in; <see cref="HtmlPageOptions"/> turns classic scrollbars on.
     /// </summary>
     public ScrollbarMode Scrollbars { get; init; }
+
+    // CSS Sizing 4 §5.3.1: the locked initial containing block of a responsively sized document, when it is not the viewport.
+    internal (double Width, double Height)? LockedIcb { get; init; }
 }
 
 /// <summary>

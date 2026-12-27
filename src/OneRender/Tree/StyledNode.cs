@@ -254,10 +254,15 @@ public readonly struct StyledNode : IEquatable<StyledNode>
     public double NaturalHeight => T.NaturalHeightOf(Index);
 
     /// <summary>The natural width times the element's effective zoom: CSS Viewport 1 §4 multiplies the natural size of replaced elements by the used zoom. NaN when there is no natural size.</summary>
-    internal double ScaledNaturalWidth => ViewBoxed(NaturalWidth * Values.Zoom, width: true);
+    internal double ScaledNaturalWidth => ViewBoxed(SizingNaturalWidth * Values.Zoom, width: true);
 
     /// <summary>The natural height times the element's effective zoom; see <see cref="ScaledNaturalWidth"/>.</summary>
-    internal double ScaledNaturalHeight => ViewBoxed(NaturalHeight * Values.Zoom, width: false);
+    internal double ScaledNaturalHeight => ViewBoxed(SizingNaturalHeight * Values.Zoom, width: false);
+
+    // CSS Sizing 4 §5.3: frame-sizing takes a dimension of a frame's natural size from what the host reported for its document.
+    private double SizingNaturalWidth => T.Frames is { } f && Values.FrameSizingTakes(true) && f.TryGetHostSize(SourceIndex, width: true, out double w) ? w : NaturalWidth;
+
+    private double SizingNaturalHeight => T.Frames is { } f && Values.FrameSizingTakes(false) && f.TryGetHostSize(SourceIndex, width: false, out double h) ? h : NaturalHeight;
 
     // The natural size without the view box, for painting, which maps the box's part of the content itself.
     internal double WholeNaturalWidth => NaturalWidth * Values.Zoom;

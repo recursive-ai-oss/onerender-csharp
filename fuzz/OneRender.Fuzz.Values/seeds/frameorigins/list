@@ -1,0 +1,3 @@
+allow-origins='self' https: http://a.test:8000 http://*.a.test:*
+https://a.test/x
+https://a.test/y

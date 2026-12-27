@@ -149,6 +149,9 @@ public sealed class HtmlPageOptions
     /// <summary>Whether media queries see the <c>print</c> media type instead of <c>screen</c> (CSS Media Queries 5 §2.3). Default false.</summary>
     public bool PrintMedia { get; init; }
 
+    // Set once by InteractivePage.LockInitialContainingBlock, and kept by every copy of the options.
+    internal (double Width, double Height)? LockedIcb { get; set; }
+
     /// <summary>
     /// The value of the <c>prefers-reduced-motion</c> media feature: true for <c>reduce</c>, false (the default) for <c>no-preference</c>.
     /// The engine does not switch animations off by itself; a style sheet that wants less motion says so in a media query.
@@ -247,6 +250,7 @@ public sealed class HtmlPageOptions
         Layout = Layout,
         UserAgentStyles = UserAgentStyles,
         PrintMedia = PrintMedia,
+        LockedIcb = LockedIcb,
         DeferRootFlowMap = DeferRootFlowMap,
         PageWidthDeltas = PageWidthDeltas,
         Scrollbars = Scrollbars,
@@ -288,6 +292,7 @@ public sealed class HtmlPageOptions
         Layout = Layout,
         UserAgentStyles = UserAgentStyles,
         PrintMedia = PrintMedia,
+        LockedIcb = LockedIcb,
         Scrollbars = Scrollbars,
         ScriptingEnabled = ScriptingEnabled,
         HostRunsScripts = hostRunsScripts ?? HostRunsScripts,
@@ -323,6 +328,7 @@ public sealed class HtmlPageOptions
         Layout = Layout,
         UserAgentStyles = UserAgentStyles,
         PrintMedia = PrintMedia,
+        LockedIcb = LockedIcb,
         Scrollbars = Scrollbars,
         ScriptingEnabled = ScriptingEnabled,
         HostRunsScripts = HostRunsScripts,
@@ -882,7 +888,7 @@ public sealed partial class HtmlPage : Animation.IReferenceBoxes
             styled.Frames ??= new NestedFrames(() => options, () => document, options.FrameDepth) { Interactive = incremental };
         }
 
-        engine.Layout(boxes, new LayoutInput(options.ViewportWidth, options.ViewportHeight, options.Fonts) { Reuse = reusing is not null, Scrollbars = options.EffectiveScrollbars }, fragments, cancellationToken);
+        engine.Layout(boxes, new LayoutInput(options.ViewportWidth, options.ViewportHeight, options.Fonts) { Reuse = reusing is not null, Scrollbars = options.EffectiveScrollbars, LockedIcb = options.LockedIcb }, fragments, cancellationToken);
         var page = new HtmlPage(document, styled, boxes, fragments, options) { Motion = motion, UsedPageReferences = front.UsedPageReferences, Form = form, TextOverrides = textOverrides, ContentOverrides = contentOverrides };
         styled.Frames?.Bind(() => page.Options, () => page.Document);
         if (motion is not null)
@@ -896,7 +902,7 @@ public sealed partial class HtmlPage : Animation.IReferenceBoxes
             boxes.ClearDirty();
             styled.Tracking = true;
             page._front = front;
-            page._updater = new PipelineUpdater(styled, boxes, fragments, reusing, options.Fonts, options.ViewportWidth, options.ViewportHeight) { Scrollbars = options.EffectiveScrollbars };
+            page._updater = new PipelineUpdater(styled, boxes, fragments, reusing, options.Fonts, options.ViewportWidth, options.ViewportHeight) { LockedIcb = options.LockedIcb, Scrollbars = options.EffectiveScrollbars };
         }
         else
         {

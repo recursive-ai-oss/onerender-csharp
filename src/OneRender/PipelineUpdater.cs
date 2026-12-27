@@ -89,6 +89,9 @@ internal sealed class PipelineUpdater
 
     public bool NeedsFlush => _dirtyAll || _boxesStale || Styled.HasPending;
 
+    /// <summary>The initial containing block when it is locked apart from the viewport.</summary>
+    public (double Width, double Height)? LockedIcb { get; set; }
+
     public void Resize(double width, double height)
     {
         if (width == Width && height == Height)
@@ -241,7 +244,7 @@ internal sealed class PipelineUpdater
 
     public void LayoutAll(CancellationToken cancellationToken)
     {
-        var input = new LayoutInput(Width, Height, _fonts) { Reuse = true, Scrollbars = Scrollbars };
+        var input = new LayoutInput(Width, Height, _fonts) { Reuse = true, Scrollbars = Scrollbars, LockedIcb = LockedIcb };
         if (_engine.TryLayoutContained(Boxes, in input, Fragments, cancellationToken))
         {
             return;

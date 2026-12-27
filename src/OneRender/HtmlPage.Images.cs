@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Threading;
+using OneRender.Layout;
 using OneRender.Style;
 using OneRender.Tree;
 using RecursiveAI.OneHtml;
@@ -206,6 +207,40 @@ public sealed partial class HtmlPage
         }
 
         return true;
+    }
+
+    // Lays out again one replaced element whose natural size changed.
+    internal void RelayoutReplaced(int node, CancellationToken cancellationToken)
+    {
+        Styled.NoteReplaced(node);
+        _updater!.UpdateBoxesAndLayout(cancellationToken);
+    }
+
+    // The initial containing block as laid out: the viewport less its scrollbars' gutters.
+    internal (double Width, double Height) InitialContainingBlock()
+    {
+        ScrollbarBits.ViewportGutters(Boxes, Boxes.ViewportBars, out double left, out double right, out double bottom);
+        return (Math.Max(0, Options.ViewportWidth - left - right), Math.Max(0, Options.ViewportHeight - bottom));
+    }
+
+    internal (double Width, double Height) ContentExtent()
+    {
+        if (Fragments.Count == 0)
+        {
+            return default;
+        }
+
+        Rect box = Fragments.BorderBoxOf(0), overflow = Fragments.OverflowOf(0);
+        return (Math.Ceiling(Math.Max(0, box.X + overflow.Right)), Math.Ceiling(Math.Max(0, box.Y + overflow.Bottom)));
+    }
+
+    internal void Lock(HtmlPageOptions options)
+    {
+        Options = options;
+        if (_updater is not null)
+        {
+            _updater.LockedIcb = options.LockedIcb;
+        }
     }
 
     private static bool SameButForBrokenImage(StyledTree st, StyleId was, StyleId now)

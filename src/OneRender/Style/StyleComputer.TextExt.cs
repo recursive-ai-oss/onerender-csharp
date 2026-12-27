@@ -73,7 +73,7 @@ internal sealed partial class StyleComputer
 
             case PropertyId.FrameSizing:
             {
-                if (!Word(v, ["auto", "content-height"], out int fs))
+                if (!Word(v, TextExt.FrameSizingWords, out int fs))
                 {
                     return false;
                 }

@@ -1,0 +1,2 @@
+allow-origins=http://[::1]:99999 ://  : 'none'
+file:///x
