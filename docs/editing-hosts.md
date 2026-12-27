@@ -44,6 +44,8 @@ Ctrl or Cmd+Z, Shift+Ctrl/Cmd+Z and Ctrl+Y run a cancelable `beforeinput` at the
 
 `QueryCommandState` answers for the character formats and `QueryCommandValue` for `fontName`, `fontSize`, `foreColor`, `backColor`/`hiliteColor` and `defaultParagraphSeparator`, from the element the selection starts in.
 
+`InteractivePage.ModifySelection(alter, direction, granularity)` is `selection.modify()` for editable and other text alike. It reads the content as a caret sees it (a run of collapsible white space is one space, undisplayed content is absent, an image, a control or a `contenteditable="false"` island is one unit), stays inside the editing host that holds the focus, and tells lines apart by where the caret would be drawn. `left` and `right` follow the direction of the focus element; bidirectional runs are not reordered. Sentence granularity is not supported.
+
 ## Composition
 
 `CompositionStart`, `CompositionUpdate` and `CompositionEnd` work on a host as on a text field. The first update replaces the selection and writes the preedit into the document as text (`insertCompositionText`, `isComposing` true, `beforeinput` not cancelable); later updates replace it in place; the end commits the final string and fires `compositionend`. A press or blur during a composition commits what is shown. The preedit is underlined by the painter.
