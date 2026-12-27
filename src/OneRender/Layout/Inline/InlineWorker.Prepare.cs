@@ -1673,7 +1673,8 @@ internal sealed partial class InlineWorker
         }
 
         double sum = 0;
-        for (int i = at; i >= 0 && i < _n && sum < limit; i += step)
+        // The bound keeps a long run of spaces without width from being walked for every ruby beside it.
+        for (int i = at, seen = 0; i >= 0 && i < _n && sum < limit && seen < 256; i += step, seen++)
         {
             char c = _t[i];
             if (c is >= '\u2066' and <= '\u2069' or >= '\u202A' and <= '\u202E' or '\u200E' or '\u200F' or '\u061C')

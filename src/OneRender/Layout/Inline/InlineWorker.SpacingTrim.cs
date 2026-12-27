@@ -81,7 +81,7 @@ internal sealed partial class InlineWorker
                         int bc = TrimClass(b);
                         collapsed = b == '\u3000' || bc == TrOpen || bc == TrMiddle || bc == ByLanguageColon || char.GetUnicodeCategory(b) == UnicodeCategory.OpenPunctuation
                             // A curly closing quote is full width in Chinese only; elsewhere it is a narrow closer, after which nothing is trimmed.
-                            || (((bc == TrClose && (b is not ('\u2019' or '\u201D') || IsChinese(box))) || bc == ByLanguageDot) && FontSizeAt(q) >= v.FontSize);
+                            || (((bc == TrClose && (b is not ('\u2019' or '\u201D') || IsChinese(box))) || bc == ByLanguageDot) && FontSizeAt(q, r) >= v.FontSize);
                     }
                 }
                 else if (cls == TrClose)
@@ -97,7 +97,7 @@ internal sealed partial class InlineWorker
                         char a = _t[q];
                         int ac = TrimClass(a);
                         collapsed = a == '\u3000' || ac == TrClose || ac == TrMiddle || ac == ByLanguageColon || ac == ByLanguageDot
-                            || char.GetUnicodeCategory(a) == UnicodeCategory.ClosePunctuation || (ac == TrOpen && FontSizeAt(q) > v.FontSize);
+                            || char.GetUnicodeCategory(a) == UnicodeCategory.ClosePunctuation || (ac == TrOpen && FontSizeAt(q, r) > v.FontSize);
                     }
                 }
             }
@@ -138,9 +138,12 @@ internal sealed partial class InlineWorker
         return traditional ? TrMiddle : TrClose;
     }
 
-    private float FontSizeAt(int p)
+    // The font size of the text holding position p, looked for from the raw entry r of the character beside it, so that all the pairs of
+    // a paragraph are found in one pass over its entries.
+    private float FontSizeAt(int p, int r)
     {
-        for (int r = 0; r < _rawN; r++)
+        int step = p < _raw[r].Start ? -1 : 1;
+        for (; r >= 0 && r < _rawN; r += step)
         {
             if (_raw[r].Kind == EK.Text && p >= _raw[r].Start && p < _raw[r].Start + _raw[r].Len)
             {
