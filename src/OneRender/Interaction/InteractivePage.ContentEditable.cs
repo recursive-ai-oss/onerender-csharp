@@ -352,8 +352,13 @@ public sealed partial class InteractivePage
             return Flush(ct);
         }
 
+        DropStaleOverrides();
         HostHistoryEntry? history = BeginHostHistory(host, inputType);
         DomPoint caret = edit(c.Dom, c.Start, c.End);
+        if (inputType == "insertText" && data is { Length: > 0 } && _editing.Any && !c.Dom.Plain)
+        {
+            caret = ApplyTypingOverrides(host, caret, data.Length, ct);
+        }
         if (!caret.Node.IsNull && caret.Node.Parent is { IsNull: false })
         {
             c.Dom.NormalizeSpacesAround(caret);
@@ -504,7 +509,7 @@ public sealed partial class InteractivePage
                     return true;
                 case "b" or "i" or "u" when !shift:
                     TryFormatKey(shortcut, out TextFormat format);
-                    outcome = HostFormatEdit(format, t, ct);
+                    outcome = HostCommand(format.ToString().ToLowerInvariant(), string.Empty, t, out _, ct);
                     return true;
                 case "z":
                     outcome = HostHistoryStep(shift, t, ct);

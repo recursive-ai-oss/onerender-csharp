@@ -264,56 +264,26 @@ public sealed partial class InteractivePage
 
     /// <summary>
     /// <c>document.queryCommandState</c> (execCommand draft) for <c>bold</c>, <c>italic</c>, <c>underline</c>, <c>strikeThrough</c>,
-    /// <c>superscript</c> and <c>subscript</c>: whether the start of the selection has the format. Command names compare without regard to case.
+    /// <c>superscript</c> and <c>subscript</c> (whether all of the selection has the format), the justification and list commands, and
+    /// <c>styleWithCSS</c>. Command names compare without regard to case.
     /// </summary>
     /// <param name="commandId">The command name.</param>
-    /// <returns>False without a selection and for every other command.</returns>
+    /// <returns>False for every other command, and, but for <c>styleWithCSS</c>, without a selection in an editing host.</returns>
     public bool QueryCommandState(string commandId)
     {
         ArgumentNullException.ThrowIfNull(commandId);
-        if (FormatByName(commandId) is not { } format || !TrySelectionElement(out Node element, out StyledNode style))
+        string command = commandId.ToLowerInvariant();
+        if (command == "stylewithcss")
         {
-            return false;
+            return _editing.StyleWithCss;
         }
 
-        switch (format)
-        {
-            case TextFormat.Bold:
-                return !style.IsNull && style.Values.FontWeight >= 600;
-            case TextFormat.Italic:
-                return !style.IsNull && style.Values.FontStyle != FontStyleKind.Normal;
-        }
-
-        for (Node x = element; !x.IsNull; x = x.Parent)
-        {
-            if (!x.IsElement)
-            {
-                continue;
-            }
-
-            bool has = format switch
-            {
-                TextFormat.Underline => x.LocalName == "u" || Decorated(x, "underline"),
-                TextFormat.StrikeThrough => x.LocalName is "s" or "strike" or "del" || Decorated(x, "line-through"),
-                TextFormat.Superscript => x.LocalName == "sup",
-                _ => x.LocalName == "sub",
-            };
-            if (has)
-            {
-                return true;
-            }
-        }
-
-        return false;
+        return TryQueryCommand(c => c.QueryState(command), out bool result) && result;
     }
-
-    private static bool Decorated(Node element, string line) =>
-        element.GetAttribute("style") is { } style && style.Contains("text-decoration", StringComparison.OrdinalIgnoreCase)
-        && style.Contains(line, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// <c>document.queryCommandValue</c> (execCommand draft) for <c>fontName</c>, <c>fontSize</c> (1 to 7), <c>foreColor</c>,
-    /// <c>backColor</c>/<c>hiliteColor</c> at the start of the selection, and <c>defaultParagraphSeparator</c>. Command names compare
+    /// <c>backColor</c>/<c>hiliteColor</c>, the justification commands and <c>formatBlock</c> in an editing host, and <c>defaultParagraphSeparator</c>. Command names compare
     /// without regard to case.
     /// </summary>
     /// <param name="commandId">The command name.</param>
@@ -326,70 +296,7 @@ public sealed partial class InteractivePage
             return _paragraphSeparator;
         }
 
-        if (!TrySelectionElement(out Node element, out StyledNode style) || style.IsNull)
-        {
-            return string.Empty;
-        }
-
-        if (commandId.Equals("fontName", StringComparison.OrdinalIgnoreCase))
-        {
-            return GetResolvedValue(element, "font-family") ?? string.Empty;
-        }
-
-        if (commandId.Equals("fontSize", StringComparison.OrdinalIgnoreCase))
-        {
-            // The pixel sizes of <font size> 1 to 7 (HTML rendering, "font size").
-            double px = style.Values.FontSize;
-            int size = px < 11.5 ? 1 : px < 14.5 ? 2 : px < 17 ? 3 : px < 21 ? 4 : px < 28 ? 5 : px < 40 ? 6 : 7;
-            return size.ToString(CultureInfo.InvariantCulture);
-        }
-
-        if (commandId.Equals("foreColor", StringComparison.OrdinalIgnoreCase))
-        {
-            return GetResolvedValue(element, "color") ?? string.Empty;
-        }
-
-        if (commandId.Equals("backColor", StringComparison.OrdinalIgnoreCase) || commandId.Equals("hiliteColor", StringComparison.OrdinalIgnoreCase))
-        {
-            for (Node x = element; !x.IsNull && x.IsElement; x = x.Parent)
-            {
-                string color = GetResolvedValue(x, "background-color") ?? string.Empty;
-                if (color.Length > 0 && color != "rgba(0, 0, 0, 0)" && color != "transparent")
-                {
-                    return color;
-                }
-            }
-
-            return "rgba(0, 0, 0, 0)";
-        }
-
-        return string.Empty;
-    }
-
-    // The element the selection starts in, and its style.
-    private bool TrySelectionElement(out Node element, out StyledNode style)
-    {
-        element = default;
-        style = default;
-        FlushPending();
-        if (_selAnchor.IsNull)
-        {
-            return false;
-        }
-
-        bool backward = ComparePoints(_selFocus, _selFocusOffset, _selAnchor, _selAnchorOffset) < 0;
-        element = backward ? _selFocus : _selAnchor;
-        while (!element.IsNull && !element.IsElement)
-        {
-            element = element.Parent;
-        }
-
-        if (element.IsNull)
-        {
-            return false;
-        }
-
-        style = _page.Styled.FindBySource(element.Index);
-        return true;
+        string command = commandId.ToLowerInvariant();
+        return TryQueryCommand(c => c.QueryValue(command), out string result) ? result : string.Empty;
     }
 }
