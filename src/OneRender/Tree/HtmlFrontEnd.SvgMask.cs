@@ -41,6 +41,13 @@ public sealed partial class HtmlFrontEnd
             return (string.Empty, "url(#" + only.Id + ")");
         }
 
+        // A single layer whose image cannot be had is ignored, leaving the element as it is; among several, such a layer is transparent
+        // black (WPT css-masking, and what browsers do).
+        if (layers == 1 && mask.Images[0] is { Kind: ImageSourceKind.Url } lone && MaskElementOf(element, lone) is null && !HasSvgMaskImage(lone))
+        {
+            return null;
+        }
+
         // The painting areas of the layers together are the region of the mask.
         var areas = new (RectF Origin, RectF Clip)[layers];
         RectF region = boxes.Fill;
@@ -117,6 +124,18 @@ public sealed partial class HtmlFrontEnd
         AppendMask(defs, prefix, regionAttributes, "alpha", composite);
         defs.Append("</defs>");
         return (defs.ToString(), "url(#" + prefix + ")");
+    }
+
+    private bool HasSvgMaskImage(ImageSpec image)
+    {
+        if (image.Url is not { Length: > 0 } url || url[0] == '#')
+        {
+            return false;
+        }
+
+        NoteStyleImage(url);
+        return (Images is not null && Images.TryGetImage(url, out _))
+            || (_tree.Resolver is not null && _tree.Resolver.TryGetNaturalSize(ReplacedKind.Image, url, out _, out _));
     }
 
     private static void AppendMask(StringBuilder defs, string id, string region, string type, string content) =>

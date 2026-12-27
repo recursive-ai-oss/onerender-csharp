@@ -51,9 +51,12 @@ public class InlineSvgCssMaskTests
         Assert.False(Shown(img, 30, 20));
     }
 
-    [Fact]
-    public void ALayerWhoseImageIsMissingMasksEverythingOut() =>
-        Assert.False(Shown(Render("mask-image:url(nothing.png)"), 20, 20));
+    [Theory]
+    [InlineData("url(nothing.png)", true)]
+    [InlineData("url(#nothing)", true)]
+    [InlineData("url(nothing.png),url(nothing.png)", false)]
+    public void AMissingImageIsIgnoredAloneAndTransparentAmongOthers(string images, bool shown) =>
+        Assert.Equal(shown, Shown(Render("mask-image:" + images), 20, 20));
 
     [Fact]
     public void AGroupIsMaskedByTheBoundsOfItsShapes()
