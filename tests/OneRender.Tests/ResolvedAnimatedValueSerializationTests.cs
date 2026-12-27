@@ -115,4 +115,41 @@ public class ResolvedAnimatedValueSerializationTests
         Assert.Equal("50px", ComputedStyleSerializer.Get(s, "--x"));
         Assert.Equal("50px", ComputedStyleSerializer.Get(s, "--x", default));
     }
+
+    [Fact]
+    public void AnAnimatedBackgroundListIsRepeatedToTheNumberOfImages()
+    {
+        InteractivePage p = Page("@keyframes k{from{background-size:2px 2px,4px 4px}to{background-size:2px 2px,4px 4px}}#a{width:100px;height:40px;"
+            + "background-image:linear-gradient(red,red),linear-gradient(red,red),linear-gradient(red,red);animation:k 1s linear paused}");
+        p.Advance(0);
+        Assert.Equal("2px 2px, 4px 4px, 2px 2px", p.GetAnimatedValue(Ix.Id(p, "a"), "background-size"));
+    }
+
+    [Theory]
+    [InlineData("padding-inline", "10px 30px", "20px", "padding-left", "15px", "padding-right", "25px")]
+    [InlineData("margin-block", "10px 30px", "20px", "margin-top", "15px", "margin-bottom", "25px")]
+    [InlineData("padding-inline-start", "10px", "20px", "padding-left", "15px", "padding-right", null)]
+    [InlineData("inline-size", "10px", "20px", "width", "15px", "height", null)]
+    public void AScriptKeyframeMayNameAFlowRelativeProperty(string name, string from, string to, string first, string? expected, string second, string? other)
+    {
+        InteractivePage p = Page("#a{width:100px;height:10px}");
+        PageAnimation a = p.Animate(Ix.Id(p, "a"), [new AnimationKeyframe().Set(name, from), new AnimationKeyframe().Set(name, to)], new AnimationTiming { Duration = 1000 });
+        a.Pause();
+        a.CurrentTime = 500;
+        Assert.Equal(expected, p.GetAnimatedValue(Ix.Id(p, "a"), first));
+        Assert.Equal(other, p.GetAnimatedValue(Ix.Id(p, "a"), second));
+    }
+
+    [Theory]
+    [InlineData("", "padding-left", "padding-top")]
+    [InlineData("writing-mode:vertical-rl;", "padding-top", "padding-left")]
+    public void ATransitionOfAFlowRelativeShorthandFollowsTheWritingMode(string mode, string moves, string stays)
+    {
+        InteractivePage p = Page("#a{" + mode + "padding:10px;transition:padding-inline 10s linear -5s}#a:focus{padding:20px}", "<div id=a tabindex=0></div>");
+        p.Advance(0);
+        p.Focus(Ix.Id(p, "a"));
+        p.Advance(0);
+        Assert.Equal("15px", p.GetAnimatedValue(Ix.Id(p, "a"), moves));
+        Assert.Null(p.GetAnimatedValue(Ix.Id(p, "a"), stays));
+    }
 }

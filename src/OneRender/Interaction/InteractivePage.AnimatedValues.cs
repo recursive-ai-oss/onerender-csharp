@@ -75,7 +75,42 @@ public sealed partial class InteractivePage
             return null;
         }
 
-        return _queries.GetResolvedValue(s, Properties.NameOf(id));
+        string? text = _queries.GetResolvedValue(s, Properties.NameOf(id));
+        return text is not null && id is PropertyId.BackgroundSize or PropertyId.BackgroundPositionX or PropertyId.BackgroundPositionY
+            ? RepeatToLayers(text, Math.Max(1, s.Values.Background.Images.Length))
+            : text;
+    }
+
+    // CSS Backgrounds 3 section 2.1: a background list is repeated or cut to the number of background images. The computed values of a
+    // style read that way, so a value an animation makes does too.
+    private static string RepeatToLayers(string list, int layers)
+    {
+        var items = new List<string>();
+        int depth = 0, start = 0;
+        for (int i = 0; i < list.Length; i++)
+        {
+            char c = list[i];
+            depth += c == '(' ? 1 : c == ')' ? -1 : 0;
+            if (c == ',' && depth == 0)
+            {
+                items.Add(list.Substring(start, i - start).Trim());
+                start = i + 1;
+            }
+        }
+
+        items.Add(list.Substring(start).Trim());
+        if (items.Count == layers)
+        {
+            return list;
+        }
+
+        var repeated = new System.Text.StringBuilder();
+        for (int i = 0; i < layers; i++)
+        {
+            repeated.Append(i > 0 ? ", " : string.Empty).Append(items[i % items.Count]);
+        }
+
+        return repeated.ToString();
     }
 
     // The elements of an inline svg have no styled node that follows an animated `color` above the drawing, so theirs is answered from
