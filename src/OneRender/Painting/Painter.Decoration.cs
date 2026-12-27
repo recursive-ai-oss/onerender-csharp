@@ -209,6 +209,57 @@ public sealed partial class Painter
                 Shrink(o.BottomRightX, r), Shrink(o.BottomRightY, b),
                 Shrink(o.BottomLeftX, l), Shrink(o.BottomLeftY, b));
 
+    // An inner edge's radius may be longer than the inner box's side (Backgrounds 3 §5.2 shortens only the outer curves to fit, §5.5). The
+    // curve then runs on past the box and is cut by it; a rounded rectangle with those radii would be scaled down instead.
+    private static bool RadiiOverflow(in RectF r, in CornerRadii c) =>
+        c.TopLeftX + c.TopRightX > r.Width + 0.01f || c.BottomLeftX + c.BottomRightX > r.Width + 0.01f
+        || c.TopLeftY + c.BottomLeftY > r.Height + 0.01f || c.TopRightY + c.BottomRightY > r.Height + 0.01f;
+
+    // One clip per rounded corner, each on a rectangle long enough to hold its curve. The caller fills or clips to r itself.
+    private int PushCornerClips(int f, int salt, in RectF r, in CornerRadii c)
+    {
+        _list.PushClipRect(Id2(f, 4, salt), r);
+        int pushed = 1;
+        for (int corner = 0; corner < 4; corner++)
+        {
+            (float x, float y) = corner switch
+            {
+                0 => (c.TopLeftX, c.TopLeftY),
+                1 => (c.TopRightX, c.TopRightY),
+                2 => (c.BottomRightX, c.BottomRightY),
+                _ => (c.BottomLeftX, c.BottomLeftY),
+            };
+            if (!(x > 0f && y > 0f))
+            {
+                continue;
+            }
+
+            float w = Math.Max(r.Width, x), h = Math.Max(r.Height, y);
+            var rect = new RectF(corner is 1 or 2 ? r.Right - w : r.X, corner >= 2 ? r.Bottom - h : r.Y, w, h);
+            CornerRadii one = corner switch
+            {
+                0 => new CornerRadii(x, y, 0, 0, 0, 0, 0, 0),
+                1 => new CornerRadii(0, 0, x, y, 0, 0, 0, 0),
+                2 => new CornerRadii(0, 0, 0, 0, x, y, 0, 0),
+                _ => new CornerRadii(0, 0, 0, 0, 0, 0, x, y),
+            };
+            _list.PushClipRoundedRect(Id2(f, 4, salt + pushed), rect, one);
+            pushed++;
+        }
+
+        _scopes += pushed;
+        return pushed;
+    }
+
+    private void PopCornerClips(int count)
+    {
+        for (int i = 0; i < count; i++)
+        {
+            _list.PopClip();
+            _scopes--;
+        }
+    }
+
     // ------------------------------------------------------------------ the box
 
     private void PaintBoxDecorationCore(int f)
@@ -657,6 +708,12 @@ public sealed partial class Painter
                 else if (crad.IsZero)
                 {
                     _list.FillRect(Id(f, 0), cr, c);
+                }
+                else if (RadiiOverflow(in cr, in crad) && _scopes + 8 < MaxScopes)
+                {
+                    int corners = PushCornerClips(f, 0x4000, in cr, in crad);
+                    _list.FillRect(Id(f, 0), cr, c);
+                    PopCornerClips(corners);
                 }
                 else
                 {
@@ -1203,6 +1260,7 @@ public sealed partial class Painter
             pushedBorderMask = true;
         }
         bool pushedLocalClip = false, pushedLocalScroll = false;
+        int cornerClips = 0;
         if (local)
         {
             if (outerRadii.IsZero)
@@ -1227,6 +1285,10 @@ public sealed partial class Painter
         {
             PushBorderRingClip(Id2(f, 4, i), in g);
             pushedClip = true;
+        }
+        else if (roundedClip && !shapedClip && RadiiOverflow(in clipRect, in clipRadii) && _scopes + 8 < MaxScopes)
+        {
+            cornerClips = PushCornerClips(f, 0x5000 + (i << 2), in clipRect, in clipRadii);
         }
         else if (roundedClip)
         {
@@ -1369,6 +1431,8 @@ public sealed partial class Painter
             _list.PopClip();
             _scopes--;
         }
+
+        PopCornerClips(cornerClips);
 
         if (pushedLocalScroll)
         {

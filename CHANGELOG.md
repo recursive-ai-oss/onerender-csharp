@@ -6,6 +6,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- A `border-radius` whose inner curve is longer than the padding or content box is cut by that box, not scaled down, and inner curves are derived from the shortened outer radii (CSS Backgrounds 3 sections 5.2 and 5.5).
 - `background-attachment: fixed` under a transform behaves as `scroll` (CSS Transforms 1), and a PNG orientation recorded after the image data is ignored (CSS Images 3).
 - A change of style sheets on a page with many shadow trees, and starting many animations, take much less time: the rules of `@keyframes` and `@counter-style` are no longer joined into one text per name, and the sheets are searched once per animation name rather than once per element.
 - `RecursiveAI.OneRender.Image` uses OneImage 1.16.0.

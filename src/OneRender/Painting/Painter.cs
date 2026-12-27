@@ -3147,7 +3147,8 @@ public sealed partial class Painter
             blx = bly = brx = bry = 0;
         }
 
-        return new CornerRadii(tlx, tly, trx, tryy, brx, bry, blx, bly);
+        // Shortened to fit the box (Backgrounds 3 §5.5) before any inner curve is derived from them (§5.2).
+        return new CornerRadii(tlx, tly, trx, tryy, brx, bry, blx, bly).Constrained((float)width, (float)height);
     }
 
     private static float Radius(Length l, double basis)

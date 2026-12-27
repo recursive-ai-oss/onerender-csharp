@@ -86,6 +86,17 @@ public class PaintPixelTests
     // ---------------------------------------------------------------- backgrounds
 
     [Fact]
+    public void AnInnerCurveLongerThanItsBoxIsCutByItNotShrunk()
+    {
+        // Outer radius 100, inner 75 in a 50 px box: the point (31,31) lies outside the radius-75 curve, though inside one shrunk to 50.
+        RgbaImage img = Render(
+            "<div style='width:50px;height:50px;border:25px solid transparent;border-radius:100% 0 0 0;background:blue;"
+            + "background-clip:content-box'></div>", 100, 100);
+        Near(Blue, img, 70, 70);
+        Near(White, img, 31, 31);
+    }
+
+    [Fact]
     public void AFixedBackgroundUnderATransformScrollsWithItsBox()
     {
         // CSS Transforms 1 section 3: the image is placed against the box, not the viewport.
