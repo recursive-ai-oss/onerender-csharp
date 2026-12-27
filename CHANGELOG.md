@@ -236,6 +236,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Added
 
+- `text-spacing-trim` (CSS Text 4): the blank half of fullwidth CJK punctuation is trimmed between adjacent marks, at the start and end of lines as the value says; the initial value `normal` applies to all text.
 - `InteractivePage.BeforeSelectionStart` is asked, with the node and offset, before input starts a selection (`selectstart`); returning false cancels it.
 - `InteractivePage.DropFrameFocus` takes the keyboard focus from the document in a frame, for a host whose script moved the focus to another document.
 - Elements of an inline SVG take focus: with a `tabindex`, and an SVG `a` with `href` or `xlink:href` without one. A press and Tab reach them, Enter on the link clicks it, `:focus`, `:focus-visible` and the focus events follow, and focusing one scrolls it into view.

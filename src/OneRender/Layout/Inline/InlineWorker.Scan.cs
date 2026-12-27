@@ -73,6 +73,11 @@ internal sealed partial class InlineWorker
     private double ClusterAdvance(in Elem e, in GlyphCluster cl, byte flags)
     {
         double adv = cl.Advance + SpacingAfter(in e, flags) + AutoAfter(in e, in cl);
+        if (_hasTrim)
+        {
+            adv -= TrimOf(in e, in cl);
+        }
+
         if (e.Tail != 0 && cl.TextStart + cl.TextLength >= e.Len)
         {
             adv += e.Tail;
@@ -314,8 +319,19 @@ internal sealed partial class InlineWorker
                             }
                         }
 
+                        if (_hasTrim && placed == 0)
+                        {
+                            StartTrimLine(e, pos);
+                        }
+
                         double adv = ClusterAdvance(in el, in cl, fl);
                         double ownAuto = AutoAfter(in el, in cl); // the space text-autospace adds is not part of a line that ends at it
+                        if (_hasTrim)
+                        {
+                            // Nor is the blank half of a closing mark that a line ending here is allowed to give up.
+                            ownAuto += EndTrimOf(e, in cl, w + adv - ownAuto, avail);
+                        }
+
                         byte hp = V(el.Box).Ext.HangPunct;
                         if (hp != 0 && !collapsible)
                         {

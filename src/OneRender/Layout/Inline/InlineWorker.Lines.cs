@@ -551,6 +551,11 @@ internal sealed partial class InlineWorker
                 }
 
                 hasContent = BuildPieces(e, c, ee, ec, _endHyphen, indent);
+                if (_hasTrim)
+                {
+                    TrimLineEnd(indent, avail);
+                }
+
                 if (hasContent)
                 {
                     // The line is as tall as its content needs; floats that start lower than the strut but inside that height narrow it too.

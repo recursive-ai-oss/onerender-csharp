@@ -441,6 +441,11 @@ internal sealed partial class InlineWorker
             }
 
             ref readonly ComputedValues v = ref V(e.Box);
+            if (v.TextWrapMode == TextWrapModeKind.Wrap && v.LineBreak != LineBreakKind.Anywhere && IsChinese(e.Box))
+            {
+                AllowChineseQuoteBreaks(e.Start, e.Start + e.Len);
+            }
+
             if (v.TextWrapMode != TextWrapModeKind.Wrap || v.LineBreak is LineBreakKind.Strict or LineBreakKind.Anywhere)
             {
                 continue;
@@ -481,6 +486,20 @@ internal sealed partial class InlineWorker
                 {
                     _opp[p] = OppAllowed;
                 }
+            }
+        }
+    }
+
+    // Chinese sets the curly quotation marks full width and writes no space around them, so a line may break before an opening one and
+    // after a closing one between ideographs, where UAX #14 (class QU) otherwise holds them to both neighbours.
+    private void AllowChineseQuoteBreaks(int start, int end)
+    {
+        for (int p = Math.Max(1, start); p < end; p++)
+        {
+            if (_opp[p] == OppNone && _gs[p] != 0
+                && ((_t[p] is '\u2018' or '\u201C' && IsCjk(_t[p - 1])) || (_t[p - 1] is '\u2019' or '\u201D' && IsCjk(_t[p]))))
+            {
+                _opp[p] = OppAllowed;
             }
         }
     }
@@ -548,6 +567,7 @@ internal sealed partial class InlineWorker
 
         AdjustOpportunities();
         ComputeAutospace(n);
+        ComputeSpacingTrim(n);
         MoveBreaksPastClosers(n);
         if (_hasMarkerEnd)
         {
