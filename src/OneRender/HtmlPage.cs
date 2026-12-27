@@ -732,7 +732,7 @@ public sealed partial class HtmlPage : Animation.IReferenceBoxes
         catalog.StartDocument(incremental);
         if (bytes is not null)
         {
-            catalog.ScopeResolver(new PageFontResolver(bytes, options.BaseUrl, options.FontPending, options.FontBlocking));
+            catalog.ScopeResolver(new PageFontResolver(bytes, options.BaseUrl, options.FontPending, options.FontBlocking, options.Replaced));
         }
 
         try
@@ -1213,8 +1213,15 @@ public sealed partial class HtmlPage : Animation.IReferenceBoxes
         }
     }
 
-    internal sealed class PageFontResolver(Func<string, byte[]?> bytes, string? documentBase, Func<string, bool>? pending, Func<string, FontDisplay, bool>? blocking) : IFontResourceResolver
+    internal sealed class PageFontResolver(Func<string, byte[]?> bytes, string? documentBase, Func<string, bool>? pending, Func<string, FontDisplay, bool>? blocking, Tree.IResourceResolver? keys = null) : IFontResourceResolver
     {
+        // The page host names a file asked with modifiers, as it does for the other resources of the page.
+        public string AddressWithModifiers(string address, in UrlRequestModifiers modifiers)
+        {
+            string asked = ResourceAddress.Resolve(documentBase, address);
+            return keys?.AddressWithModifiers(asked, modifiers) ?? asked;
+        }
+
         public bool CanBlock => blocking is not null;
 
         public bool IsBlocking(string url, string? baseUrl, FontDisplay display) => blocking?.Invoke(ResourceAddress.Resolve(baseUrl ?? documentBase, url), display) == true;

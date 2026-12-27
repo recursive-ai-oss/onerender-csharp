@@ -1067,7 +1067,7 @@ public sealed partial class FontCatalog
             }
 
             string address = src.Modifiers is { } m && Resolver is { } host && !src.Value.StartsWith("data:", StringComparison.OrdinalIgnoreCase)
-                ? host.AddressWithModifiers(src.Value, m)
+                ? host.AddressWithModifiers(rule.BaseUrl is null ? src.Value : ResourceAddress.Resolve(rule.BaseUrl, src.Value), m)
                 : src.Value;
             byte[]? file = src.Value.StartsWith("data:", StringComparison.OrdinalIgnoreCase)
                 ? DecodeDataUrl(src.Value, Limits.MaxInputBytes)
