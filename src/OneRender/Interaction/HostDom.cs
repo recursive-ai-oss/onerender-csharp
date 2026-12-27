@@ -712,6 +712,7 @@ internal sealed class HostDom
             }
         }
 
+        NormalizeSeam(p);
         MutableNode block = BlockOf(p.Node);
         if (block.IsNull)
         {
@@ -885,6 +886,35 @@ internal sealed class HostDom
             }
 
             c = c.PreviousSibling;
+        }
+    }
+
+    // A run of spaces can be split between two text nodes at the point, each with one space that looks like a word gap on its own.
+    private void NormalizeSeam(DomPoint p)
+    {
+        MutableNode before = p.Node, after = default;
+        if (!IsText(before))
+        {
+            before = p.Offset > 0 ? ChildAt(p.Node, p.Offset - 1) : default;
+        }
+        else if (p.Offset == 0)
+        {
+            (before, after) = (TextBeside(p.Node, forward: false), p.Node);
+        }
+        else if (p.Offset < before.Data.Length)
+        {
+            return;
+        }
+
+        if (before.IsNull || !IsText(before))
+        {
+            return;
+        }
+
+        after = after.IsNull ? TextBeside(before, forward: true) : after;
+        if (!after.IsNull && before.Data.EndsWith(' ') && after.Data.StartsWith(' ') && !PreservesSpaces(before.Parent) && !PreservesSpaces(after.Parent))
+        {
+            after.ReplaceData(0, 1, "\u00A0");
         }
     }
 

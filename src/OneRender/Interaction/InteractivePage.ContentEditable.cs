@@ -652,6 +652,39 @@ public sealed partial class InteractivePage
         return cut ? HostEdit("deleteByCut", null, time, (d, s, e) => d.DeleteRange(s, e), ct) : InputOutcome.None;
     }
 
+    // Ctrl or Cmd with C over text that no field or editing host holds copies the page's selection (Clipboard API, the copy action).
+    private bool TryCopyPageSelection(in KeyInput input, out InputOutcome outcome)
+    {
+        outcome = InputOutcome.None;
+        if ((input.Modifiers & (KeyModifiers.Control | KeyModifiers.Meta)) == 0 || (input.Modifiers & (KeyModifiers.Alt | KeyModifiers.Shift)) != 0
+            || !input.ShortcutKey.Equals("c", StringComparison.OrdinalIgnoreCase) || Active() is not null || _selFocus.IsNull)
+        {
+            return false;
+        }
+
+        Node target = _selFocus;
+        while (!target.IsNull && !target.IsElement)
+        {
+            target = target.Parent;
+        }
+
+        if (target.IsNull)
+        {
+            return false;
+        }
+
+        if (!FireHostClipboard("copy", target, input.Time))
+        {
+            outcome = InputOutcome.DefaultPrevented;
+        }
+        else if (GetDocumentSelectionText() is { Length: > 0 } text)
+        {
+            Clipboard?.SetText(text);
+        }
+
+        return true;
+    }
+
     private InputOutcome HostPaste(double time, CancellationToken ct, bool asPlainText = false)
     {
         if (!TryHostContext(out HostCtx c))
