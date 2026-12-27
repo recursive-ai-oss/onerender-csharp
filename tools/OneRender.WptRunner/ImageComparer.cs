@@ -55,6 +55,12 @@ public static class ImageComparer
             return max == 0;
         }
 
+        // Identical images pass whenever the allowance starts at nothing, as in WPT's own runner.
+        if (max == 0 && (fuzzy.MaxDifference.Contains(0) || fuzzy.TotalPixels.Contains(0)))
+        {
+            return true;
+        }
+
         return max != int.MaxValue && fuzzy.MaxDifference.Contains(max) && fuzzy.TotalPixels.Contains(count);
     }
 

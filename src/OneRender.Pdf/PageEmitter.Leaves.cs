@@ -354,7 +354,7 @@ internal sealed partial class PageEmitter
             _b.Clip(true);
             bool saved = BeginAlpha(c.A);
             Geo.SetFill(_b, c);
-            Geo.RoundedRect(_b, x, y, w, h, Grow(radii, spread));
+            Geo.RoundedRect(_b, x, y, w, h, spread > 0 ? radii.Outset((float)spread, box.Width, box.Height) : Grow(radii, spread));
             _b.Fill();
             EndAlpha(saved);
             _b.Restore();
@@ -372,7 +372,7 @@ internal sealed partial class PageEmitter
         double hw = box.Width - (2 * spread), hh = box.Height - (2 * spread);
         if (hw > 0 && hh > 0)
         {
-            Geo.RoundedRect(_b, hx, hy, hw, hh, Grow(radii, -spread));
+            Geo.RoundedRect(_b, hx, hy, hw, hh, spread < 0 ? radii.Outset((float)-spread, box.Width, box.Height) : Grow(radii, -spread));
         }
 
         _b.Fill(true);

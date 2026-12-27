@@ -326,12 +326,13 @@ internal enum PropertyId : ushort
     WebkitBoxAlign,
     TextSpacingTrim,
     TextFit,
+    ObjectViewBox,
 }
 
 /// <summary>Names and inheritance of <see cref="PropertyId"/> values.</summary>
 internal static class Properties
 {
-    public const int Count = (int)PropertyId.TextFit + 1;
+    public const int Count = (int)PropertyId.ObjectViewBox + 1;
 
     private static readonly string[] Names =
     [
@@ -388,7 +389,7 @@ internal static class Properties
         "user-select", "forced-color-adjust", "app-region", "resize",
         "flex-line-count",
         "-webkit-box-align",
-        "text-spacing-trim", "text-fit",
+        "text-spacing-trim", "text-fit", "object-view-box",
     ];
 
     private static readonly Dictionary<string, PropertyId> ByName = BuildByName();
