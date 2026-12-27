@@ -137,6 +137,23 @@ public class ThreeDimensionalTests
         }
     }
 
+    [Fact]
+    public void ARepaintAfterScrollingAPerspectiveScrollerMovesItsOrigin()
+    {
+        MutableDocument doc = MutableDocument.Parse(Head + "<div id=h style='width:40px;height:40px;overflow:hidden;perspective:2px;perspective-origin:0 0'>"
+            + "<div style='height:40px'></div><div style='width:20px;height:20px;background:#f00;transform:translateZ(1px)'></div><div style='height:60px'></div></div>");
+        InteractivePage page = InteractivePage.Create(doc, new HtmlPageOptions(FontProviders.CreateDefault()) { ViewportWidth = 100, ViewportHeight = 100 });
+        var painter = new Painter();
+        var list = new RetainedDisplayList();
+        var paint = new PaintOptions(100, 100) { Scroll = page.Page.Scroll };
+        page.Repaint(painter, list, paint);
+        page.ScrollTo(doc.GetElementById("h"), new ScrollToOptions { Top = 40 });
+        page.Repaint(painter, list, paint);
+        RgbaImage img = DisplayListRasterizer.Render(list.Current, 100, 100, new RasterOptions { Background = PaintColor.White });
+        // The square is at the top of the scrollport, twice its size about the box's own corner.
+        Assert.Equal(Red, Px(img, 30, 30));
+    }
+
     // The planes are sorted and the matrices walked on every frame of an animation in a context.
     [Theory]
     [InlineData("#c{animation:spin 10s linear infinite}")]
