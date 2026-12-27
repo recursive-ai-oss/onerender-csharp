@@ -507,6 +507,11 @@ internal sealed partial class AnimationController
             return text; // an SVG property: the drawing computes and interpolates it
         }
 
+        if (text.Contains("attr(", StringComparison.OrdinalIgnoreCase))
+        {
+            return underlying; // attr() is substituted by the cascade, which keyframe values set by script do not go through
+        }
+
         string value = ComputedKeyframeValue(e, track, index, node);
         AnimationComposite op = track.Composites[index];
         if (op == AnimationComposite.Replace || track.Syntax is null)

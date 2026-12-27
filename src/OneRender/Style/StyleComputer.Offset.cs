@@ -340,7 +340,12 @@ internal sealed partial class StyleComputer
             return false;
         }
 
-        var sb = new StringBuilder("ray(").Append(CssText.Number(degrees)).Append("deg ").Append(RaySizeWords[(int)size]);
+        // CSSOM serializes the shortest form: closest-side is the default size and is left out.
+        var sb = new StringBuilder("ray(").Append(CssText.Number(degrees)).Append("deg");
+        if (size != RaySizeKind.ClosestSide)
+        {
+            sb.Append(' ').Append(RaySizeWords[(int)size]);
+        }
         if (contain)
         {
             sb.Append(" contain");

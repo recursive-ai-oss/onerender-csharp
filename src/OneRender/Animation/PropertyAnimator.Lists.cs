@@ -237,64 +237,11 @@ internal static partial class PropertyAnimator
 
     private static GridTrackList GridOf(in ComputedValues v, PropertyId id) => id == PropertyId.GridTemplateColumns ? v.GridTemplateColumns : v.GridTemplateRows;
 
-    // CSS Grid 2 §7.2.5 / §11.? animation type "if the list lengths match, by computed value type; otherwise discrete": same number of
-    // tracks and repeats, equal line names, and tracks whose sides are lengths (or equal keywords, or flexible factors) match one by one.
-    private static bool GridInterpolable(GridTrackList a, GridTrackList b)
-    {
-        if (a.IsSubgrid || b.IsSubgrid || a.IsEmpty || b.IsEmpty || a.AutoFit != b.AutoFit || a.HasAutoRepeat != b.HasAutoRepeat)
-        {
-            return false;
-        }
-
-        return TracksMatch(a.Head, b.Head) && TracksMatch(a.Auto, b.Auto) && TracksMatch(a.Tail, b.Tail)
-            && NamesEqual(a.HeadNames, b.HeadNames) && NamesEqual(a.AutoNames, b.AutoNames) && NamesEqual(a.TailNames, b.TailNames);
-    }
-
-    private static bool NamesEqual(string[]?[] a, string[]?[] b)
-    {
-        if (a.Length != b.Length)
-        {
-            return false;
-        }
-
-        for (int i = 0; i < a.Length; i++)
-        {
-            string[]? x = a[i], y = b[i];
-            int lx = x?.Length ?? 0, ly = y?.Length ?? 0;
-            if (lx != ly)
-            {
-                return false;
-            }
-
-            for (int k = 0; k < lx; k++)
-            {
-                if (!string.Equals(x![k], y![k], StringComparison.Ordinal))
-                {
-                    return false;
-                }
-            }
-        }
-
-        return true;
-    }
-
-    private static bool TracksMatch(GridTrackSize[] a, GridTrackSize[] b)
-    {
-        if (a.Length != b.Length)
-        {
-            return false;
-        }
-
-        for (int i = 0; i < a.Length; i++)
-        {
-            if (!BreadthMatches(a[i].Min, b[i].Min) || !BreadthMatches(a[i].Max, b[i].Max))
-            {
-                return false;
-            }
-        }
-
-        return true;
-    }
+    // CSS Grid 2 section 7.2: lists of the same length interpolate track by track, and a track whose two sizes do not combine changes
+    // discretely on its own, as the line names do; lists of different lengths are discrete as a whole.
+    private static bool GridInterpolable(GridTrackList a, GridTrackList b) =>
+        !a.IsSubgrid && !b.IsSubgrid && !a.IsEmpty && !b.IsEmpty && a.AutoFit == b.AutoFit && a.HasAutoRepeat == b.HasAutoRepeat
+        && a.Head.Length == b.Head.Length && a.Auto.Length == b.Auto.Length && a.Tail.Length == b.Tail.Length;
 
     private static bool BreadthMatches(GridBreadth a, GridBreadth b)
     {
@@ -323,12 +270,17 @@ internal static partial class PropertyAnimator
         var r = new GridTrackSize[a.Length];
         for (int i = 0; i < a.Length; i++)
         {
-            r[i] = new GridTrackSize(LerpBreadth(a[i].Min, b[i].Min, t), LerpBreadth(a[i].Max, b[i].Max, t));
+            r[i] = BreadthMatches(a[i].Min, b[i].Min) && BreadthMatches(a[i].Max, b[i].Max)
+                ? new GridTrackSize(LerpBreadth(a[i].Min, b[i].Min, t), LerpBreadth(a[i].Max, b[i].Max, t))
+                : t < 0.5 ? a[i] : b[i];
         }
 
         return r;
     }
 
-    private static GridTrackList LerpGrid(GridTrackList a, GridTrackList b, double t) =>
-        new(false, LerpTracks(a.Head, b.Head, t), a.HeadNames, LerpTracks(a.Auto, b.Auto, t), a.AutoNames, a.AutoFit, LerpTracks(a.Tail, b.Tail, t), a.TailNames, a.HasAutoRepeat);
+    private static GridTrackList LerpGrid(GridTrackList a, GridTrackList b, double t)
+    {
+        GridTrackList names = t < 0.5 ? a : b;
+        return new(false, LerpTracks(a.Head, b.Head, t), names.HeadNames, LerpTracks(a.Auto, b.Auto, t), names.AutoNames, a.AutoFit, LerpTracks(a.Tail, b.Tail, t), names.TailNames, a.HasAutoRepeat);
+    }
 }
