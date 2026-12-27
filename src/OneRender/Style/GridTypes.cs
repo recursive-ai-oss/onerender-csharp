@@ -249,7 +249,7 @@ public sealed class GridTrackList : IEquatable<GridTrackList>
             if (HasAutoRepeat)
             {
                 sb.Append(" repeat(auto-fill,");
-                Names(sb, AutoNames, 0, AutoNames.Length - 1);
+                Names(sb, AutoNames, 0, AutoNames.Length);
                 sb.Append(')');
             }
 

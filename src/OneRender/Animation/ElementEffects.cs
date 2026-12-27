@@ -116,6 +116,10 @@ internal sealed class CustomTrack
     /// <summary>The value text of each keyframe; null is the element's own value of the property, read when sampled.</summary>
     public string?[] Values = [];
     public EasingFunction?[] Easings = [];
+    public Interaction.AnimationComposite[] Composites = [];
+
+    /// <summary>The computed value of each keyframe that reads no other property; null until first sampled.</summary>
+    public string?[] Computed = [];
     public CustomSyntax? Syntax;
 }
 

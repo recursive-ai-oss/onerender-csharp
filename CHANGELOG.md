@@ -9,6 +9,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - An SVG image draws its text with the fonts its own style sheet carries as `data:` addresses.
 - A changed `lang` attribute cases, hyphenates and picks fonts for the text again.
 - SVG images up to 16384 px on an edge are drawn (before, 8192), so a `cover` background of a tall drawing shows; one drawn at its own ratio is no longer letterboxed by a pixel when its box is snapped to whole pixels.
+- Animations: `element.animate()` animates custom properties; many more properties interpolate and compose (add, accumulate), grid tracks change one by one, and interpolated paths keep their commands.
+- Computed values are written as browsers write them: basic shapes (`rect()` and `xywh()` as `inset()`, `path()` with absolute commands), gradient directions and positions, the `rotate` axis, `linear()` easing and fixed grid `repeat()`s; `will-change` lists and `calc()` in font feature and variation settings are no longer dropped.
 - In text shaped right to left, a letter that starts a line no longer keeps the kerning of its pair with the space the line broke at.
 - On pages, `break-inside: avoid` boxes too tall for a page no longer stop the content inside them from being kept whole or cut where the page ends (they still start a new page first), floats move to the next page, and an `overflow: hidden` box of automatic height breaks like any block.
 - The canvas background of a paged document is painted in the page areas only, not in the page margins.
@@ -20,6 +22,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - A positioned child of a grid that is its containing block, with no placement, is placed against the padding box; an area ending at a grid line ends before the gap (CSS Grid 2 section 9).
 - Scroll markers and their group: the group exists whether or not a rule styles it and is size contained, markers look like links by default, boxes the container does not scroll get no marker, and a live page shows the current marker before it is first scrolled.
 - Scroll markers in `tabs` mode keep the focus when clicked, move with the arrow keys, are one tab stop and keep the focus on the current marker; a click in `links` mode leaves nothing focused; a press on a marker clears the selection; a marker follows its element's `scroll-snap-align`.
+- The current scroll marker is chosen from the positions that would bring each target into view (CSS Overflow 5 section 3.1.8), so targets far apart and two-dimensional scrollers work, and `scrollIntoView` and fragment scrolls make their element the current one. A link that leaves its `scroll-target-group` stops matching `:target-current`, also after edits.
+- Scroll buttons are laid out, padded and painted as `button` elements are.
+- A link in a `scroll-target-group` matches `:target-current` in `Element.matches` on the live document too.
+- `interactivity: inert` is honoured: inert boxes take no pointer events, focus or selection, and a scroll marker is as inert as its group. A `::scroll-marker` with `display: contents` makes no box of its own.
 - The pictures of inline SVG `image` and `feImage` elements are drawn when the rasterizer's image resolver is not an `ImageStore`, such as a host's wrapper of one.
 - `transform-box: fill-box` and `stroke-box` on a CSS box act as `content-box` and `border-box`, and inline SVG text is drawn with `@font-face` files that only the SVG names, also when the host sets no `SvgFontCatalog`.
 - A column break that would fall among a box's bottom padding and border falls before them, at the end of its content.

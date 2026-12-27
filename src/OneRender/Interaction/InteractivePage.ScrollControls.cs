@@ -1,3 +1,4 @@
+using System.Linq;
 using OneRender.Layout;
 using OneRender.Style;
 using OneRender.Tree;
@@ -25,6 +26,30 @@ public sealed partial class InteractivePage
     internal (int DisabledButtons, int[] CurrentTargets) ScrollControlState => (_appliedDisabled.Length, _appliedCurrent);
 
     private InputOutcome _controlsOutcome;
+
+    // A commit renumbers the nodes. The cascade keeps its states on the nodes themselves, so what it was told is renumbered to match, or a
+    // state that should be taken away again would not be noticed.
+    private void RemapScrollControls(int[] oldToNew)
+    {
+        int New(long index) => index >= 0 && index < oldToNew.Length ? oldToNew[index] : -1;
+        if (_appliedCurrent.Length > 0)
+        {
+            _appliedCurrent = [.. _appliedCurrent.Select(i => New(i)).Where(i => i >= 0).Order()];
+        }
+
+        if (_appliedDisabled.Length > 0)
+        {
+            _appliedDisabled = [.. _appliedDisabled.Where(k => New(k / 64) >= 0).Select(k => ((long)New(k / 64) * 64) + (k % 64)).Order()];
+        }
+
+        if (_focusPartKey >= 0)
+        {
+            long part = _focusPartKey & ((1L << 40) - 1);
+            int now = New(part / 64);
+            _focusPartKey = now < 0 ? -1 : (((long)now * 64) + (part % 64)) | (_focusPartKey & ~((1L << 40) - 1));
+            _ringAppliedKey = _focusPartKey;
+        }
+    }
 
     /// <summary>
     /// After an input or a scroll call: when a scroll position moved and the page has scroll buttons or markers, brings their states up to date
@@ -136,7 +161,9 @@ public sealed partial class InteractivePage
                 }
             }
 
-            current.AddRange(CurrentGroupAnchors());
+            List<int> links = CurrentGroupAnchors();
+            MirrorCurrentLinks(links);
+            current.AddRange(links);
             disabled.Sort(static (a, b) => a.Key.CompareTo(b.Key));
             current.Sort();
             long[] keys = new long[disabled.Count];
@@ -182,9 +209,12 @@ public sealed partial class InteractivePage
             var flippedLinks = new HashSet<int>(oldTargets);
             flippedLinks.SymmetricExceptWith(targets);
             var linkNodes = new List<int>();
-            foreach ((Node anchor, Node _) in groupLinks)
+            foreach (int flipped in flippedLinks)
             {
-                if (flippedLinks.Contains(anchor.Index) && st.FindBySource(anchor.Index) is { IsNull: false } link)
+                // Also a link that has just left its group (its href or the group's property is gone).
+                Node anchor = _page.Document.GetNode(flipped);
+                if (anchor.IsElement && (anchor.TagName.Equals("a", StringComparison.OrdinalIgnoreCase) || anchor.TagName.Equals("area", StringComparison.OrdinalIgnoreCase))
+                    && st.FindBySource(flipped) is { IsNull: false } link)
                 {
                     linkNodes.Add(link.Index);
                 }
@@ -354,66 +384,21 @@ public sealed partial class InteractivePage
         return HtmlFrontEnd.PhysicalButton(in v, slot);
     }
 
-    // CSS Overflow 5 section 3.3.1: the group's current marker is the one of the first scroll target (in tree order) that is at least half visible
-    // along the axis the container scrolls on, half of the smaller of the target and the scrollport; failing that the most visible one. This is
-    // what Chrome 156 does: with 80 px targets in a 100 px port the current one changes at offsets 40, 120 and 200, and with targets of 30, 200,
-    // 50, 120 and 60 px at 15, 185, 255, 355 and 435 (measured at steps of 10 px).
+    // The element of the group's current marker, or -1 (CSS Overflow 5 section 3.1.8).
     private int CurrentTarget(StyledTree st, int group, Node scroller)
     {
-        if (!ScrollTarget(scroller, out bool viewport, out int fragment))
-        {
-            return -1;
-        }
-
-        BoxScrollState(viewport, fragment, out _, out _, out ScrollRange r);
-        if (TryCurrentScrollTarget(scroller, viewport, fragment, out int made, out int madeColumn) && madeColumn < 0)
-        {
-            // A marker that was activated or focused stays current until the container is scrolled any other way.
-            for (int m = st.FirstChildOf(group); m >= 0; m = st.NextSiblingOf(m))
-            {
-                if (st.PartOwnerOf(m) == made && st.ColumnIndexOf(m) < 0 && (StyledNodeKind)st.KindOf(m) == StyledNodeKind.ScrollMarker)
-                {
-                    return made;
-                }
-            }
-        }
-
-        bool horizontal = r.MaxX > r.MinX && !(r.MaxY > r.MinY);
-        Rect port = viewport ? _queries.ViewportRect() : _queries.ScrollportOf(fragment);
-        double p0 = horizontal ? port.X : port.Y, p1 = p0 + (horizontal ? port.Width : port.Height);
-        int best = -1;
-        double bestShare = 0;
+        var targets = new List<Node>();
         for (int m = st.FirstChildOf(group); m >= 0; m = st.NextSiblingOf(m))
         {
             int src = st.PartOwnerOf(m);
-            if (src < 0 || (StyledNodeKind)st.KindOf(m) != StyledNodeKind.ScrollMarker || st.ColumnIndexOf(m) >= 0)
+            if (src >= 0 && (StyledNodeKind)st.KindOf(m) == StyledNodeKind.ScrollMarker && st.ColumnIndexOf(m) < 0)
             {
-                continue;
-            }
-
-            Rect t = _queries.GetBoundingClientRect(_page.Document.GetNode(src));
-            double t0 = horizontal ? t.X : t.Y, t1 = t0 + (horizontal ? t.Width : t.Height);
-            double shown = Math.Min(t1, p1) - Math.Max(t0, p0);
-            double basis = Math.Min(t1 - t0, p1 - p0);
-            if (!(shown > 0) || !(basis > 0))
-            {
-                continue;
-            }
-
-            double share = shown / basis;
-            if (share >= 0.5)
-            {
-                return src;
-            }
-
-            if (share > bestShare)
-            {
-                bestShare = share;
-                best = src;
+                targets.Add(_page.Document.GetNode(src));
             }
         }
 
-        return best;
+        int at = CurrentTargetOf(scroller, targets);
+        return at < 0 ? -1 : targets[at].Index;
     }
 
     // The scroll part at a point (the index of its styled node), or -1.
