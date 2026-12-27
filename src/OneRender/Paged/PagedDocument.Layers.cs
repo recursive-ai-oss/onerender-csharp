@@ -691,7 +691,7 @@ public sealed partial class PagedDocument
                 cwSize = ContentSize(style, texts, pageIndex, box, mb.Width!, mb.BoxH, cw - mb.BoxH - (cmL ?? 0) - (cmR ?? 0), ct);
             }
 
-            double inset = _rules.SafeInset;
+            double inset = _rules.SafeInsetFor(g.Width, g.Height);
             ResolveFixed(cw, mb.BoxH, cwSize, cmL, cmR, box is 0 or 12, box is 0 or 12 ? inset : 0, box is 4 or 8 ? inset : 0, mb.Safety, out double ox, out double bw);
             double? chSize = Len(mb.Height, ch);
             if (IsContentKeyword(mb.Height))
@@ -755,7 +755,8 @@ public sealed partial class PagedDocument
                 }
 
                 // Paged Media 3 section 7.6: the margin that faces the sheet's edge (top for top boxes, left for left boxes, and so on).
-                double safeStart = s is 0 or 3 ? _rules.SafeInset : 0, safeEnd = s is 1 or 2 ? _rules.SafeInset : 0;
+                double sheetInset = _rules.SafeInsetFor(g.Width, g.Height);
+                double safeStart = s is 0 or 3 ? sheetInset : 0, safeEnd = s is 1 or 2 ? sheetInset : 0;
                 ResolveFixed(fx, bp, sz, mS, mE, sides[s].IgnoreStart, safeStart, safeEnd, mb.Safety, out double off, out double bb);
                 // min-height / max-height (or the widths of side boxes) clamp the content size and the equality is solved again.
                 if (Len(max, fx) is { } mx && bb - bp > mx)
@@ -896,7 +897,7 @@ public sealed partial class PagedDocument
                     MarginBoxStyle kb = style.Boxes[bi]!;
                     double fxs = sides[s].Fixed;
                     double hgt = Math.Max(0, ProbeBox(style, texts, pageIndex, bi, "width:" + Px(ext) + ";height:max-content", ct).H - kb.BoxV);
-                    ResolveFixed(fxs, kb.BoxV, hgt, MarginOf(kb.Margin[0], fxs), MarginOf(kb.Margin[2], fxs), sides[s].IgnoreStart, s is 0 ? _rules.SafeInset : 0, s is 1 ? _rules.SafeInset : 0, kb.Safety, out double koff, out double kbb);
+                    ResolveFixed(fxs, kb.BoxV, hgt, MarginOf(kb.Margin[0], fxs), MarginOf(kb.Margin[2], fxs), sides[s].IgnoreStart, s is 0 ? _rules.SafeInsetFor(g.Width, g.Height) : 0, s is 1 ? _rules.SafeInsetFor(g.Width, g.Height) : 0, kb.Safety, out double koff, out double kbb);
                     crossOff[bi] = koff;
                     crossSize[bi] = Math.Max(0, kbb);
                 }

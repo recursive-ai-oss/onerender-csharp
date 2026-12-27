@@ -174,6 +174,11 @@ internal sealed class PageRuleSet
     /// <summary>The safe printable inset in px that <c>page-margin-safety</c> adds to margins at the sheet's edges (Paged Media 3 section 7.6); 0 when unknown.</summary>
     internal double SafeInset { get; }
 
+    // The inset as it applies to one sheet: at most a quarter of the shorter side, so that the margins it forces leave half of the sheet
+    // to the page area. A host inset near the sheet's own size would otherwise squeeze the area to 1px and make a page of every px of
+    // content (Fragmentation 3 section 4: each fragmentainer has to take some content).
+    internal double SafeInsetFor(double sheetWidth, double sheetHeight) => Math.Min(SafeInset, Math.Min(sheetWidth, sheetHeight) / 4);
+
     // 0 none (and auto, which leaves margins alone), 1 clamp, 2 add.
     internal static int ParseSafety(string? value) => value?.Trim().ToLowerInvariantAscii() switch { "clamp" => 1, "add" => 2, _ => 0 };
 
@@ -1283,7 +1288,8 @@ internal sealed class PageRuleSet
         // Paged Media 3 section 7.6: page-margin-safety keeps the margins at the sheet's edges clear of the unprintable area.
         if (SafeInset > 0 && ParseSafety(ctx.GetValueOrDefault("page-margin-safety")) is int safety and > 0)
         {
-            double Safe(double m) => safety == 2 ? m + SafeInset : Math.Max(m, SafeInset);
+            double inset = SafeInsetFor(w, h);
+            double Safe(double m) => safety == 2 ? m + inset : Math.Max(m, inset);
             mt = Safe(mt);
             mr = Safe(mr);
             mb = Safe(mb);
