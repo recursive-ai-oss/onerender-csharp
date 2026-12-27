@@ -631,7 +631,6 @@ public static class ComputedStyleSerializer
                 // Transforms 2 §7: the computed value keeps 0; the engine clamps to 1px, which is the used value.
                 return engine == "1px" && source.GetPropertyValue(property).StartsWith('0') ? "0px" : engine;
             case "outline-width":
-            case "column-rule-width":
                 return WidthIgnoringStyle(property, engine, source);
             default:
                 return engine;

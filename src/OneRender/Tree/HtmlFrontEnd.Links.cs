@@ -75,7 +75,8 @@ public sealed partial class HtmlFrontEnd
         v.BorderBottomColor = Unveil(v.BorderBottomColor, w.BorderBottomColor);
         v.BorderLeftColor = Unveil(v.BorderLeftColor, w.BorderLeftColor);
         v.OutlineColor = Unveil(v.OutlineColor, w.OutlineColor);
-        v.ColumnRuleColor = Unveil(v.ColumnRuleColor, w.ColumnRuleColor);
+        v.ColumnRules = v.ColumnRules.WithColors(Unveil(v.ColumnRules.Colors, w.ColumnRules.Colors));
+        v.RowRules = v.RowRules.WithColors(Unveil(v.RowRules.Colors, w.RowRules.Colors));
         v.TextDecorationColor = Unveil(v.TextDecorationColor, w.TextDecorationColor);
         v.CaretColor = Unveil(v.CaretColor, w.CaretColor);
         v.Ext.EmphasisColor = Unveil(v.Ext.EmphasisColor, w.Ext.EmphasisColor);
@@ -92,6 +93,23 @@ public sealed partial class HtmlFrontEnd
     private static ColorValue Unveil(ColorValue unvisited, ColorValue visited) =>
         visited.IsCurrentColor || unvisited.IsCurrentColor || visited.IsFunctionOfCurrentColor || unvisited.IsFunctionOfCurrentColor
             ? (visited.IsCurrentColor ? unvisited : visited) : new ColorValue(visited.R, visited.G, visited.B, unvisited.A);
+
+    private static RuleList<ColorValue> Unveil(RuleList<ColorValue> unvisited, RuleList<ColorValue> visited)
+    {
+        ColorValue Pair(ColorValue[] mine, int i, ColorValue theirs) => mine.Length == 0 ? theirs : Unveil(mine[i % mine.Length], theirs);
+        ColorValue[] Each(ColorValue[] mine, ColorValue[] theirs)
+        {
+            var result = new ColorValue[theirs.Length];
+            for (int i = 0; i < result.Length; i++)
+            {
+                result[i] = Pair(mine, i, theirs[i]);
+            }
+
+            return result;
+        }
+
+        return new(Each(unvisited.Lead, visited.Lead), Each(unvisited.Auto, visited.Auto), Each(unvisited.Trail, visited.Trail), visited.Runs);
+    }
 
     // The visited cascade for the shapes of an inline svg inside a visited link, for fill and stroke; null when no link around it is visited.
     private Func<Node, ComputedStyle?>? VisitedSvgStyles(Node svg, StyleSource styles) =>

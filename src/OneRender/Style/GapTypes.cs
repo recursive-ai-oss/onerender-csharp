@@ -7,8 +7,9 @@ namespace OneRender.Style;
 /// </summary>
 internal sealed class RuleList<T>
 {
-    public RuleList(T[] lead, T[] auto, T[] trail)
+    public RuleList(T[] lead, T[] auto, T[] trail, RuleRun[]? runs = null)
     {
+        Runs = runs;
         Lead = lead;
         Auto = auto;
         Trail = trail;
@@ -22,6 +23,12 @@ internal sealed class RuleList<T>
 
     /// <summary>The values after the auto repeater.</summary>
     public T[] Trail { get; }
+
+    /// <summary>
+    /// The <c>repeat()</c> notations of the list as written, over <see cref="Lead"/>, <see cref="Auto"/> and <see cref="Trail"/> taken in that
+    /// order; the computed value keeps them. Null when the list has no integer repeater.
+    /// </summary>
+    public RuleRun[]? Runs { get; }
 
     public bool HasAuto => Auto.Length > 0;
 
@@ -61,7 +68,7 @@ internal sealed class RuleList<T>
             return true;
         }
 
-        return Same(Lead, other.Lead) && Same(Auto, other.Auto) && Same(Trail, other.Trail);
+        return Same(Lead, other.Lead) && Same(Auto, other.Auto) && Same(Trail, other.Trail) && Runs.AsSpan().SequenceEqual(other.Runs);
     }
 
     private static bool Same(T[] a, T[] b)
@@ -106,6 +113,16 @@ internal sealed class RuleList<T>
         return h.ToHashCode();
     }
 }
+
+/// <summary>
+/// One entry of a written list: <paramref name="Count"/> values, plain (<paramref name="Times"/> 0), the body of <c>repeat(Times, …)</c>, or
+/// the body of <c>repeat(auto, …)</c> (<see cref="Auto"/>).
+/// </summary>
+internal readonly record struct RuleRun(int Times, int Count)
+{
+    public const int Auto = -1;
+}
+
 
 /// <summary>The decoration values of one axis (<c>column-rule-*</c> or <c>row-rule-*</c>): width, style and color lists.</summary>
 internal sealed class GapRuleSet
@@ -202,8 +219,11 @@ internal enum RuleVisibilityKind : byte
     Between,
 }
 
-/// <summary>An <c>&lt;inset-value&gt;</c>: a length in px, a percentage of the crossing gap, or <c>overlap-join</c>.</summary>
-internal readonly record struct RuleInset(double Value, bool Percent, bool OverlapJoin);
+/// <summary>
+/// An <c>&lt;inset-value&gt;</c>: a length in px plus a percentage of the crossing gap (both at once only from <c>calc()</c>), or
+/// <c>overlap-join</c>.
+/// </summary>
+internal readonly record struct RuleInset(double Px, double Percent, bool OverlapJoin);
 
 /// <summary>The four inset values of one axis.</summary>
 internal readonly record struct RuleInsets(RuleInset CapStart, RuleInset CapEnd, RuleInset JunctionStart, RuleInset JunctionEnd);

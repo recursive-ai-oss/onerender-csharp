@@ -1148,13 +1148,13 @@ public partial struct ComputedValues
     public TableLayoutKind TableLayout { get; internal set; }
 
     /// <summary><c>column-rule-width</c> in px; 0 when the rule style is <c>none</c> or <c>hidden</c>.</summary>
-    public double ColumnRuleWidth { get; internal set; }
+    public readonly double ColumnRuleWidth => ColumnRules.WidthOf(0, 1);
 
     /// <summary><c>column-rule-style</c>.</summary>
-    public BorderStyleKind ColumnRuleStyle { get; internal set; }
+    public readonly BorderStyleKind ColumnRuleStyle => ColumnRules.Styles.First;
 
     /// <summary><c>column-rule-color</c>; <c>currentcolor</c> by default.</summary>
-    public ColorValue ColumnRuleColor { get; internal set; }
+    public readonly ColorValue ColumnRuleColor => ColumnRules.Colors.First;
 
     /// <summary><c>transition-property</c>, one entry per transition (CSS Transitions 1 §2.1). Initially <c>all</c>.</summary>
     internal TransitionTarget[] TransitionProperty { get; set; }

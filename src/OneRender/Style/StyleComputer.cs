@@ -752,9 +752,6 @@ internal sealed partial class StyleComputer
 
         // CSS Backgrounds 3 §4.1: a border whose style is none or hidden has a computed width of 0.
         // The scalar column-rule values are the first item of each list; multi-column layout and its single rule read them.
-        _r.ColumnRuleStyle = _r.ColumnRules.Styles.First;
-        _r.ColumnRuleColor = _r.ColumnRules.Colors.First;
-        _r.ColumnRuleWidth = VisibleBorder(_r.ColumnRuleStyle) ? _r.ColumnRules.Widths.First : 0;
         // CSS Backgrounds 4 §4.2 (line width snapping): a border width is a whole number of device pixels, rounded down, and a visible
         // border is at least one device pixel wide. It is part of the computed value, so layout sees the snapped width.
         double dpr = _env.DevicePixelRatio;
