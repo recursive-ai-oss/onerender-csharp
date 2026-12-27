@@ -2058,7 +2058,18 @@ public sealed partial class Painter
             return false;
         }
 
+        // The scroll container the box sticks to is the nearest one on its containing block chain: a fixed or absolutely positioned box
+        // around it may leave a scroll container it is written in.
         int s = _scrollerFor[f];
+        if (s >= 0)
+        {
+            s = ContainingBlockOf(f);
+            for (int steps = 0; s >= 0 && (_flags[s] & FlagScroller) == 0 && steps < MaxClipSteps; steps++)
+            {
+                s = ContainingBlockOf(s);
+            }
+        }
+
         Rect port;
         if (s < 0)
         {
