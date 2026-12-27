@@ -305,9 +305,9 @@ internal sealed partial class InlineWorker
                             softE = e; softC = i; softPos = pos; softW = wTrim - trailAuto;
                         }
 
-                        if (placed > 0 && (wrap || (IsWbrBreak(pos) && !_ellDisplacing)) && _opp[pos] != OppNone && pos != candPos)
+                        if (placed > 0 && (wrap || _opp[pos] == OppAcross || (IsWbrBreak(pos) && !_ellDisplacing)) && _opp[pos] != OppNone && pos != candPos)
                         {
-                            bool hy = pos > 0 && (_cf[pos - 1] & CfShy) != 0 && V(el.Box).Hyphens != HyphensKind.None && (_opp[pos] == OppAllowed);
+                            bool hy = pos > 0 && (_cf[pos - 1] & CfShy) != 0 && V(el.Box).Hyphens != HyphensKind.None && _opp[pos] is OppAllowed or OppAcross;
                             double hyW = hy ? HyphenWidth(in el, HyphenBox(pos - 1, el.Box)) : 0;
                             if (!hy || wTrim + hyW <= avail + Eps)
                             {
