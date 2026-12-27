@@ -185,8 +185,8 @@ public sealed partial class BlockLayoutEngine
             AlignKind ja = kv.JustifySelf == AlignKind.Auto ? bv.JustifyItems : kv.JustifySelf;
             AlignKind aa = kv.AlignSelf == AlignKind.Auto ? AlignKind.Normal : kv.AlignSelf; // align-items does not apply to a block container
             bool brtl = bv.Direction == DirectionKind.Rtl;
-            be.FracX = StaticFraction(ja, brtl, kv.Direction == DirectionKind.Rtl);
-            be.FracY = StaticFraction(aa, false, false, false);
+            be.FracX = SelfFraction(ja, in kv, brtl, inlineAxis: true);
+            be.FracY = SelfFraction(aa, in kv, false, inlineAxis: false);
             // The start edge is where the box sits anyway; only a different alignment needs the content box.
             be.BlockAreaX = be.FracX != (brtl ? 1 : 0);
             be.BlockAreaY = be.FracY != 0;
@@ -772,13 +772,16 @@ public sealed partial class BlockLayoutEngine
                 }
 
                 MeasureFlowRoot(c, new Fragment(_out, a.Frag), in v, cbw, islandBasis, ph, pv, availContent, double.NaN, out sizeW, out replacedH);
-                // CSS Position 3 §5.3: an auto size with both insets given fills what they leave, whichever way the content flows.
-                if (v.Width.Kind == LengthKind.Auto && !double.IsNaN(left) && !double.IsNaN(right))
+                // CSS Position 3 §5.3: an auto size with both insets given fills what they leave, whichever way the content flows, unless a
+                // self-alignment other than normal or stretch keeps it at its content size so there is room to align it in.
+                bool fillW = v.Width.Kind == LengthKind.Auto && !double.IsNaN(left) && !double.IsNaN(right) && !AlignsAwayFromStretch(v.JustifySelf);
+                bool fillH = v.Height.Kind == LengthKind.Auto && !double.IsNaN(top) && !double.IsNaN(bottom) && !AlignsAwayFromStretch(v.AlignSelf);
+                if (fillW)
                 {
                     sizeW = Math.Max(0, cbw - left - right - (double.IsNaN(mlv) ? 0 : mlv) - (double.IsNaN(mrv) ? 0 : mrv) - ph);
                 }
 
-                if (v.Height.Kind == LengthKind.Auto && !double.IsNaN(top) && !double.IsNaN(bottom))
+                if (fillH)
                 {
                     replacedH = Math.Max(0, cbh - top - bottom - (double.IsNaN(mtv) ? 0 : mtv) - (double.IsNaN(mbv) ? 0 : mbv) - pv);
                 }
@@ -787,8 +790,8 @@ public sealed partial class BlockLayoutEngine
                 {
                     // CSS Sizing 4 §5.1 and CSS Position 3 §5.3: of an orthogonal root's two axes, the one the insets or the style left
                     // definite gives the other through the preferred ratio (physical, width over height).
-                    bool wDef = v.Width.Kind == LengthKind.Px || (v.Width.Kind == LengthKind.Auto && !double.IsNaN(left) && !double.IsNaN(right));
-                    bool hDef = v.Height.Kind == LengthKind.Px || (v.Height.Kind == LengthKind.Auto && !double.IsNaN(top) && !double.IsNaN(bottom));
+                    bool wDef = v.Width.Kind == LengthKind.Px || fillW;
+                    bool hDef = v.Height.Kind == LengthKind.Px || fillH;
                     bool boxRatio = v.BoxSizing == BoxSizingKind.BorderBox && !v.AspectRatioAuto;
                     if (wDef && !hDef)
                     {
@@ -1028,24 +1031,19 @@ public sealed partial class BlockLayoutEngine
         {
             // CSS Align 3 §9.2 and Position 3 §4.2: a box with both insets given and no auto margins on an axis is aligned within the
             // inset-modified containing block by align-self / justify-self; free space the alignment leaves is not the margins'.
-            if (!double.IsNaN(left) && !double.IsNaN(right) && !double.IsNaN(mlv) && !double.IsNaN(mrv))
+            bool scrolls = a.Cb >= 0 && !a.Fixed && _boxes.Make(_out.BoxOf(a.Cb)).Values.IsScrollContainer;
+            if (!double.IsNaN(left) && !double.IsNaN(right) && !double.IsNaN(mlv) && !double.IsNaN(mrv) && v.JustifySelf is not (AlignKind.Normal or AlignKind.Auto or AlignKind.Stretch))
             {
-                double fx = StaticFraction(v.JustifySelf == AlignKind.Auto ? AlignKind.Normal : v.JustifySelf, cbRtl, v.Direction == DirectionKind.Rtl);
-                double free = cbw - left - right - bb.Width - mlv - mrv;
-                if (fx != (cbRtl ? 1 : 0) && !(v.JustifySelfOverflow == AlignOverflowKind.Safe && free < 0) && v.JustifySelf is not (AlignKind.Normal or AlignKind.Auto or AlignKind.Stretch))
-                {
-                    x = cbx + left + mlv + (free * fx) - px;
-                }
+                double fx = SelfFraction(v.JustifySelf, in v, cbRtl, inlineAxis: true);
+                double p = AlignInInsets(left, cbw - left - right, cbw, bb.Width + mlv + mrv, fx, cbRtl, v.JustifySelfOverflow, scrolls, anchored);
+                x = cbx + p + mlv - px;
             }
 
-            if (!double.IsNaN(top) && !double.IsNaN(bottom) && !double.IsNaN(mtv) && !double.IsNaN(mbv))
+            if (!double.IsNaN(top) && !double.IsNaN(bottom) && !double.IsNaN(mtv) && !double.IsNaN(mbv) && v.AlignSelf is not (AlignKind.Normal or AlignKind.Auto or AlignKind.Stretch))
             {
-                double fy = StaticFraction(v.AlignSelf == AlignKind.Auto ? AlignKind.Normal : v.AlignSelf, false, false, false);
-                double free = cbh - top - bottom - bb.Height - mtv - mbv;
-                if (fy != 0 && !(v.AlignSelfOverflow == AlignOverflowKind.Safe && free < 0) && v.AlignSelf is not (AlignKind.Normal or AlignKind.Auto or AlignKind.Stretch))
-                {
-                    y = cby + top + mtv + (free * fy) - py;
-                }
+                double fy = SelfFraction(v.AlignSelf, in v, false, inlineAxis: false);
+                double p = AlignInInsets(top, cbh - top - bottom, cbh, bb.Height + mtv + mbv, fy, false, v.AlignSelfOverflow, scrolls, anchored);
+                y = cby + p + mtv - py;
             }
         }
 
@@ -1188,6 +1186,50 @@ public sealed partial class BlockLayoutEngine
         {
             SolveCore(cb, start, end, minSize, marginStart, marginEnd, extra, staticStart, staticEnd, staticFromStart, startWins, negativeCenter, fitMin, fitMax, out usedStart, out usedSize, out usedMarginStart, out usedMarginEnd, center);
         }
+    }
+
+    // CSS Align 3 §4.4.1.2: where the margin box of an aligned positioned box starts, from the containing block's start-of-axis edge. With no
+    // overflow keyword, and with safe, a box that fits the inset-modified containing block stays inside it; a larger one covers it while staying
+    // inside the overflow limit (that rectangle joined with the containing block, without end where the containing block scrolls); a box too large
+    // for that starts at the limit's start side. unsafe honours the alignment whatever happens.
+    private static double AlignInInsets(double start, double room, double cb, double size, double fraction, bool startAtEnd, AlignOverflowKind overflow, bool scrolls, bool anchored)
+    {
+        double wanted = start + ((room - size) * fraction);
+        if (overflow == AlignOverflowKind.Unsafe || (anchored && !(overflow == AlignOverflowKind.Safe && room < size)))
+        {
+            return wanted;
+        }
+
+        if (anchored)
+        {
+            return startAtEnd ? start + room - size : start;
+        }
+
+        if (size <= room)
+        {
+            return wanted;
+        }
+
+        double low = Math.Min(0, start), high = Math.Max(cb, start + room);
+        if (scrolls)
+        {
+            if (startAtEnd)
+            {
+                low = double.NegativeInfinity;
+            }
+            else
+            {
+                high = double.PositiveInfinity;
+            }
+        }
+
+        if (size <= high - low)
+        {
+            double covering = Math.Clamp(wanted, start + room - size, Math.Max(start + room - size, start));
+            return Math.Min(Math.Max(covering, low), high - size);
+        }
+
+        return startAtEnd ? high - size : low;
     }
 
     private static void SolveCore(

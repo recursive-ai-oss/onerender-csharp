@@ -123,6 +123,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- Vertical writing modes: a box whose writing mode crosses its container's is aligned by `justify-self` and `align-self` also when positioned between two insets or stretched on a block line, `self-start` and `self-end` follow its own sides, and an overflowing aligned positioned box stays inside its containing block unless `unsafe` (CSS Box Alignment 3).
 - An `input` of type `submit` or `reset` with an empty `value` attribute has no label; the words "Submit" and "Reset" show only where the attribute is missing.
 - An SVG used as an image now takes the fragment of its address: the named element matches `:target` in it, and a `view` element or `svgView()` chooses its view box, in `img`, backgrounds, masks, border images, list markers and `content` (icon sprites showed nothing). The host is asked for a file once, however many of its parts a page shows.
 - A border side without a width no longer draws a hairline when the box is rotated or skewed (chevrons drawn from two borders showed as diamonds).
