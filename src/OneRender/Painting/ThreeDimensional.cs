@@ -163,6 +163,12 @@ internal static class ThreeDimensional
         return any;
     }
 
+    /// <summary>
+    /// True when nothing above the participant moves it out of the plane its context was established in, so it can be painted beside
+    /// the other planes without a matrix of its own and keep painting order among the coplanar ones (§4.1.2).
+    /// </summary>
+    public static bool Unmoved(IBoxMatrixSource source, int fragment) => !Accumulated(source, fragment, out Matrix4x4 m) || m.IsIdentity;
+
     /// <summary>The matrix that draws the z = 0 plane where the 3D matrix puts it: the z row and column are dropped.</summary>
     public static Matrix4x4 Flatten(in Matrix4x4 m) => new(
         m.M11, m.M12, 0, m.M14,

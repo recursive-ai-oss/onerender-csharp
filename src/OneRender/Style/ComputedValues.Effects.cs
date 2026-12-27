@@ -16,10 +16,11 @@ public partial struct ComputedValues
 
     /// <summary>
     /// True when <c>transform-style: preserve-3d</c> takes effect: the used value is <c>flat</c> when the element clips or scrolls its
-    /// overflow, or has opacity, a filter, a clip-path, a mask, a blend mode or isolation (Transforms 2 §9).
+    /// overflow, or has opacity, a filter, a clip-path, a mask, a blend mode or isolation (Transforms 2 §7.1). <c>overflow: clip</c>
+    /// flattens too, though the section leaves it out: planes are painted beside their ancestors and would escape the clip.
     /// </summary>
     internal readonly bool UsesPreserve3D =>
-        TransformStyle == TransformStyleKind.Preserve3D && OverflowX is OverflowKind.Visible or OverflowKind.Clip && OverflowY is OverflowKind.Visible or OverflowKind.Clip
+        TransformStyle == TransformStyleKind.Preserve3D && OverflowX == OverflowKind.Visible && OverflowY == OverflowKind.Visible
         && Opacity >= 1.0 && Filter.IsNone && BackdropFilter.IsNone && ClipPath.Kind == ClipPathKind.None && !Mask.HasImages
         && MixBlendMode == BlendMode.Normal && !Isolate;
 

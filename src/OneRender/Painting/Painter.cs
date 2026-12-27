@@ -1040,7 +1040,7 @@ public sealed partial class Painter : IBoxMatrixSource
             int z = zApplies && !v.ZIndexAuto ? v.ZIndex : 0;
             _has3D |= v.TransformStyle == TransformStyleKind.Preserve3D;
             bool backface = v.BackfaceHidden && ThreeDimensional.Participates(this, i);
-            if ((box.IsTransformable && (v.HasTransform || v.WillChangeContainingBlock) || backface) && v.TopLayerOrder == 0 && ThreeDimensional.Participates(this, i))
+            if ((box.IsTransformable && (v.HasTransform || v.WillChangeContainingBlock) || backface || (box.IsTransformable && ThreeDimensional.Participates(this, i) && ThreeDimensional.Unmoved(this, i))) && v.TopLayerOrder == 0 && ThreeDimensional.Participates(this, i))
             {
                 z = JoinContext(i, z);
             }
@@ -1066,7 +1066,10 @@ public sealed partial class Painter : IBoxMatrixSource
             _phaseOf[i] = 1L << 40;
             if (link)
             {
-                Defer(context, i, 0);
+                // A positioned box no transform above it moves sorts with the planes of its 3D rendering context, so that it keeps
+                // painting order among the coplanar ones.
+                int step = _has3D && box.IsTransformable && ThreeDimensional.Participates(this, i) && ThreeDimensional.Unmoved(this, i) ? JoinContext(i, 0) : 0;
+                Defer(context, i, step);
             }
 
             return;
