@@ -463,7 +463,7 @@ internal sealed partial class Fragmenter
             return;
         }
 
-        if (_kind == FragmentationKind.Column && (row == plan.RowCount - 1 && !plan.Balanced && (!plan.Wrap || plan.Nested)))
+        if (_kind == FragmentationKind.Column && (row == plan.RowCount - 1 && (!plan.Wrap || plan.Nested)))
         {
             AddOverflowColumns(root, plan, rec);
         }
@@ -579,6 +579,16 @@ internal sealed partial class Fragmenter
         }
 
         int extra = (int)Math.Min(1000, Math.Ceiling((_oofEnd - limit - Eps) / h));
+        if (plan.Balanced && !plan.Nested)
+        {
+            // Balancing made the columns tall enough for what it was told of; it opens columns up to the count, none beyond it.
+            extra = Math.Min(extra, plan.PerRow - _rCount);
+            if (extra <= 0)
+            {
+                return;
+            }
+        }
+
         int n = _rCount + extra;
         int baseIdx = Math.Max(_pN, _pYs.Length - 0);
         int need = _pN + n;
@@ -1313,7 +1323,15 @@ internal sealed partial class Fragmenter
             return false;
         }
 
-        return _boxes.Make(_t.BoxOf(parent)).Context is FormattingContext.Flex or FormattingContext.Grid;
+        Box p = _boxes.Make(_t.BoxOf(parent));
+        if (p.Context is not (FormattingContext.Flex or FormattingContext.Grid))
+        {
+            return false;
+        }
+
+        // A container with no items of its own, or one the cut left as it was laid out, has its positioned children where the strip
+        // has them, so they are cut like any others.
+        return FlexUnfolded(parent, out _);
     }
 
     // An absolutely positioned box whose containing block is the container being fragmented (or lies outside it) and whose block offset
