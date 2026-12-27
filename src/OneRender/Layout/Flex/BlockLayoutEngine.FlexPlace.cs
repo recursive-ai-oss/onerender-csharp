@@ -399,7 +399,7 @@ public sealed partial class BlockLayoutEngine
 
             // Cross axis.
             double lineC = line.Cross;
-            bool crossAuto = double.IsNaN(it.CrossStyle);
+            bool crossAuto = double.IsNaN(it.CrossStyle) || (it.Flags & CrossStretchFlag) != 0;
             bool autoStart = (it.AutoMask & 4) != 0, autoEnd = (it.AutoMask & 8) != 0;
             if (it.Align == AlignKind.Stretch && crossAuto && !autoStart && !autoEnd)
             {

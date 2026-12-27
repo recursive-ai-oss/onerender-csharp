@@ -1017,6 +1017,15 @@ public sealed partial class BlockLayoutEngine
                 });
             }
 
+            // The static position of a positioned child moves with the content it would have been among (CSS Align 3 §7.1).
+            for (int i = _absCount - 1; orthAxis < 2 && va is VerticalAlignKind.Middle or VerticalAlignKind.Bottom && i >= 0; i--)
+            {
+                if (_abs[i].Parent == cell.Frag)
+                {
+                    _abs[i].StaticTop += dy;
+                }
+            }
+
             double bl = _out.BaselineOf(cell.Frag);
             if (!double.IsNaN(bl))
             {

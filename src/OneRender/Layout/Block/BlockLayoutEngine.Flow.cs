@@ -1629,10 +1629,24 @@ public sealed partial class BlockLayoutEngine
     /// CSS Box Alignment 3 §7.1: the content of a block container is one alignment subject; <c>align-content</c> moves it within the
     /// content box when that is taller (or, unless <c>safe</c>, shorter) than the content.
     /// </summary>
+    private static bool KeptInOneColumn(Box box)
+    {
+        for (int depth = 0; !box.IsNull && !box.Values.IsMulticol && depth < 64; box = box.Parent, depth++)
+        {
+            if (box.Values.BreakInside is BreakInsideKind.Avoid or BreakInsideKind.AvoidColumn)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private void ShiftForBlockAlignContent(ref Frame t, double contentH, double cursor, FrameFlags fl)
     {
-        // Alignment of fragmented content is left undefined by the specification; content inside columns stays at its start.
-        if ((fl & (FrameFlags.Multicol | FrameFlags.Flex)) != 0 || t.Box < 0 || _mcOpen > 0)
+        // Alignment of fragmented content is left undefined by the specification: a multi-column container does not align its own, and a
+        // block inside columns does only when break-inside: avoid keeps it in one of them.
+        if ((fl & (FrameFlags.Multicol | FrameFlags.Flex)) != 0 || t.Box < 0 || (_mcOpen > 0 && !KeptInOneColumn(_boxes.Make(t.Box))))
         {
             return;
         }
@@ -1653,11 +1667,16 @@ public sealed partial class BlockLayoutEngine
             case AlignKind.End or AlignKind.FlexEnd:
                 dy = free;
                 break;
+            // Box Alignment 3 §9.3: a last baseline with no group to share it with falls back to the safe end. A grid or flex item has one.
+            case AlignKind.LastBaseline when _boxes.Make(t.Box).Parent is { IsNull: false, Context: not (FormattingContext.Grid or FormattingContext.Flex) }:
+                dy = Math.Max(0, free);
+                break;
             default:
                 return;
         }
 
-        if (free < 0 && v.AlignContentOverflow == AlignOverflowKind.Safe)
+        // Content taller than its box stays at the start unless the alignment is marked unsafe (observed in Chrome for block containers).
+        if (free < 0 && v.AlignContentOverflow != AlignOverflowKind.Unsafe)
         {
             return;
         }
