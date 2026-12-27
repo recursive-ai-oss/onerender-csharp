@@ -462,8 +462,8 @@ public static class ComputedStyleSerializer
 
         Rect bb = f.BorderBox;
         Insets bd = f.Border, pd = f.Padding;
-        double w = v.TransformBox == TransformBoxKind.ContentBox ? Math.Max(0, bb.Width - bd.Horizontal - pd.Horizontal) : bb.Width;
-        double h = v.TransformBox == TransformBoxKind.ContentBox ? Math.Max(0, bb.Height - bd.Vertical - pd.Vertical) : bb.Height;
+        double w = v.TransformBox is TransformBoxKind.ContentBox or TransformBoxKind.FillBox ? Math.Max(0, bb.Width - bd.Horizontal - pd.Horizontal) : bb.Width;
+        double h = v.TransformBox is TransformBoxKind.ContentBox or TransformBoxKind.FillBox ? Math.Max(0, bb.Height - bd.Vertical - pd.Vertical) : bb.Height;
         Matrix4x4 m = v.Transform.ToMatrix(w, h);
         bool flat = m.M13 == 0 && m.M14 == 0 && m.M23 == 0 && m.M24 == 0 && m.M31 == 0 && m.M32 == 0 && m.M34 == 0 && m.M43 == 0 && m.M33 == 1 && m.M44 == 1;
         if (flat)
@@ -484,7 +484,7 @@ public static class ComputedStyleSerializer
         ref readonly ComputedValues v = ref node.Values;
         Rect bb = f.BorderBox;
         Insets bd = f.Border, pd = f.Padding;
-        bool content = !perspective && v.TransformBox == TransformBoxKind.ContentBox;
+        bool content = !perspective && v.TransformBox is TransformBoxKind.ContentBox or TransformBoxKind.FillBox;
         double w = content ? Math.Max(0, bb.Width - bd.Horizontal - pd.Horizontal) : bb.Width;
         double h = content ? Math.Max(0, bb.Height - bd.Vertical - pd.Vertical) : bb.Height;
         PositionSpec o = perspective ? v.PerspectiveOrigin : v.TransformOrigin;

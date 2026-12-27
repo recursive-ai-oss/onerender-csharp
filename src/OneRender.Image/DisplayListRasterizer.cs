@@ -35,7 +35,7 @@ public sealed class RasterOptions
     /// <summary>
     /// The page's font collection, so text in inline SVG resolves families as the page's own text does: the generic families and names such as
     /// <c>Arial</c> map to the same packaged faces, and the <c>@font-face</c> files the page has loaded are used for the families the SVG names.
-    /// Null (the default) uses the packaged faces under their own names.
+    /// Null (the default) takes the collection the list was painted with, and without one uses the packaged faces under their own names.
     /// </summary>
     public FontCatalog? SvgFontCatalog { get; set; }
 

@@ -25,7 +25,7 @@ public sealed partial class InteractivePage
 
         _groupAnchorsPage = _page;
         _groupAnchorsDocument = _page.Document;
-        var found = new List<(Node, Node)>();
+        List<(Node, Node)>? found = null; // made only for a page that has such links, since every edit asks
         Document doc = _page.Document;
         DocumentStyles view = CurrentView();
         var styles = new StyleSource(view);
@@ -48,11 +48,11 @@ public sealed partial class InteractivePage
             Node target = doc.GetElementById(Uri.UnescapeDataString(href[1..]));
             if (!target.IsNull)
             {
-                found.Add((a, target));
+                (found ??= []).Add((a, target));
             }
         }
 
-        _groupAnchors = [.. found];
+        _groupAnchors = found is null ? [] : [.. found];
         return _groupAnchors;
     }
 

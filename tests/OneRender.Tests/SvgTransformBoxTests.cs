@@ -117,6 +117,19 @@ public class SvgTransformBoxTests
 
     private const string Turned = "<svg width=200 height=200><rect id=t x=60 y=60 width=60 height=60 style='transform-box:fill-box;transform-origin:center;transform:rotate(45deg)'/></svg>";
 
+    [Theory]
+    [InlineData("fill-box", 50)]
+    [InlineData("content-box", 50)]
+    [InlineData("stroke-box", 100)]
+    [InlineData("view-box", 100)]
+    public void OnACssBoxTheSvgWordsNameItsContentOrBorderBox(string word, double left)
+    {
+        // The origin is the left edge of the reference box: 150 for the content box, 100 for the border box, which is 100 wide.
+        InteractivePage p = Page("<div id=t style='margin-left:100px;box-sizing:border-box;width:100px;height:100px;border-left:50px solid;transform:scale(2);transform-origin:0 0;transform-box:" + word + "'></div>");
+        Rect r = Of(p, "t");
+        Near(r, left, 0, 200, 200, word);
+    }
+
     [Fact]
     public void TheDrawingAndTheHitTestAgreeOnTheTurnedShape()
     {

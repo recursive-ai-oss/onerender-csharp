@@ -117,6 +117,15 @@ public sealed class HtmlPageOptions
     /// </summary>
     public bool HostRunsScripts { get; init; }
 
+    /// <summary>
+    /// Which links the user has visited, from the first style pass: they paint with their <c>:visited</c> colors (HTML Standard 4.16.3,
+    /// Selectors 4 section 8). Asked about <c>a</c> and <c>area</c> elements with an <c>href</c>; resolve the address against the page's base URL.
+    /// The same privacy rules apply as for <see cref="Interaction.InteractivePage.SetVisitedLinks"/>, which replaces this later: only colors change, and
+    /// queries, layout and hit testing answer as if no link were visited. The function must be deterministic between two calls of
+    /// <see cref="Interaction.InteractivePage.SetVisitedLinks"/>. Documents inside frames are not asked. Default null: no link is visited.
+    /// </summary>
+    public Func<Node, bool>? VisitedLinks { get; init; }
+
     /// <summary>The layout to run; null uses <see cref="BlockLayoutEngine"/>.</summary>
     public ILayoutEngine? Layout { get; init; }
 
@@ -253,6 +262,7 @@ public sealed class HtmlPageOptions
         FrameDepth = FrameDepth,
         FrameHost = FrameHost,
         HostRunsFrames = HostRunsFrames,
+        VisitedLinks = VisitedLinks,
         ScriptingEnabled = ScriptingEnabled,
         HostRunsScripts = HostRunsScripts,
         MediaWidth = MediaWidth,
@@ -293,6 +303,7 @@ public sealed class HtmlPageOptions
         FrameDepth = FrameDepth,
         FrameHost = FrameHost,
         HostRunsFrames = HostRunsFrames,
+        VisitedLinks = VisitedLinks,
     };
 
     // The same options for another viewport and device pixel ratio; every other setting is carried over.
@@ -327,6 +338,7 @@ public sealed class HtmlPageOptions
         FrameDepth = FrameDepth,
         FrameHost = FrameHost,
         HostRunsFrames = HostRunsFrames,
+        VisitedLinks = VisitedLinks,
     };
 }
 
@@ -597,7 +609,7 @@ public sealed partial class HtmlPage : Animation.IReferenceBoxes
         ArgumentOutOfRangeException.ThrowIfLessThan(options.ViewportHeight, 1);
         cancellationToken.ThrowIfCancellationRequested();
         options = WithDocumentBase(document, options);
-        var context = new StyleContext { Media = StyleMedia(options), Environment = options.Environment, Target = target };
+        var context = new StyleContext { Media = StyleMedia(options), Environment = options.Environment, Target = target }.WithVisitedLinks(options.VisitedLinks);
         Func<string, byte[]?>? bytes = options.StylesheetBytes;
         StyleSourceOptions MakeOptions()
         {
