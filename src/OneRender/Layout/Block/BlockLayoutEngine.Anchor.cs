@@ -523,7 +523,7 @@ public sealed partial class BlockLayoutEngine
             return;
         }
 
-        _anScrolls = AnchorScroll.Of(_out, AnchorScrollState!, f, _anCbFrag, _anIsFixed && _anCbFrag < 0, _vpSource, _icbW, _icbH, out _anScrollX, out _anScrollY);
+        _anScrolls = AnchorScroll.Of(_out, AnchorScrollState!, f, _anCbFrag, _anIsFixed && _anCbFrag < 0, _vpSource, _icbW, _icbH, out _anScrollX, out _anScrollY, layingOut: true);
         for (int pageAxis = 0; pageAxis < 2; pageAxis++)
         {
             double d = pageAxis == 0 ? _anScrollX : _anScrollY;

@@ -262,8 +262,19 @@ public sealed partial class BoxTree
             Array.Resize(ref _holdsAnchor, Math.Max(_count, box + 1));
         }
 
-        for (int b = box; b >= 0 && !_holdsAnchor[b]; b = _parent[b])
+        for (int b = box; b >= 0; b = _parent[b])
         {
+            if (b >= _holdsAnchor.Length)
+            {
+                // A patch appends boxes, so a parent can come after its child.
+                Array.Resize(ref _holdsAnchor, Math.Max(_count, b + 1));
+            }
+
+            if (_holdsAnchor[b])
+            {
+                break;
+            }
+
             _holdsAnchor[b] = true;
         }
     }

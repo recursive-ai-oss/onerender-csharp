@@ -24,8 +24,9 @@ internal static class AnchorScroll
     /// <param name="vh">The viewport height.</param>
     /// <param name="dx">The horizontal displacement: sticky offsets less scroll offsets.</param>
     /// <param name="dy">The vertical displacement.</param>
+    /// <param name="layingOut">Whether the tree is still being laid out.</param>
     /// <returns>Whether anything that scrolls or sticks lies between the two, so the displacement can change without a layout.</returns>
-    public static bool Of(FragmentTree tree, ScrollState scroll, int anchor, int containing, bool fixedBox, int vpSource, double vw, double vh, out double dx, out double dy)
+    public static bool Of(FragmentTree tree, ScrollState scroll, int anchor, int containing, bool fixedBox, int vpSource, double vw, double vh, out double dx, out double dy, bool layingOut = false)
     {
         dx = dy = 0;
         bool depends = false;
@@ -95,9 +96,11 @@ internal static class AnchorScroll
         dy += by;
         if (fixedBox && !underFixed)
         {
-            ScrollRange page = ScrollState.GetViewportRange(tree, vw, vh);
-            dx -= page.ClampX(scroll.ViewportX);
-            dy -= page.ClampY(scroll.ViewportY);
+            // While the tree is being laid out its overflow is not known yet, and clamping to it would cut the scroll short; the position was
+            // clamped when it was set, and a layout that shrinks the page clamps it again, which lays out anew.
+            ScrollRange page = layingOut ? default : ScrollState.GetViewportRange(tree, vw, vh);
+            dx -= layingOut ? scroll.ViewportX : page.ClampX(scroll.ViewportX);
+            dy -= layingOut ? scroll.ViewportY : page.ClampY(scroll.ViewportY);
             depends = true;
         }
 
