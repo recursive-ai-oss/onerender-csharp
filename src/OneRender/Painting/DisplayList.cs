@@ -24,7 +24,7 @@ public sealed partial class DisplayList
     public const int FormatMajor = 1;
 
     /// <summary>Minor version of the format this library writes. Higher minors only add item kinds and fields.</summary>
-    public const int FormatMinor = 5;
+    public const int FormatMinor = 6;
 
     private const int FlagInset = 1;
     private const int FlagTiled = 2;
@@ -130,6 +130,7 @@ public sealed partial class DisplayList
         _advFace = null;
         Array.Clear(_strings, 0, _stringCount);
         _stringCount = 0;
+        _handleCount = 0;
         Array.Clear(_table);
         _top = -1;
         _depth = 0;

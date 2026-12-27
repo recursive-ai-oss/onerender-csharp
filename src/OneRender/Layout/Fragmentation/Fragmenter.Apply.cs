@@ -1103,6 +1103,13 @@ internal sealed partial class Fragmenter
                 botCol = Math.Min(botCol, rowsEnd - YsV(k, in p) + TV(k, in p) - p.AccBottom);
             }
 
+            else if (k != kE && !clone && _kind == FragmentationKind.Column && box.Context is FormattingContext.Block or FormattingContext.FlowRoot or FormattingContext.Grid
+                && border.Bottom + pad.Bottom > Eps && Math.Abs(cBot - border.Bottom - pad.Bottom - YeV(k, in p)) <= Eps)
+            {
+                // The break fell before the bottom padding and border, at the content's end, so the piece ends there too.
+                botCol = Math.Min(botCol, YeV(k, in p) - YsV(k, in p) + TV(k, in p) - p.AccBottom);
+            }
+
             if (_gridCut.Length < count)
             {
                 Array.Resize(ref _gridCut, Math.Max(count, _gridCut.Length * 2));
@@ -1153,7 +1160,7 @@ internal sealed partial class Fragmenter
             MarkBlockPieces(pbase, count);
         }
 
-        SplitGapRules(c, pbase, count, kS, kE, cTop, cBot, in p);
+        SplitGapRules(c, firstChild, pbase, count, kS, kE, cTop, cBot, in p);
 
         PushFrame(new AFrame
         {
@@ -1313,7 +1320,7 @@ internal sealed partial class Fragmenter
     // is given by `top`, not by its static position.
     private bool PhysicalAbsolute(Box box, int c, int pi)
     {
-        if (_kind != FragmentationKind.Column || box.IsNull || !IsAbsolute(box) || box.Values.Position != PositionKind.Absolute || ParentIsFlexOrGrid(c) || SplitsHere(c, pi))
+        if (_kind != FragmentationKind.Column || box.IsNull || !IsAbsolute(box) || box.Values.Position != PositionKind.Absolute || (ParentIsFlexOrGrid(c) && !HasBlockOffset(c)) || SplitsHere(c, pi))
         {
             return false;
         }

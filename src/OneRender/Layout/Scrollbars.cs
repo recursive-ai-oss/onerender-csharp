@@ -152,19 +152,20 @@ internal static class ScrollbarBits
             return;
         }
 
-        ViewportOverflow.Resolve(boxes, out _, out OverflowKind oy, out _);
-        bool stable = rv.ScrollbarGutter != ScrollbarGutterKind.Auto && oy is OverflowKind.Hidden or OverflowKind.Scroll or OverflowKind.Auto;
-        if ((bars & Vertical) != 0 || stable)
+        ViewportOverflow.Resolve(boxes, out OverflowKind ox, out OverflowKind oy, out _);
+        bool vertical = rv.WritingMode != WritingModeKind.HorizontalTb;
+        bool stable = rv.ScrollbarGutter != ScrollbarGutterKind.Auto && (vertical ? ox : oy) is OverflowKind.Hidden or OverflowKind.Scroll or OverflowKind.Auto;
+        if ((bars & Vertical) != 0 || (stable && !vertical))
         {
             right = t;
         }
 
-        if (stable && rv.ScrollbarGutter == ScrollbarGutterKind.StableBothEdges)
+        if (stable && !vertical && rv.ScrollbarGutter == ScrollbarGutterKind.StableBothEdges)
         {
             left = t;
         }
 
-        if ((bars & Horizontal) != 0)
+        if ((bars & Horizontal) != 0 || (stable && vertical))
         {
             bottom = bt;
         }
@@ -195,6 +196,21 @@ internal static class ScrollbarBits
     public static void PhysicalGuttersOf(Tree.BoxTree boxes, int box, in ComputedValues v, out double left, out double right, out double bottom)
     {
         byte bars = box < 0 ? (byte)0 : Physical(boxes.BarsOf(box), in v);
-        Gutters(in v, bars, out left, out right, out bottom);
+        if (v.WritingMode == WritingModeKind.HorizontalTb || v.ScrollbarGutter == ScrollbarGutterKind.Auto)
+        {
+            Gutters(in v, bars, out left, out right, out bottom);
+            return;
+        }
+
+        // CSS Overflow 4 §3: the stable gutter is at the inline edges, which in a vertical writing mode are the top and bottom ones.
+        ComputedValues plain = v;
+        plain.ScrollbarGutter = ScrollbarGutterKind.Auto;
+        Gutters(in plain, bars, out left, out right, out bottom);
+        bool scrolls = v.OverflowX is OverflowKind.Hidden or OverflowKind.Scroll or OverflowKind.Auto
+            || v.OverflowY is OverflowKind.Hidden or OverflowKind.Scroll or OverflowKind.Auto;
+        if (scrolls)
+        {
+            bottom = Height(in v);
+        }
     }
 }

@@ -7,6 +7,13 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 ### Changed
 
 - Scroll anchoring keeps the viewport still for text and absolutely positioned content, prefers the focused text field, and leaves the position alone when a box enters or leaves the flow, when `overflow-anchor: none` arrives with the change and after an editing command. A relative scroll past the last snap area of a mandatory container stays on it.
+- The pictures of inline SVG `image` and `feImage` elements are drawn when the rasterizer's image resolver is not an `ImageStore`, such as a host's wrapper of one.
+- `transform-box: fill-box` and `stroke-box` on a CSS box act as `content-box` and `border-box`, and inline SVG text is drawn with `@font-face` files that only the SVG names, also when the host sets no `SvgFontCatalog`.
+- A column break that would fall among a box's bottom padding and border falls before them, at the end of its content.
+- `getComputedStyle` resolves a grid item's percentage margins against its grid area, as layout does.
+- A grid without a baseline-aligned item takes its first baseline from the first item in row-major grid order, and its last from the last, not by document order; a grid item with an auto block margin takes no part in baseline alignment.
+- A table takes its first baseline from its first row and, as a flex or grid item, its last from its last row: the baseline of baseline-aligned cells, else the lowest content edge of the cells; a row with no cell has it at its top.
+- The baseline of a multi-column container whose line ends where its column does is read from that column.
 - A snap area counts as visible in the snapport with its `scroll-margin` around it.
 - Scroll snap chooses among aligned snap areas as CSS Scroll Snap 1 section 6.2.1 says (focused, then targeted, inner before outer, both axes before one, tree order), keeps that choice while only layout changes, and ends a re-snap with `scrollend`.
 - With deferred scroll events, a scroll made while the waiting events are dispatched (from a listener or a promise it resolves) waits for the next dispatch instead of firing at once.
@@ -151,6 +158,11 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- Vertical writing: the content of a `vertical-rl`, `sideways-rl` or `sideways-lr` scroll container starts beside its scrollbar instead of under it.
+- Scroll anchoring now holds on to a line of text; a text node chosen as the anchor was dropped before.
+- Vertical writing: scrollable overflow leaves out positioned boxes that lie wholly before a start edge; scroll anchoring adjusts along the block axis of vertical scrollers; a stable `scrollbar-gutter` of a vertical scroller or root is at its top and bottom edges.
+- Vertical writing: `scrollIntoView` aligns block and inline along the axes of the scrolling box; top-layer boxes with `auto` insets sit at the start of their containing block; an orthogonal flow is no longer sized by an ancestor that has a definite height and does not scroll; text that is a child of the root follows the writing mode the body gives it; combined text wider than its cell uses the font's half, third or quarter width forms before being squeezed.
+- Fragmentation: the rows of a `column-wrap` multi-column container inside another one continue in the next outer column; a positioned grid or flex child with a block offset stays where the offset puts it in a multi-column container; gap decorations run beside flex content that cannot be cut, and overlapping multi-column row rule segments paint once.
 - Editing hosts: a deletion that leaves only the spaces that opened a line removes them; a run of no-break spaces joined to text reads as before.
 - Editing hosts: `delete` and `forwardDelete` report that they ran where nothing lies that way; deleting a selection of a whole editable document keeps its body; an inline host gets no placeholder break; focus puts the caret inside an opening line block.
 - Editing hosts: an image inserted into a run of spaces leaves the spaces after it as they were.
@@ -318,6 +330,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Added
 
+- `HtmlPageOptions.VisitedLinks` paints visited links as `:visited` from the first layout; `SetVisitedLinks` no longer runs autofocus.
 - Editing hosts: `ExecCommand` also runs `styleWithCSS`, the colour, font and link commands, `removeFormat`, `justify*`, `indent`, `outdent`, `insertOrderedList`, `insertUnorderedList`, `formatBlock` and `insertHorizontalRule` (execCommand draft), with `QueryCommandState`, `QueryCommandValue` and the new `QueryCommandIndeterm` answering for them. A format asked for at a caret goes to the text typed next. The format commands and `ApplyFormat` now restructure markup as the draft says, for example `<strike>` for struck text and merged wrappers.
 - `InteractivePage.ModifySelection` moves or extends the document selection by character, word, line, paragraph or their boundaries, as `selection.modify()` does.
 - Text shadows are cast by decorations too; a set decoration thickness is snapped to device pixels and its underline starts half of it below the baseline; `text-underline-position: from-font` uses the font's position; decorations inherited by an inner block take its font.

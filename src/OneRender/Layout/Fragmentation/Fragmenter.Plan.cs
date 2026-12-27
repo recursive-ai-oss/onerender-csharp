@@ -34,6 +34,12 @@ internal struct PlanInput
     /// </summary>
     public bool Nested;
 
+    /// <summary>
+    /// A wrapping container inside a column-filling one: it lays out its own rows of columns (Multicol 2 column-wrap), and the outer
+    /// columns cut them between rows.
+    /// </summary>
+    public bool CutRows;
+
     /// <summary>The nested container holds absolutely positioned boxes.</summary>
     public bool NestOof;
 
@@ -391,6 +397,12 @@ internal sealed partial class Fragmenter
                             LoadHints(inp.Box, rs, last ? double.PositiveInfinity : ce + Eps);
                         }
 
+                        // Room kept for a trailing margin is given up when the content does not fit the columns without it.
+                        if (last && !double.IsInfinity(avail) && inp.StripH > ce && !Fits(c0, c1, rs, ce, avail, inp.Columns, false))
+                        {
+                            avail = Math.Max(avail, inp.Height - cursor);
+                        }
+
                         h = Balance(c0, c1, rs, ce, inp.Columns, avail);
                         _balIvN = 0;
                         // A trailing margin longer than the content itself (a monolithic float with 40px margins around 20px of box) is not
@@ -563,7 +575,7 @@ internal sealed partial class Fragmenter
 
         plan.OutH = cursor;
         plan.Columns = colBase;
-        if (inp.Nested && spans > 0 && !wrap)
+        if (inp.Nested && spans > 0 && !wrap || inp.CutRows && wrap && spans == 0)
         {
             if (_nm.Length <= inp.Frag)
             {

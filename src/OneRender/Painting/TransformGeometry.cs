@@ -16,7 +16,7 @@ internal static class TransformGeometry
     /// </summary>
     /// <param name="v">The box's computed values.</param>
     /// <param name="border">The border box (x, y, width, height) in the containing space.</param>
-    /// <param name="content">The content box in the same space, used for <c>transform-box: content-box</c>.</param>
+    /// <param name="content">The content box in the same space, used for <c>transform-box: content-box</c> and <c>fill-box</c>.</param>
     /// <param name="m">The matrix, identity when <see cref="ComputedValues.HasTransform"/> is false.</param>
     /// <returns>True when the box has a transform.</returns>
     public static bool Compute(in ComputedValues v, in RectF border, in RectF content, out Matrix4x4 m) =>
@@ -41,7 +41,8 @@ internal static class TransformGeometry
             return false;
         }
 
-        RectF r = v.TransformBox == TransformBoxKind.ContentBox ? content : border;
+        // Transforms 1 §6: on a CSS box fill-box stands for content-box, stroke-box and view-box for border-box.
+        RectF r = v.TransformBox is TransformBoxKind.ContentBox or TransformBoxKind.FillBox ? content : border;
         double w = r.Width, h = r.Height;
         double ox = (float)(r.X + v.TransformOrigin.X.Resolve(w));
         double oy = (float)(r.Y + v.TransformOrigin.Y.Resolve(h));

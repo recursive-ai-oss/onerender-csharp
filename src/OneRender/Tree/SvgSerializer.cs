@@ -551,6 +551,14 @@ internal static class SvgSerializer
             }
 
             string text = v.Text.Trim();
+            // SVG 2 section 7.8: the size of an image set to auto, or to a keyword that sizes it by its contents, is the picture's own,
+            // whatever its attribute says.
+            if (tag == "image" && name is "width" or "height" && (text.ToLowerInvariantAscii() is "auto" or "min-content" or "max-content" or "fit-content"))
+            {
+                (found ??= []).Add((name, "auto"));
+                continue;
+            }
+
             if (text.Length == 0 || text.Equals("auto", StringComparison.OrdinalIgnoreCase) || text.Contains('(', StringComparison.Ordinal))
             {
                 continue;
