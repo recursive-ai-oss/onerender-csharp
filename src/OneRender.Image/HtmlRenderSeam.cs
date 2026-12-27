@@ -67,6 +67,12 @@ public sealed class RgbaImage
     // its own can then keep to the limit too.
     internal long StoreLimit { get; set; }
 
+    // An SVG picture carries its document, so that it is drawn at the size it is shown at also when it reaches the rasterizer through
+    // a resolver that only hands on pictures. The last small drawing is kept, for a viewer that draws the same page again and again.
+    internal SvgImage? Vector { get; set; }
+
+    internal VectorDrawing? LastDrawing { get; set; }
+
     /// <summary>The pixel bytes, RGBA, not premultiplied.</summary>
     public byte[] Pixels { get; }
 
@@ -129,3 +135,5 @@ public static class HtmlRenderSeam
         return HtmlRender.ToImage(html, new HtmlRenderOptions { Width = width, Height = height, BaseUrl = baseUrl, Resources = inner, AnimationTime = 0 }, cancellationToken);
     }
 }
+
+internal sealed record VectorDrawing(float Width, float Height, float Scale, RgbaImage Pixels);

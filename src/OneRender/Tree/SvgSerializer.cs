@@ -25,6 +25,8 @@ internal static class SvgSerializer
         int rootIndex = referenced ? -1 : root.Index;
         sb.Clear();
         int nodes = 0, clips = 0;
+        int taintedFilter = -1;
+        HashSet<int>? passThrough = null;
         TransformReference(root, out double refW, out double refH);
         Node n = root;
         while (true)
@@ -160,8 +162,30 @@ internal static class SvgSerializer
                     styled = AppendCascadedStyle(sb, cascaded, n, n.Index == rootIndex, rootColor, dark, shapeClip, offsetTransform is null ? null : "transform-origin:0 0", dropOwnTransform: boxed || (n.Index != rootIndex && cssTransformDeclared), boxed: boxed, dropOwnOrigin: originApplied, lengths: lengths, visited: visitedStyle?.Invoke(n), animated: overrides);
                 }
 
+                // Filter Effects 1 §15.1: a displacement map fed a tainted map passes its input through, which is what a scale of 0 does.
+                bool noDisplacement = false;
+                if (n.LocalName == "feDisplacementMap" && n.Parent.Kind == NodeKind.Element && n.Parent.LocalName == "filter")
+                {
+                    if (n.Parent.Index != taintedFilter)
+                    {
+                        taintedFilter = n.Parent.Index;
+                        passThrough = SvgFilterTaint.PassThrough(n.Parent, styles);
+                    }
+
+                    noDisplacement = passThrough?.Contains(n.Index) == true;
+                    if (noDisplacement)
+                    {
+                        sb.Append(" scale=\"0\"");
+                    }
+                }
+
                 foreach (Attr a in n.Attributes)
                 {
+                    if (noDisplacement && a.QualifiedName == "scale")
+                    {
+                        continue;
+                    }
+
                     if (idOverride is not null && n.Index == root.Index && a.QualifiedName == "id")
                     {
                         sb.Append(" id=\"");
@@ -656,7 +680,7 @@ internal static class SvgSerializer
     }
 
     // The value of one declaration in a style attribute (the last one wins), or null; parentheses and quotes hide a ';'.
-    private static string? StyleDeclarationValue(string? style, string property)
+    internal static string? StyleDeclarationValue(string? style, string property)
     {
         if (style is null || style.Length > 4096)
         {

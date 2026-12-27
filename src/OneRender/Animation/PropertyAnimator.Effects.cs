@@ -1,4 +1,6 @@
 using System.Numerics;
+using RecursiveAI.OneHtml.Css;
+using ClipPathKind = OneRender.Style.ClipPathKind;
 using System.Text;
 using OneRender.Painting;
 using OneRender.Style;
@@ -344,6 +346,8 @@ internal static partial class PropertyAnimator
     // CSS Shapes 1 §"Interpolation of basic shapes": the same shape function with the same number of values and the same reference box.
     private static bool ClipPathsInterpolable(ClipPathSpec a, ClipPathSpec b)
     {
+        a = AsInset(a);
+        b = AsInset(b);
         if (a.Kind != ClipPathKind.Shape || b.Kind != ClipPathKind.Shape || a.Shape != b.Shape || a.Box != b.Box)
         {
             return false;
@@ -352,7 +356,7 @@ internal static partial class PropertyAnimator
         switch (a.Shape)
         {
             case ShapeKind.Inset:
-                return a.Radii.Length == b.Radii.Length && AllLengths(a.Lengths) && AllLengths(b.Lengths) && AllLengths(a.Radii) && AllLengths(b.Radii);
+                return (a.Radii.Length == b.Radii.Length || a.Radii.Length == 0 || b.Radii.Length == 0) && AllLengths(a.Lengths) && AllLengths(b.Lengths) && AllLengths(a.Radii) && AllLengths(b.Radii);
             case ShapeKind.Circle:
             case ShapeKind.Ellipse:
                 return a.RadiusKeyX == 0 && a.RadiusKeyY == 0 && b.RadiusKeyX == 0 && b.RadiusKeyY == 0 && AllLengths(a.Lengths) && AllLengths(b.Lengths)
@@ -364,6 +368,18 @@ internal static partial class PropertyAnimator
             default:
                 return false;
         }
+    }
+
+    private static ClipPathSpec Rounded(ClipPathSpec s)
+    {
+        if (s.Radii.Length != 0)
+        {
+            return s;
+        }
+
+        var square = new Length[8];
+        Array.Fill(square, Length.Zero);
+        return new ClipPathSpec(ClipPathKind.Shape, s.Text) { Shape = s.Shape, Box = s.Box, Lengths = s.Lengths, Radii = square };
     }
 
     // CSS Shapes 2 path(): two paths interpolate when they have the same commands in the same order.
@@ -403,8 +419,45 @@ internal static partial class PropertyAnimator
         return r;
     }
 
+    // CSS Shapes 1 §4: rect() and xywh() interpolate as the inset() they are equivalent to.
+    private static ClipPathSpec AsInset(ClipPathSpec s)
+    {
+        if (s.Kind != ClipPathKind.Shape || s.Shape is not (ShapeKind.Rect or ShapeKind.Xywh) || s.Lengths.Length != 4)
+        {
+            return s;
+        }
+
+        Length[] l = s.Lengths;
+        Length[] insets = s.Shape == ShapeKind.Xywh
+            ? [l[1], FromFarEdge(l[0], l[2]), FromFarEdge(l[1], l[3]), l[0]]
+            : [l[0].IsAuto ? Length.Zero : l[0], l[1].IsAuto ? Length.Zero : FromFarEdge(l[1], Length.Zero), l[2].IsAuto ? Length.Zero : FromFarEdge(l[2], Length.Zero), l[3].IsAuto ? Length.Zero : l[3]];
+        return new ClipPathSpec(ClipPathKind.Shape, ShapeText.Inset(insets, s.Radii)) { Shape = ShapeKind.Inset, Box = s.Box, Lengths = insets, Radii = s.Radii };
+    }
+
+    // 100% - a - b.
+    private static Length FromFarEdge(Length a, Length b)
+    {
+        bool zero = b.Kind == LengthKind.Px && b.Value == 0;
+        if (a.Kind == LengthKind.Percent && (zero || b.Kind == LengthKind.Percent))
+        {
+            return Length.FromPercent(100 - a.Value - (zero ? 0 : b.Value));
+        }
+
+        string text = "calc(100% - " + UnzoomedCss(a) + (zero ? string.Empty : " - " + UnzoomedCss(b)) + ")";
+        return CssQuantity.TryParse(CssTree.ParseComponentValueList(text).Values, QuantityKinds.LengthPercentage, out CssQuantity q)
+            ? new Length(LengthKind.Calc, 0, new CalcValue(q, LengthContext.Default, AnimZoom))
+            : Length.Zero;
+    }
+
     private static ClipPathSpec LerpClipPaths(ClipPathSpec a, ClipPathSpec b, double t)
     {
+        a = AsInset(a);
+        b = AsInset(b);
+        if (a.Shape == ShapeKind.Inset && a.Radii.Length != b.Radii.Length)
+        {
+            (a, b) = (Rounded(a), Rounded(b));
+        }
+
         var sb = new StringBuilder();
         switch (a.Shape)
         {

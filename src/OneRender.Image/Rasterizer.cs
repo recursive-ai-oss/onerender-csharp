@@ -737,70 +737,95 @@ internal sealed partial class Rasterizer : IDisposable
 
     // ---------------------------------------------------------------- images and glyphs
 
+    // A vector image is drawn at the size it is shown at (CSS Images 3 §5.3), so scaling it never blurs it. It comes from the store
+    // itself, or with the picture another resolver handed on.
+    private void DrawVector(in DisplayItem it, SvgImage vector, ImageStore? store, RgbaImage? carrier)
+    {
+        ImageHandle h = it.Image;
+        RectF dst = it.ImageDestination;
+        if (dst.IsEmpty)
+        {
+            return;
+        }
+
+        if (!it.IsTiledImage)
+        {
+            dst = SnapToDevicePixels(dst);
+        }
+
+        float scale = ScaleOf(_ctm);
+        long key = ((long)h.Value << 40) ^ ((long)Math.Ceiling((dst.Width * scale) - 1e-3) << 20) ^ (long)Math.Ceiling((dst.Height * scale) - 1e-3);
+        if (!_svgTiles.TryGetValue(key, out RgbaImage? tile))
+        {
+            if (carrier?.LastDrawing is { } last && last.Width == dst.Width && last.Height == dst.Height && last.Scale == scale)
+            {
+                tile = last.Pixels;
+            }
+            else
+            {
+                if (store is not null ? OverDecodeWork(store, 0) : _decodedBytes > MaxCarriedSvgWork)
+                {
+                    return;
+                }
+
+                _ct.ThrowIfCancellationRequested();
+                tile = SvgRaster.Render(vector.Markup, dst.Width, dst.Height, PaintColor.Black, scale, _svgWork, _diagnostics, _ct, store, _list.SystemFonts ?? _options.SvgFontCatalog?.SystemFonts);
+                _decodedBytes += tile?.Pixels.Length ?? 0;
+                if (carrier is not null && tile is not null && tile.Pixels.Length <= MaxKeptDrawingBytes)
+                {
+                    carrier.LastDrawing = new VectorDrawing(dst.Width, dst.Height, scale, tile);
+                }
+            }
+
+            // Only a store's own drawings are in its buffers, to be given back.
+            int bytes = store is null ? 0 : tile?.Pixels.Length ?? 0;
+            if (_svgTileBytes + bytes > MaxSvgTileBytes)
+            {
+                store?.GiveBack(_svgTiles.Values);
+                _svgTiles.Clear();
+                _svgTileBytes = 0;
+            }
+
+            _svgTiles[key] = tile;
+            _svgTileBytes += bytes;
+        }
+
+        if (tile is null)
+        {
+            if ((_failedSvg ??= []).Add(h.Value))
+            {
+                _diagnostics?.Add(DiagnosticKind.Unsupported, "an SVG image could not be drawn");
+            }
+
+            return;
+        }
+
+        float tkx = dst.Width / tile.Width, tky = dst.Height / tile.Height;
+        if (it.IsTiledImage)
+        {
+            RectF area = it.ImageTileArea;
+            if (!area.IsEmpty)
+            {
+                DrawPath(new ImageSamplerBrush(tile, default, dst, it.ImageTileGapX, it.ImageTileGapY, ToSurface(_ctm), true, _off), Shapes.Rect(area), IntersectionRule.NonZero);
+            }
+
+            return;
+        }
+
+        var toLocal = new Matrix3x2(tkx, 0, 0, tky, dst.X, dst.Y);
+        DrawPath(new ImageSamplerBrush(tile, default, ToSurface(toLocal * _ctm), true, _off), Shapes.Rect(dst), IntersectionRule.NonZero);
+    }
+
+    private const int MaxKeptDrawingBytes = 256 * 1024;
+    private const long MaxCarriedSvgWork = 256L * 1024 * 1024;
+
     private void DrawImage(in DisplayItem it)
     {
         ImageHandle h = it.Image;
         RectF dst = it.ImageDestination;
         if (it.ImageSource.IsEmpty && _options.Images is ImageStore store && store.GetSvg(h) is { } vector)
         {
-            // A vector image is drawn at the size it is shown at (CSS Images 3 §5.3), so scaling it never blurs it.
-            if (dst.IsEmpty)
-            {
-                return;
-            }
-
-            if (!it.IsTiledImage)
-            {
-                dst = SnapToDevicePixels(dst);
-            }
-
-            long key = ((long)h.Value << 40) ^ ((long)Math.Ceiling((dst.Width * ScaleOf(_ctm)) - 1e-3) << 20) ^ (long)Math.Ceiling((dst.Height * ScaleOf(_ctm)) - 1e-3);
-            if (!_svgTiles.TryGetValue(key, out RgbaImage? tile))
-            {
-                if (OverDecodeWork(store, 0))
-                {
-                    return;
-                }
-
-                _ct.ThrowIfCancellationRequested();
-                tile = SvgRaster.Render(vector.Markup, dst.Width, dst.Height, PaintColor.Black, ScaleOf(_ctm), _svgWork, _diagnostics, _ct, store, _list.SystemFonts ?? _options.SvgFontCatalog?.SystemFonts);
-                int bytes = tile?.Pixels.Length ?? 0;
-                _decodedBytes += bytes;
-                if (_svgTileBytes + bytes > MaxSvgTileBytes)
-                {
-                    store.GiveBack(_svgTiles.Values);
-                    _svgTiles.Clear();
-                    _svgTileBytes = 0;
-                }
-
-                _svgTiles[key] = tile;
-                _svgTileBytes += bytes;
-            }
-
-            if (tile is null)
-            {
-                if ((_failedSvg ??= []).Add(h.Value))
-                {
-                    _diagnostics?.Add(DiagnosticKind.Unsupported, "an SVG image could not be drawn");
-                }
-
-                return;
-            }
-
-            float tkx = dst.Width / tile.Width, tky = dst.Height / tile.Height;
-            if (it.IsTiledImage)
-            {
-                RectF area = it.ImageTileArea;
-                if (!area.IsEmpty)
-                {
-                    DrawPath(new ImageSamplerBrush(tile, default, dst, it.ImageTileGapX, it.ImageTileGapY, ToSurface(_ctm), true, _off), Shapes.Rect(area), IntersectionRule.NonZero);
-                }
-
-                return;
-            }
-
-            var toLocal = new Matrix3x2(tkx, 0, 0, tky, dst.X, dst.Y);
-            DrawPath(new ImageSamplerBrush(tile, default, ToSurface(toLocal * _ctm), true, _off), Shapes.Rect(dst), IntersectionRule.NonZero);
+            DrawVector(in it, vector, store, null);
             return;
         }
 
@@ -840,6 +865,12 @@ internal sealed partial class Rasterizer : IDisposable
 
         if (img is null || dst.IsEmpty)
         {
+            return;
+        }
+
+        if (it.ImageSource.IsEmpty && img.Vector is { } carried)
+        {
+            DrawVector(in it, carried, null, img);
             return;
         }
 

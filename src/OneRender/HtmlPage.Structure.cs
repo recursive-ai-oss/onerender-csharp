@@ -481,6 +481,7 @@ public sealed partial class HtmlPage
 
             if (st.ParentOf(r) >= 0)
             {
+                _front.NoteSvgRemoval(st, r);
                 RemoveStyled(st, r);
             }
         }
