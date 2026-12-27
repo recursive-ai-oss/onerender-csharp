@@ -59,3 +59,22 @@ public class BoundaryWrapTests
     [InlineData("<div class=f></div><div id=d>abcdef</div>", 40)]
     public void OnlyAWrappingContainerMovesItsLineBelowAFloat(string body, double height) => Assert.Equal(height, Height(body));
 }
+
+/// <summary>Tab stops are measured with the block container's space (CSS Text 3 section 7.3).</summary>
+public class TabUnitTests
+{
+    private static double AfterTab(string span)
+    {
+        InteractivePage page = InteractivePage.Create(
+            "<!DOCTYPE html><html><head><style>body{margin:0;font:16px/20px Liberation Mono}div{white-space:pre}</style></head><body><div><span style='"
+            + span + "'>&#9;<b id=b>A</b></span></div></body></html>",
+            new HtmlPageOptions(FontProviders.CreateDefault()) { ViewportWidth = 800, ViewportHeight = 400 });
+        return page.Layout.GetBoundingClientRect(Ix.Id(page, "b")).X;
+    }
+
+    [Theory]
+    [InlineData("font-size:40px")]
+    [InlineData("letter-spacing:5px")]
+    [InlineData("word-spacing:5px")]
+    public void TheInlineBoxAroundTheTabDoesNotChangeTheStop(string span) => Assert.Equal(AfterTab(""), AfterTab(span), 0.5);
+}

@@ -865,7 +865,10 @@ internal sealed partial class InlineWorker
                     e.Level = (byte)_paraLevel;
                     e.Ls = v.LetterSpacing.Kind == LengthKind.Px ? v.LetterSpacing.Value : v.LetterSpacing.Kind == LengthKind.Percent ? v.LetterSpacing.Value / 100 * v.FontSize : 0; // CSS Text 4 §8.2: a percentage is of the font size
                     e.Ws = v.WordSpacing.Kind is LengthKind.Px or LengthKind.Percent or LengthKind.Calc ? v.WordSpacing.Resolve(v.FontSize) : 0;
-                    e.W2 = _fonts.GetMetrics(in v).ZeroAdvance * 0.5; // the shortest a tab may be (0.5ch)
+                    // CSS Text 3 section 7.3: the unit of a tab stop is the space of the block container, with its spacing, whatever inline box
+                    // the tab is in.
+                    ref readonly ComputedValues bv = ref _container.Values;
+                    e.W2 = _fonts.GetMetrics(in bv).ZeroAdvance * 0.5; // the shortest a tab may be (0.5ch)
                     Length ts = v.TabSize;
                     if (ts.Kind == LengthKind.Px)
                     {
@@ -873,9 +876,10 @@ internal sealed partial class InlineWorker
                     }
                     else
                     {
-                        // CSS Text 3 §7.3: a number is a multiple of the advance of a space, plus the spacing it carries.
-                        ShapedText space = _fonts.Shape(" ", in v);
-                        e.W = Math.Max(0, ts.Value) * (space.Width + e.Ls + e.Ws);
+                        // A number is a multiple of the advance of a space, plus the spacing it carries.
+                        double ls = bv.LetterSpacing.Kind == LengthKind.Px ? bv.LetterSpacing.Value : bv.LetterSpacing.Kind == LengthKind.Percent ? bv.LetterSpacing.Value / 100 * bv.FontSize : 0;
+                        double ws = bv.WordSpacing.Kind is LengthKind.Px or LengthKind.Percent or LengthKind.Calc ? bv.WordSpacing.Resolve(bv.FontSize) : 0;
+                        e.W = Math.Max(0, ts.Value) * (_fonts.Shape(" ", in bv).Width + ls + ws);
                     }
 
                     AddElem(in e, null);
@@ -1789,7 +1793,7 @@ internal sealed partial class InlineWorker
                     if (_raw[r].Kind == EK.Tab)
                     {
                         ref readonly ComputedValues bv = ref V(owner);
-                        tab = bv.TabSize.Kind == LengthKind.Px ? bv.TabSize.Value : bv.TabSize.Value * _fonts.Shape(" ", in bv).Width;
+                        tab = bv.TabSize.Kind == LengthKind.Px ? bv.TabSize.Value : bv.TabSize.Value * _fonts.Shape(" ", in _container.Values).Width;
                     }
 
                     break;
