@@ -202,6 +202,7 @@ public sealed partial class Painter
 
     private long[] _sortKeys = new long[64];
     private readonly ClipEscapes _escapes = new();
+    private readonly OutOfFlowOrder _outOfFlowOrder = new();
     private int[] _sortFrags = new int[64];
     private int _sortCount;
     private int[] _deferOrder = new int[64];
@@ -1246,6 +1247,7 @@ public sealed partial class Painter
 
     private void LinkSorted()
     {
+        _outOfFlowOrder.Apply(_tree, _boxes, _sortKeys, _sortFrags, _sortCount);
         _escapes.Apply(_tree, _contextFor, _sortKeys, _sortFrags, _sortCount);
         Array.Sort(_sortKeys, _sortFrags, 0, _sortCount);
 

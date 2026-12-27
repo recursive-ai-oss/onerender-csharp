@@ -196,6 +196,7 @@ public sealed class HitTester
     private ScrollRange[] _range = new ScrollRange[64];
     private long[] _sortKeys = new long[64];
     private readonly ClipEscapes _escapes = new();
+    private readonly OutOfFlowOrder _outOfFlowOrder = new();
     private int[] _sortFrags = new int[64];
     private int _sortCount;
     private int _vpSource = -1;
@@ -1026,6 +1027,7 @@ public sealed class HitTester
         }
 
         // Entries a stacking context paints at its z-order steps are ordered by (z-index, tree order) once, then linked in that order.
+        _outOfFlowOrder.Apply(_tree, _boxes, _sortKeys, _sortFrags, _sortCount);
         _escapes.Apply(_tree, _context, _sortKeys, _sortFrags, _sortCount);
         Array.Sort(_sortKeys, _sortFrags, 0, _sortCount);
         for (int k = 0; k < _sortCount; k++)
