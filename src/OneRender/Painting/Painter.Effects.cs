@@ -310,14 +310,6 @@ public sealed partial class Painter
         if (v.ClipPath.Kind != ClipPathKind.None && _scopes < MaxScopes - 1)
         {
             BoxGeometry g = GeometryOf(f, in v);
-
-            // Masking 1 §5.1: an inline box split over lines is clipped by one path, placed against its first fragment.
-            if (v.Display.Outside == OuterDisplay.Inline && v.Display.Inside == InnerDisplay.Flow
-                && _tree.BoxOf(f) is >= 0 and int inline && _tree.FirstFragmentOfBox(inline) is >= 0 and int head && head != f)
-            {
-                g = GeometryOf(head, in v);
-            }
-
             _clipViaMask = false;
             if (PushClipPathScope(f, in v, in g))
             {
