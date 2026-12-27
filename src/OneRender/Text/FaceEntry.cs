@@ -49,7 +49,7 @@ public interface IFontResourceResolver
     /// </summary>
     /// <param name="address">The address the other members would be asked for without modifiers, its fragment included.</param>
     /// <param name="modifiers">What the modifiers ask of the request.</param>
-    /// <returns>The host's key. Keep a fragment the address has at its end.</returns>
+    /// <returns>The host's key. Keep a fragment the address has at its end. A <c>data:</c> address that comes back is decoded by the engine itself.</returns>
     string AddressWithModifiers(string address, in UrlRequestModifiers modifiers) => address;
 }
 
