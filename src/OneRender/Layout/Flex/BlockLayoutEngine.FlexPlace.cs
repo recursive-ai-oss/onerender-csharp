@@ -262,6 +262,13 @@ public sealed partial class BlockLayoutEngine
                     {
                         _lines[fx.LineStart + l].Cross += share;
                     }
+
+                    if (!fx.CrossRev)
+                    {
+                        // What the cut leaves over goes to the last line, so that it ends at the container's end.
+                        _lines[fx.LineStart + fx.LineCount - 1].Cross += fx.LineSlack;
+                        fx.LineSlack = 0;
+                    }
                 }
             }
             else
@@ -362,6 +369,8 @@ public sealed partial class BlockLayoutEngine
                     it.ME = share;
                 }
             }
+
+            used += free;
         }
         else
         {

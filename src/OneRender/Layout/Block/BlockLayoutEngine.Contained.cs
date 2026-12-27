@@ -90,6 +90,11 @@ public sealed partial class BlockLayoutEngine
             return Refuse("the layout before it is not the one this change continues");
         }
 
+        if (AnyPercentSizeStale(boxes.Count))
+        {
+            return Refuse("a height that content sizes depend on changed");
+        }
+
         // What follows needs the short list of changed boxes; the layout from the change reads the places off the dirty boxes themselves.
         string? listed = boxes.OwnDirtyCount == 0 || boxes.OwnDirtyOverflow ? "the change is not a change of boxes that changed themselves"
             : boxes.ReachLost ? "something no longer reaches outside its box"
