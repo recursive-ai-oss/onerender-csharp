@@ -12,6 +12,9 @@ internal sealed class ScriptKeyframe
     public EasingFunction? Easing;
     public AnimationComposite? Composite;
     public StyleDeclaration Declaration = new();
+
+    /// <summary>The custom properties the keyframe sets, as written.</summary>
+    public List<KeyValuePair<string, string>> Custom = [];
 }
 
 internal sealed partial class AnimationController
@@ -696,8 +699,18 @@ internal sealed partial class AnimationController
         }
 
         inst.Tracks = tracks.ToArray();
+        List<CustomFrame>? custom = null;
+        for (int b = 0; b < count; b++)
+        {
+            if (frames[b].Custom.Count > 0)
+            {
+                (custom ??= []).Add(new CustomFrame(frames[b].Offset, frames[b].Easing, frames[b].Composite ?? inst.Composite, frames[b].Custom));
+            }
+        }
+
+        inst.CustomTracks = custom is null ? [] : CustomTracksOf(custom);
         inst.Level = level;
-        inst.Compositor = level == MotionLevel.Compositor;
+        inst.Compositor = level == MotionLevel.Compositor && inst.CustomTracks.Length == 0;
     }
 
     // ------------------------------------------------------------------------------------------------------------ operations that touch the style

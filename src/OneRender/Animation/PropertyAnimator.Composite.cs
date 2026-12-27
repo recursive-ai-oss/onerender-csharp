@@ -9,7 +9,7 @@ internal static partial class PropertyAnimator
     /// <summary>
     /// Combines one property's effect value with the value underneath it (Web Animations 1 §5.4.4, §5.4.5): <c>replace</c> takes the
     /// effect value; <c>add</c> and <c>accumulate</c> sum numbers, lengths of one unit (a mix becomes a <c>calc()</c>), colors
-    /// (premultiplied) and append transform lists. A property whose type has no addition takes the effect value, as replace does.
+    /// (premultiplied), append transform, shadow and filter lists (accumulate sums their items), and sum component by component. A property whose type has no addition takes the effect value, as replace does.
     /// </summary>
     /// <param name="table">The style table.</param>
     /// <param name="id">The property.</param>
@@ -54,6 +54,104 @@ internal static partial class PropertyAnimator
                     result.FlexBasisContent = false;
                 }
 
+                return;
+            }
+
+            case Kind.Components:
+                if (!ComponentsInterpolable(id, in underlying, in effect))
+                {
+                    break;
+                }
+
+                CombineComponents(id, in underlying, in effect, 0, true, ref result);
+                return;
+
+            case Kind.Radius:
+            {
+                CornerRadius a = GetRadius(in underlying, id), b = GetRadius(in effect, id);
+                if (!LengthLike(a.Horizontal, false) || !LengthLike(a.Vertical, false) || !LengthLike(b.Horizontal, false) || !LengthLike(b.Vertical, false))
+                {
+                    break;
+                }
+
+                SetRadius(ref result, id, new CornerRadius(AddLengths(a.Horizontal, b.Horizontal, true), AddLengths(a.Vertical, b.Vertical, true)));
+                return;
+            }
+
+            case Kind.Position:
+            {
+                if (!CanInterpolate(id, in underlying, in effect))
+                {
+                    break;
+                }
+
+                PositionSpec a = GetPosition(in underlying, id), b = GetPosition(in effect, id);
+                SetPosition(ref result, id, new PositionSpec(
+                    new PositionAxis(AddLengths(a.X.Offset, b.X.Offset, false), a.X.FromEnd),
+                    new PositionAxis(AddLengths(a.Y.Offset, b.Y.Offset, false), a.Y.FromEnd)));
+                if (id == PropertyId.TransformOrigin)
+                {
+                    result.TransformOriginZ = underlying.TransformOriginZ + effect.TransformOriginZ;
+                }
+
+                return;
+            }
+
+            case Kind.Layered:
+                if (!LayeredInterpolable(id, in underlying, in effect))
+                {
+                    break;
+                }
+
+                AddLayered(id, in underlying, in effect, ref result);
+                return;
+
+            case Kind.Shadow:
+            {
+                bool box = id == PropertyId.BoxShadow;
+                ShadowList a = box ? underlying.BoxShadow : underlying.TextShadow, b = box ? effect.BoxShadow : effect.TextShadow;
+                ShadowList sum = op == AnimationComposite.Accumulate && ShadowsInterpolable(a, b)
+                    ? AccumulateShadows(a, b, underlying.Color)
+                    : a.Items.Length + b.Items.Length <= MaxListLength ? new ShadowList([.. a.Items, .. b.Items]) : b;
+                if (box)
+                {
+                    result.BoxShadow = sum;
+                }
+                else
+                {
+                    result.TextShadow = sum;
+                }
+
+                return;
+            }
+
+            case Kind.Filter:
+            {
+                bool own = id == PropertyId.Filter;
+                FilterSpec sum = CombineFilters(own ? underlying.Filter : underlying.BackdropFilter, own ? effect.Filter : effect.BackdropFilter, op == AnimationComposite.Accumulate);
+                if (own)
+                {
+                    result.Filter = sum;
+                }
+                else
+                {
+                    result.BackdropFilter = sum;
+                }
+
+                return;
+            }
+
+            case Kind.VerticalAlign:
+            {
+                if (!CanInterpolate(id, in underlying, in effect))
+                {
+                    break;
+                }
+
+                VerticalOffset(in underlying, out Length a);
+                VerticalOffset(in effect, out Length b);
+                result.VerticalAlign = VerticalAlignKind.Length;
+                result.VerticalAlignOffset = AddLengths(a, b, false);
                 return;
             }
 

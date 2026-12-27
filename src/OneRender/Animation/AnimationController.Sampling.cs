@@ -627,6 +627,13 @@ internal sealed partial class AnimationController
                 PropertyAnimator.Combine(table, track.Property, in row, in to, composites[i + 1], ref t);
             }
 
+            if (!PropertyAnimator.GridTracksAllCombine(track.Property, in f, in t))
+            {
+                ComputedValues chosen = eased < 0.5 ? f : t;
+                table.CopyProperty(track.Property, ref row, in chosen);
+                return;
+            }
+
             PropertyAnimator.Interpolate(table, track.Property, in f, in t, eased, ref row, in ctx, a.Scratch);
             return;
         }

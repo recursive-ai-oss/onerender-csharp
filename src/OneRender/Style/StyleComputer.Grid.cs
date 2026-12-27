@@ -486,8 +486,8 @@ internal sealed partial class StyleComputer
                 else
                 {
                     cur.Append(inner, count, ref budget);
-                    fixedRepeat |= count > 1;
-                    writtenParts.Add(count > 1 ? "repeat(" + count.ToString(System.Globalization.CultureInfo.InvariantCulture) + ", " + SegText(inner) + ")" : SegText(inner));
+                    fixedRepeat = true;
+                    writtenParts.Add("repeat(" + count.ToString(System.Globalization.CultureInfo.InvariantCulture) + ", " + SegText(inner) + ")");
                 }
 
                 continue;

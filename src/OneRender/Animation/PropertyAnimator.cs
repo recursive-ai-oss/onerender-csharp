@@ -66,6 +66,7 @@ internal static partial class PropertyAnimator
         RuleWidths,
         RuleColors,
         RuleInset,
+        Components,
     }
 
     private static readonly Kind[] Kinds = BuildKinds();
@@ -124,6 +125,9 @@ internal static partial class PropertyAnimator
         Set(Kind.RuleInset, PropertyId.ColumnRuleInsetCapStart, PropertyId.ColumnRuleInsetCapEnd, PropertyId.ColumnRuleInsetJunctionStart,
             PropertyId.ColumnRuleInsetJunctionEnd, PropertyId.RowRuleInsetCapStart, PropertyId.RowRuleInsetCapEnd, PropertyId.RowRuleInsetJunctionStart,
             PropertyId.RowRuleInsetJunctionEnd);
+        Set(Kind.Components, PropertyId.BorderSpacing, PropertyId.BorderImageSlice, PropertyId.BorderImageWidth, PropertyId.BorderImageOutset,
+            PropertyId.ShapeMargin, PropertyId.ShapeImageThreshold, PropertyId.Clip, PropertyId.ContainIntrinsicWidth, PropertyId.ContainIntrinsicHeight,
+            PropertyId.ObjectViewBox, PropertyId.FontStyle);
         Set(Kind.AspectRatio, PropertyId.AspectRatio);
         Set(Kind.Grid, PropertyId.GridTemplateColumns, PropertyId.GridTemplateRows);
         Set(Kind.Layered, PropertyId.BackgroundPositionX, PropertyId.BackgroundPositionY, PropertyId.BackgroundSize, PropertyId.MaskPosition, PropertyId.MaskSize);
@@ -483,6 +487,8 @@ internal static partial class PropertyAnimator
             case Kind.Color:
                 // caret-color and accent-color: `auto` is a keyword and does not interpolate with a color (CSS UI 4).
                 return !ColorAuto(in a, id) && !ColorAuto(in b, id);
+            case Kind.Components:
+                return ComponentsInterpolable(id, in a, in b);
             case Kind.AspectRatio:
                 return AspectRatioInterpolable(in a, in b);
             case Kind.Grid:
@@ -653,6 +659,9 @@ internal static partial class PropertyAnimator
                 return true;
             case Kind.Layered:
                 InterpolateLayered(id, in from, in to, progress, ref result);
+                return true;
+            case Kind.Components:
+                CombineComponents(id, in from, in to, progress, false, ref result);
                 return true;
             case Kind.Radius:
             {

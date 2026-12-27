@@ -111,6 +111,64 @@ internal static partial class PropertyAnimator
         return r;
     }
 
+    // Repeatable lists add item by item, each list repeated to the length of the other (CSS Values 4 section 3.1).
+    private static void AddLayered(PropertyId id, in ComputedValues under, in ComputedValues effect, ref ComputedValues result)
+    {
+        static PositionAxis[] Axes(PositionAxis[] a, PositionAxis[] b)
+        {
+            var r = new PositionAxis[CommonLength(a.Length, b.Length)];
+            for (int i = 0; i < r.Length; i++)
+            {
+                r[i] = new PositionAxis(AddLengths(a[i % a.Length].Offset, b[i % b.Length].Offset, false), a[i % a.Length].FromEnd);
+            }
+
+            return r;
+        }
+
+        static BackgroundSizeSpec[] Sizes(BackgroundSizeSpec[] a, BackgroundSizeSpec[] b)
+        {
+            var r = new BackgroundSizeSpec[CommonLength(a.Length, b.Length)];
+            for (int i = 0; i < r.Length; i++)
+            {
+                BackgroundSizeSpec x = a[i % a.Length], y = b[i % b.Length];
+                r[i] = new BackgroundSizeSpec(BackgroundSizeKind.Explicit,
+                    x.Width.Kind == LengthKind.Auto ? x.Width : AddLengths(x.Width, y.Width, true),
+                    x.Height.Kind == LengthKind.Auto ? x.Height : AddLengths(x.Height, y.Height, true));
+            }
+
+            return r;
+        }
+
+        switch (id)
+        {
+            case PropertyId.BackgroundPositionX:
+                result.Background = result.Background.With(positionsX: Axes(under.Background.PositionsX, effect.Background.PositionsX));
+                break;
+            case PropertyId.BackgroundPositionY:
+                result.Background = result.Background.With(positionsY: Axes(under.Background.PositionsY, effect.Background.PositionsY));
+                break;
+            case PropertyId.BackgroundSize:
+                result.Background = result.Background.With(sizes: Sizes(under.Background.Sizes, effect.Background.Sizes));
+                break;
+            case PropertyId.MaskPosition:
+            {
+                MaskSpec m = result.Mask.Copy();
+                m.PositionsX = Axes(under.Mask.PositionsX, effect.Mask.PositionsX);
+                m.PositionsY = Axes(under.Mask.PositionsY, effect.Mask.PositionsY);
+                result.Mask = m;
+                break;
+            }
+
+            default:
+            {
+                MaskSpec m = result.Mask.Copy();
+                m.Sizes = Sizes(under.Mask.Sizes, effect.Mask.Sizes);
+                result.Mask = m;
+                break;
+            }
+        }
+    }
+
     private static bool LayeredInterpolable(PropertyId id, in ComputedValues a, in ComputedValues b) => id switch
     {
         PropertyId.BackgroundSize or PropertyId.MaskSize => SizesInterpolable(SizesOf(in a, id), SizesOf(in b, id)),
@@ -179,20 +237,17 @@ internal static partial class PropertyAnimator
 
     private static GridTrackList GridOf(in ComputedValues v, PropertyId id) => id == PropertyId.GridTemplateColumns ? v.GridTemplateColumns : v.GridTemplateRows;
 
-    // CSS Grid 2 §7.2.5 / §11.? animation type "if the list lengths match, by computed value type; otherwise discrete": same number of
-    // tracks and repeats, equal line names, and tracks whose sides are lengths (or equal keywords, or flexible factors) match one by one.
-    private static bool GridInterpolable(GridTrackList a, GridTrackList b)
-    {
-        if (a.IsSubgrid || b.IsSubgrid || a.IsEmpty || b.IsEmpty || a.AutoFit != b.AutoFit || a.HasAutoRepeat != b.HasAutoRepeat)
-        {
-            return false;
-        }
+    // CSS Grid 2 section 7.2: lists of the same length interpolate track by track, and a track whose two sizes do not combine changes
+    // discretely on its own, as the line names do; lists of different lengths are discrete as a whole.
+    private static bool GridInterpolable(GridTrackList a, GridTrackList b) =>
+        !a.IsSubgrid && !b.IsSubgrid && !a.IsEmpty && !b.IsEmpty && a.AutoFit == b.AutoFit && a.HasAutoRepeat == b.HasAutoRepeat
+        && a.Head.Length == b.Head.Length && a.Auto.Length == b.Auto.Length && a.Tail.Length == b.Tail.Length
+        // A list written with repeat() is kept in that form, which one track changing on its own would break up.
+        && ((a.Written is null && b.Written is null) || AllTracksMatch(a, b));
 
-        return TracksMatch(a.Head, b.Head) && TracksMatch(a.Auto, b.Auto) && TracksMatch(a.Tail, b.Tail)
-            && NamesEqual(a.HeadNames, b.HeadNames) && NamesEqual(a.AutoNames, b.AutoNames) && NamesEqual(a.TailNames, b.TailNames);
-    }
+    private static bool AllTracksMatch(GridTrackList a, GridTrackList b) => TracksMatch(a.Head, b.Head) && TracksMatch(a.Auto, b.Auto) && TracksMatch(a.Tail, b.Tail);
 
-    private static bool NamesEqual(string[]?[] a, string[]?[] b)
+    private static bool SameNames(string[]?[] a, string[]?[] b)
     {
         if (a.Length != b.Length)
         {
@@ -201,23 +256,28 @@ internal static partial class PropertyAnimator
 
         for (int i = 0; i < a.Length; i++)
         {
-            string[]? x = a[i], y = b[i];
-            int lx = x?.Length ?? 0, ly = y?.Length ?? 0;
-            if (lx != ly)
+            if (!(a[i] ?? []).AsSpan().SequenceEqual(b[i] ?? []))
             {
                 return false;
-            }
-
-            for (int k = 0; k < lx; k++)
-            {
-                if (!string.Equals(x![k], y![k], StringComparison.Ordinal))
-                {
-                    return false;
-                }
             }
         }
 
         return true;
+    }
+
+    /// <summary>
+    /// False for a pair of grid track lists where some track or line name differs in kind. Keyframes that add to or accumulate on the
+    /// underlying value change such a pair discretely as a whole.
+    /// </summary>
+    internal static bool GridTracksAllCombine(PropertyId id, in ComputedValues a, in ComputedValues b)
+    {
+        if (Kinds[(int)id] != Kind.Grid)
+        {
+            return true;
+        }
+
+        GridTrackList x = GridOf(in a, id), y = GridOf(in b, id);
+        return GridInterpolable(x, y) && AllTracksMatch(x, y) && SameNames(x.HeadNames, y.HeadNames) && SameNames(x.AutoNames, y.AutoNames) && SameNames(x.TailNames, y.TailNames);
     }
 
     private static bool TracksMatch(GridTrackSize[] a, GridTrackSize[] b)
@@ -265,12 +325,17 @@ internal static partial class PropertyAnimator
         var r = new GridTrackSize[a.Length];
         for (int i = 0; i < a.Length; i++)
         {
-            r[i] = new GridTrackSize(LerpBreadth(a[i].Min, b[i].Min, t), LerpBreadth(a[i].Max, b[i].Max, t));
+            r[i] = BreadthMatches(a[i].Min, b[i].Min) && BreadthMatches(a[i].Max, b[i].Max)
+                ? new GridTrackSize(LerpBreadth(a[i].Min, b[i].Min, t), LerpBreadth(a[i].Max, b[i].Max, t))
+                : t < 0.5 ? a[i] : b[i];
         }
 
         return r;
     }
 
-    private static GridTrackList LerpGrid(GridTrackList a, GridTrackList b, double t) =>
-        new(false, LerpTracks(a.Head, b.Head, t), a.HeadNames, LerpTracks(a.Auto, b.Auto, t), a.AutoNames, a.AutoFit, LerpTracks(a.Tail, b.Tail, t), a.TailNames, a.HasAutoRepeat);
+    private static GridTrackList LerpGrid(GridTrackList a, GridTrackList b, double t)
+    {
+        GridTrackList names = t < 0.5 ? a : b;
+        return new(false, LerpTracks(a.Head, b.Head, t), names.HeadNames, LerpTracks(a.Auto, b.Auto, t), names.AutoNames, a.AutoFit, LerpTracks(a.Tail, b.Tail, t), names.TailNames, a.HasAutoRepeat);
+    }
 }
