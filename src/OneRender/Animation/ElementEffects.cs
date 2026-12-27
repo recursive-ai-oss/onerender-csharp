@@ -139,6 +139,11 @@ internal sealed class AnimationInstance : TimedAnimation
     public MutableNode WaitingNode;
 
     public PseudoElementTarget WaitingPseudo;
+
+    /// <summary>The keyframes use <c>sibling-index()</c> or <c>sibling-count()</c>, and the numbers their values were last computed with.</summary>
+    public bool CountsTree;
+    public int SiblingIndex;
+    public int SiblingCount;
     public PropertyTrack[] Tracks = [];
     public ComputedValues[] KeyframeValues = [];
 

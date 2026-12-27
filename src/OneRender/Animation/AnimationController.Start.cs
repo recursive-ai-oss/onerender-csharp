@@ -72,8 +72,15 @@ internal sealed partial class AnimationController
 
                 _keyframeBlocks += blocks;
                 inst = new AnimationInstance { Name = name, StartTime = now, Order = _order++, Owner = this, Key = e.Key, CssKeyframes = resolved, KeyframeBlocks = blocks };
+                inst.CountsTree = CountsTree(resolved);
+                if (inst.CountsTree)
+                {
+                    _anyCounts = true;
+                    Recount(tree, node, inst);
+                }
+
                 ResolveKeyframes(tree, e, node, inst, resolved, cascade!, in after, Cancellation);
-                ResolveCustomKeyframes(inst, resolved);
+                ResolveCustomKeyframes(tree, node, inst, resolved);
                 ResolveSvgKeyframes(tree, e, inst, resolved);
                 if (inst.Tracks.Length == 0 && !HasTimingEffect(inst))
                 {
@@ -82,7 +89,7 @@ internal sealed partial class AnimationController
 
                 e.Animations.Add(inst);
             }
-            else if (keyframesMayDiffer && inst.ScriptFrames.Length == 0 && CascadeStyleOf(tree, node) is { } current
+            else if (((inst.CountsTree && Recount(tree, node, inst)) || keyframesMayDiffer) && inst.ScriptFrames.Length == 0 && CascadeStyleOf(tree, node) is { } current
                 && _styles.GetAnimationKeyframes(current) is { } again && i < again.Count && again[i] is { Keyframes.Count: > 0 } substituted)
             {
                 // The values the keyframes were computed from may have changed; times and play state are the animation's own and stay.
@@ -92,7 +99,7 @@ internal sealed partial class AnimationController
                 inst.KeyframeBlocks += changed;
                 inst.CssKeyframes = substituted;
                 ResolveKeyframes(tree, e, node, inst, substituted, current, in after, Cancellation);
-                ResolveCustomKeyframes(inst, substituted);
+                ResolveCustomKeyframes(tree, node, inst, substituted);
                 ResolveSvgKeyframes(tree, e, inst, substituted);
             }
 
@@ -280,7 +287,7 @@ internal sealed partial class AnimationController
                     continue;
                 }
 
-                string text = v.Value;
+                string text = Counted(v.Value, inst);
                 if (frame.IsImplicit || (!v.InvalidAtComputedValueTime && text.Equals(cascade.GetComputedValue(name), StringComparison.Ordinal)))
                 {
                     // The element's own value: read from the base style when sampled.
