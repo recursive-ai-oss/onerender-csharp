@@ -557,7 +557,10 @@ public sealed partial class BlockLayoutEngine
             }
             else
             {
-                double h = cursor + StrutAtEnd(in t);
+                // CSS2 section 8.3.1: the last child's margin adjoins the bottom of a box only when min-height does not reach past the
+                // content. A min-height that does gives the box its height, and the margin neither adds to it nor passes through.
+                bool minTakesOver = t.BottomEdge == 0 && !_clearedRun && (fl & FrameFlags.Bfc) == 0 && double.IsNaN(t.RatioH) && t.MinH > cursor;
+                double h = minTakesOver ? cursor : cursor + StrutAtEnd(in t);
                 StrutClear();
                 if ((fl & FrameFlags.Bfc) != 0 && !IsLineClampFrame(in t))
                 {

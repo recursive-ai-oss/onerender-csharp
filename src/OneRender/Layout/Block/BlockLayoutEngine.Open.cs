@@ -1490,7 +1490,8 @@ public sealed partial class BlockLayoutEngine
             else if (c.Context == FormattingContext.Table)
             {
                 GetIntrinsic(c, out double imin, out _);
-                fits = fill > 0 && contentW + FitEpsilon >= imin;
+                // A table is never narrower than its cells need, so a room that is too small shows as a table wider than it.
+                fits = fill > 0 && contentW + FitEpsilon >= imin && borderW + Math.Max(0, mlFixed) <= fill + FitEpsilon;
             }
             else
             {
