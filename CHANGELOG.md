@@ -133,6 +133,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- The first change to a parsed page that only edits text or attributes no longer restyles the wrong nodes, or makes `Flush` throw, where the parser reordered content (a misplaced element in a table, misnested formatting tags).
 - A positioned box whose writing mode crosses its containing block's, aligned within its insets (`anchor-center`, `center`), no longer runs past the inset given.
 - A box anchored to something that scrolls or sticks is placed by where the anchor shows: its position area, fallback choice and `position-visibility` follow scrolling at the next flush, and it follows a sticky anchor.
 - CSS animations and transitions of lengths written with `anchor()` or `anchor-size()` are interpolated against the anchors instead of having no effect.
@@ -157,6 +158,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - Editing, renaming, adding or removing a `filter`, `clipPath` or `mask` of an inline SVG now repaints the boxes that refer to it; the first version of the definition stayed in use.
 - An SVG image is drawn sharp at the size it is shown at also when a host draws through its own `IImageResolver`, not only through `ImageStore`: it was drawn at its own size and then scaled as a bitmap.
 - `clip-path`: the `view-box` reference box of an SVG element with a `viewBox` starts at the origin, margin-box corners of a small radius are rounded as CSS Shapes defines, and an inline box over several lines is clipped by one path.
+- Flex and grid containers align on their own last baseline, and content widths that depend on a height through a preferred aspect ratio or a wrapping column follow it, also when that height changes later.
 - Multi-column layout: grid containers grow rows that a column break pushes content down in, and positioned content of nested columns continues in the outer columns.
 - Multi-column layout: columns nested inside balanced columns are cut into rows as tall as the balanced outer columns.
 - Multi-column layout: a grid or flex container broken across balanced columns is laid out for the height the columns end up with.

@@ -104,7 +104,7 @@ public class EditingCommandTests
     public void CommandsReturnOnRandomTrees()
     {
         string[] tags = ["b", "i", "span", "div", "p", "ol", "ul", "li", "blockquote", "table", "tr", "td", "br", "hr", "a", "font", "h1", "pre", "select", "option", "sub"];
-        string[] commands = ["bold", "italic", "underline", "strikeThrough", "superscript", "subscript", "foreColor", "hiliteColor", "fontName", "fontSize", "createLink", "unlink", "removeFormat", "justifyCenter", "justifyFull", "indent", "outdent", "insertOrderedList", "insertUnorderedList", "formatBlock", "insertHorizontalRule", "styleWithCSS"];
+        string[] commands = ["bold", "italic", "underline", "strikeThrough", "superscript", "subscript", "foreColor", "hiliteColor", "fontName", "fontSize", "createLink", "unlink", "removeFormat", "justifyCenter", "justifyFull", "indent", "outdent", "insertOrderedList", "insertUnorderedList", "formatBlock", "insertHorizontalRule", "styleWithCSS", "delete", "forwardDelete", "insertText", "insertParagraph", "insertLineBreak"];
         var random = new Random(20_240_601);
         for (int round = 0; round < 400; round++)
         {
@@ -147,6 +147,17 @@ public class EditingCommandTests
                 p.QueryCommandValue(command);
                 p.QueryCommandIndeterm(command);
             }
+
+            // A style change after the commands must restyle whatever they left.
+            foreach (MutableNode n in nodes)
+            {
+                if (n.IsConnected && n.Kind == RecursiveAI.OneHtml.NodeKind.Element && random.Next(2) == 0)
+                {
+                    n.SetAttribute("style", "color: red");
+                }
+            }
+
+            p.Flush();
         }
     }
 }
