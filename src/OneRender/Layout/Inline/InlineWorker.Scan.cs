@@ -143,18 +143,25 @@ internal sealed partial class InlineWorker
             switch (el.Kind)
             {
                 case EK.Open:
-                    if (ink && placed > 0 && _opp[el.Start] != OppNone && el.Start != candPos)
+                    if (ink && placed > 0 && _opp[el.Start] != OppNone && el.Start != candPos && !HoldsShy(el.Start - 1, el.Box))
                     {
-                        candE = e; candC = 0; candPos = el.Start; candW = wTrim - trailAuto; candHy = false;
                         if (el.Start > 0 && (_cf[el.Start - 1] & CfShy) != 0 && _opp[el.Start] == OppAllowed && V(el.Box).Hyphens != HyphensKind.None)
                         {
-                            // A soft hyphen at the start of an inline box's text: the hyphen is drawn after the text before the box.
-                            double ohw = HyphenWidth(in el, HyphenBox(el.Start - 1, el.Box));
-                            if (wTrim + ohw <= avail + Eps)
+                            // A soft hyphen at the start of an inline box's text: the hyphen is drawn after the text before the box. Where it
+                            // does not fit, the break is taken only if the line has no other.
+                            double hyphenated = wTrim - trailAuto + HyphenWidth(in el, HyphenBox(el.Start - 1, el.Box));
+                            if (hyphenated <= avail + Eps)
                             {
-                                candW += ohw;
-                                candHy = true;
+                                candE = e; candC = 0; candPos = el.Start; candW = hyphenated; candHy = true;
                             }
+                            else if (ovE < 0 && !_measureMin)
+                            {
+                                ovE = e; ovC = 0; ovW = hyphenated;
+                            }
+                        }
+                        else
+                        {
+                            candE = e; candC = 0; candPos = el.Start; candW = wTrim - trailAuto; candHy = false;
                         }
                     }
 
@@ -495,6 +502,22 @@ internal sealed partial class InlineWorker
 
     // The box whose style the hyphen at a soft hyphen takes: the one the soft hyphen is in (CSS Text 4 section 6.1), else the text's own.
     private int HyphenBox(int pos, int fallback) => _shyBox.TryGetValue(pos, out int b) ? b : fallback;
+
+    // Whether the soft hyphen that follows the character is inside the inline box: the break is then after it, not before the box.
+    private bool HoldsShy(int pos, int box)
+    {
+        if (pos < 0 || (_cf[pos] & CfShy) == 0 || !_shyBox.TryGetValue(pos, out int b))
+        {
+            return false;
+        }
+
+        while (b >= 0 && b != box)
+        {
+            b = _boxes.ParentOf(b);
+        }
+
+        return b == box;
+    }
 
     private double HyphenWidth(in Elem el, int box)
     {

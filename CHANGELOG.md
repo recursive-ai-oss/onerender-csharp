@@ -123,6 +123,9 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- A soft hyphen that is the whole text of an inline box draws its hyphen when the line breaks there.
+- `text-transform: uppercase` drops the dot above a soft-dotted letter in Lithuanian and a combining tonos in Greek; emphasis marks are not drawn on format or unassigned characters.
+- A tab stop is measured with the space, letter-spacing and word-spacing of the block container, not of the inline box the tab is in.
 - Line breaking between boxes: whether a line may break between two characters of different elements is decided by the box around both (`text-wrap-mode`), so it may now break between two `nowrap` spans of a wrapping block; under `white-space: nowrap` or `pre` a line that does not fit beside a float stays beside it.
 - Justification: `text-justify: inter-character` (and its old name `distribute`) adds space between characters, the default `auto` also does so after Chinese and Japanese characters, `text-justify: none` on an inline box keeps its separators as they are, and the Ethiopic, Aegean, Ugaritic and Phoenician word separators take justification and `word-spacing`.
 - `line-break: loose` and `normal` break before the wave dash, centered punctuation and wide postfixes, and after wide prefixes, only in Chinese and Japanese text; `loose` also knows the postfixes U+2035, U+2109 and U+FE6A, and breaks before a hyphen after a letter under `word-break: break-all`.
