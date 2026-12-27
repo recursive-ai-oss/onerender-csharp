@@ -821,6 +821,7 @@ public sealed partial class HtmlPage : Animation.IReferenceBoxes
         bool incremental = false, Animation.AnimationController? motion = null, StyledTree? previous = null, double now = 0, double sampleAt = double.NaN, Forms.FormState? form = null, Dictionary<int, string>? textOverrides = null, Dictionary<int, string>? contentOverrides = null)
     {
         var table = new StyleTable(previous?.Styles.Count ?? 0);
+        table.SetUrlHosts(options.Images, options.Replaced);
         table.SetViewport(options.ViewportWidth, options.ViewportHeight);
         table.ScrollbarsTakeSpace = options.EffectiveScrollbars == ScrollbarMode.Classic;
         table.PrefersDarkScheme = options.DarkScheme;

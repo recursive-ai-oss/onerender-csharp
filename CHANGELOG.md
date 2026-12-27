@@ -4,6 +4,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+
+- A `url()` with request modifiers (`cross-origin()`, `integrity()`, `referrer-policy()`): `IImageSource`, `IResourceResolver` and `IFontResourceResolver` are asked for the host's own key for it (`AddressWithModifiers`, `UrlRequestModifiers`), and computed values keep the modifiers.
+
 ### Changed
 
 - Animations: CSS keyframes take `sibling-index()` and `sibling-count()`, recomputed when siblings come or go, and `attr()` in a custom property reads the element's attribute.

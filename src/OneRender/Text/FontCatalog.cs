@@ -1066,14 +1066,17 @@ public sealed partial class FontCatalog
                 continue;
             }
 
+            string address = src.Modifiers is { } m && Resolver is { } host && !src.Value.StartsWith("data:", StringComparison.OrdinalIgnoreCase)
+                ? host.AddressWithModifiers(src.Value, m)
+                : src.Value;
             byte[]? file = src.Value.StartsWith("data:", StringComparison.OrdinalIgnoreCase)
                 ? DecodeDataUrl(src.Value, Limits.MaxInputBytes)
-                : Resolver?.LoadFont(src.Value, rule.BaseUrl);
-            if (file is null && !src.Value.StartsWith("data:", StringComparison.OrdinalIgnoreCase) && Resolver?.IsPending(src.Value, rule.BaseUrl) == true)
+                : Resolver?.LoadFont(address, rule.BaseUrl);
+            if (file is null && !src.Value.StartsWith("data:", StringComparison.OrdinalIgnoreCase) && Resolver?.IsPending(address, rule.BaseUrl) == true)
             {
                 // The sources are tried in order, so the ones after this one wait with it.
                 entry.Waiting = true;
-                Hold(entry, src.Value, rule.BaseUrl);
+                Hold(entry, address, rule.BaseUrl);
                 return null;
             }
 
