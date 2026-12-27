@@ -6,7 +6,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
-- Animations: keyframes take `sibling-index()` and `sibling-count()`, and a CSS animation keyframe that sets a custom property with `attr()` reads the element's attribute.
+- Animations: CSS keyframes take `sibling-index()` and `sibling-count()`, recomputed when siblings come or go, and `attr()` in a custom property reads the element's attribute.
 - A CSS animation keyframe that sets a custom property with `attr()` now takes the value of the element's attribute.
 - An SVG image draws its text with the fonts its own style sheet carries as `data:` addresses.
 - A changed `lang` attribute cases, hyphenates and picks fonts for the text again.

@@ -80,7 +80,7 @@ internal sealed partial class AnimationController
                 }
 
                 ResolveKeyframes(tree, e, node, inst, resolved, cascade!, in after, Cancellation);
-                ResolveCustomKeyframes(inst, resolved);
+                ResolveCustomKeyframes(tree, node, inst, resolved);
                 ResolveSvgKeyframes(tree, e, inst, resolved);
                 if (inst.Tracks.Length == 0 && !HasTimingEffect(inst))
                 {
@@ -99,7 +99,7 @@ internal sealed partial class AnimationController
                 inst.KeyframeBlocks += changed;
                 inst.CssKeyframes = substituted;
                 ResolveKeyframes(tree, e, node, inst, substituted, current, in after, Cancellation);
-                ResolveCustomKeyframes(inst, substituted);
+                ResolveCustomKeyframes(tree, node, inst, substituted);
                 ResolveSvgKeyframes(tree, e, inst, substituted);
             }
 

@@ -368,7 +368,7 @@ internal sealed partial class AnimationController
         return blocks;
     }
 
-    private void ResolveCustomKeyframes(AnimationInstance inst, ResolvedKeyframes resolved)
+    private void ResolveCustomKeyframes(StyledTree tree, int node, AnimationInstance inst, ResolvedKeyframes resolved)
     {
         if (_styles.IsNull)
         {
@@ -379,6 +379,13 @@ internal sealed partial class AnimationController
         if (blocks.Count == 0)
         {
             return;
+        }
+
+        // A registered property's value is computed before it gets here, so the raw blocks are what say that they count.
+        if (!inst.CountsTree && blocks.Exists(static b => b.Values.Exists(static v => CountsTree(v.Value))))
+        {
+            inst.CountsTree = _anyCounts = true;
+            Recount(tree, node, inst);
         }
 
         var frames = new List<CustomFrame>(blocks.Count);

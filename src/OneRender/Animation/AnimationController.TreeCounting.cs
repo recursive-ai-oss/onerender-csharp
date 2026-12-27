@@ -46,6 +46,9 @@ internal sealed partial class AnimationController
         {
             RecalcNode(tree, node, null, true, tree.StyleOf(node), now);
         }
+
+        // These nodes are on no change list, so the boxes are built again to show the new values.
+        _mustRebuild = true;
     }
 
     // Whether the element's numbers differ from those the animation's values were computed with, which are replaced by the current ones.
