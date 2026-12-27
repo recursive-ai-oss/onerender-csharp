@@ -78,7 +78,7 @@ public static partial class ReftestParser
     [GeneratedRegex(@"<!--.*?-->", RegexOptions.Singleline | RegexOptions.CultureInvariant)]
     private static partial Regex CommentRegex();
 
-    [GeneratedRegex(@"<(link|meta)\b([^>]*)>", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"<(?:[a-z]+:)?(link|meta)\b([^>]*)>", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex TagRegex();
 
     [GeneratedRegex(@"([a-zA-Z_:][-a-zA-Z0-9_:.]*)\s*=\s*(""[^""]*""|'[^']*'|[^\s""'>]+)", RegexOptions.CultureInvariant)]

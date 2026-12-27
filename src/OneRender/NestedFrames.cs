@@ -35,6 +35,39 @@ internal sealed class NestedFrames
     // The interactive pages that show in elements, the engine's own and the host's, by element; what changes in one shows in the page around it.
     private readonly Dictionary<int, Interaction.InteractivePage> _livePages = [];
 
+    // CSS Sizing 4 §5.3.1: the internal layout intrinsic size the host reported for an element's document, by element; NaN for no size.
+    private const int MaxHostSizes = 4096;
+    private readonly Dictionary<int, (double Width, double Height)> _hostSizes = [];
+
+    internal bool TryGetHostSize(int source, bool width, out double size)
+    {
+        size = double.NaN;
+        if (_hostSizes.Count != 0 && _hostSizes.TryGetValue(source, out (double Width, double Height) kept))
+        {
+            size = width ? kept.Width : kept.Height;
+        }
+
+        return !double.IsNaN(size);
+    }
+
+    // True when what is kept for the element changed.
+    internal bool SetHostSize(int source, double width, double height)
+    {
+        bool had = _hostSizes.TryGetValue(source, out (double Width, double Height) kept);
+        if (double.IsNaN(width) && double.IsNaN(height))
+        {
+            return had && _hostSizes.Remove(source);
+        }
+
+        if (had ? kept.Width.Equals(width) && kept.Height.Equals(height) : _hostSizes.Count >= MaxHostSizes)
+        {
+            return false;
+        }
+
+        _hostSizes[source] = (width, height);
+        return true;
+    }
+
     internal Dictionary<int, Interaction.InteractivePage> LivePages => _livePages;
 
     // The options of the embedding page and its document (null for a page built from a styled tree, which has no markup), read when a frame is made.
@@ -75,8 +108,9 @@ internal sealed class NestedFrames
     internal bool TryGetContentHeight(StyledNode node, double width, out double height)
     {
         height = 0;
-        // Layout does not ask the host: a frame it supplies has the size the element's style gives.
-        if (!Resolve(node, width, 150, false, out HtmlPage? page, out _, out _) || page is null || !HasResponsiveMeta(page.Document))
+        // Layout does not ask the host: it reports the sizes of the frames it runs itself (SetHostSize).
+        if (_options().FrameHost is not null || TryGetHostSize(node.SourceIndex, width: false, out _)
+            || !Resolve(node, width, 150, false, out HtmlPage? page, out _, out _) || page is null || !OptsIn(page.Document, _options().BaseUrl, page.Options.BaseUrl))
         {
             return false;
         }
@@ -85,8 +119,9 @@ internal sealed class NestedFrames
         return true;
     }
 
-    // HTML Standard section 4.2.5 style: only a meta element in the head counts (one in the body does not).
-    private static bool HasResponsiveMeta(RecursiveAI.OneHtml.Document document)
+    // HTML, the responsive-embedded-sizing meta name: a meta element in the head whose content is "allow-origins=" and a source list that
+    // names the embedding document's origin. Without it nothing of the embedded document's size reaches the page around it.
+    private static bool OptsIn(RecursiveAI.OneHtml.Document document, string? embedder, string? embedded)
     {
         RecursiveAI.OneHtml.Node root = document.DocumentElement;
         if (root.IsNull)
@@ -105,7 +140,8 @@ internal sealed class NestedFrames
             for (RecursiveAI.OneHtml.Node m = head.FirstChild; !m.IsNull && seen < 4096; m = m.NextSibling, seen++)
             {
                 if (m.IsElement && m.LocalName.Equals("meta", StringComparison.Ordinal)
-                    && string.Equals(m.GetAttribute("name")?.Trim(), "responsive-embedded-sizing", StringComparison.OrdinalIgnoreCase))
+                    && string.Equals(m.GetAttribute("name"), "responsive-embedded-sizing", StringComparison.OrdinalIgnoreCase)
+                    && AllowOrigins.Permits(m.GetAttribute("content"), embedder, embedded))
                 {
                     return true;
                 }
@@ -141,6 +177,7 @@ internal sealed class NestedFrames
 
         Renumber(_entries, oldToNew, left);
         Renumber(_livePages, oldToNew, left);
+        Renumber(_hostSizes, oldToNew, left);
     }
 
     // Forgets the engine's own document for an element and lets go of what it holds outside the page, such as media players.
@@ -236,6 +273,7 @@ internal sealed class NestedFrames
         {
             any |= Drop(source);
             any |= _livePages.Remove(source);
+            any |= _hostSizes.Remove(source);
         }
 
         return any;

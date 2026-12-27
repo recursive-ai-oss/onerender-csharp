@@ -279,7 +279,10 @@ public sealed partial class BlockLayoutEngine
             bool exceedsX = ViewportOverflow.StartsAtRight(boxes)
                 ? ScrollRange.Overflows(vgl + clientW - ov.X, clientW)
                 : ScrollRange.Overflows(ov.Right, clientW);
-            boxes.ViewportBars = ScrollbarBits.Desired(vox, voy, barWidth, barHeight, ScrollRange.Overflows(ov.Bottom, clientH), exceedsX);
+            // A locked initial containing block is not narrowed by the bars, so bars would hold each other up: none when all fits without them.
+            bool fits = input.LockedIcb is not null && vox != OverflowKind.Scroll && voy != OverflowKind.Scroll
+                && !ScrollRange.Overflows(ov.Right, input.AvailableWidth) && !ScrollRange.Overflows(ov.Bottom, input.AvailableHeight);
+            boxes.ViewportBars = fits ? (byte)0 : ScrollbarBits.Desired(vox, voy, barWidth, barHeight, ScrollRange.Overflows(ov.Bottom, clientH), exceedsX);
         }
         else
         {
@@ -322,7 +325,7 @@ public sealed partial class BlockLayoutEngine
 
         double w = input.AvailableWidth - gl - gr;
         double h = input.AvailableHeight - gb;
-        return new LayoutInput(Math.Max(0, w), double.IsNaN(h) ? h : Math.Max(0, h), input.Fonts) { Reuse = input.Reuse, Scrollbars = input.Scrollbars };
+        return new LayoutInput(Math.Max(0, w), double.IsNaN(h) ? h : Math.Max(0, h), input.Fonts) { Reuse = input.Reuse, Scrollbars = input.Scrollbars, LockedIcb = input.LockedIcb };
     }
 
     // At close: the scroll container's content against its scrollport, under the gutters it was laid out with.

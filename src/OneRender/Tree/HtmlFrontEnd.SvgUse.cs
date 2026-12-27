@@ -283,19 +283,7 @@ public sealed partial class HtmlFrontEnd
                     markup = markup.Replace(from.ToString(), to.ToString(), StringComparison.Ordinal);
                     copies.Append(copy);
 
-                    // What the file's element names (a gradient, another symbol) is in the same file.
-                    var ids = new List<string>();
-                    CollectReferencedIds(copy, ids);
-                    for (int i = 0; i < ids.Count && i < MaxSvgCopies; i++)
-                    {
-                        Node inner = file.GetElementById(ids[i]);
-                        if (!inner.IsNull && inner.Namespace == ElementNamespace.Svg && !Contains(inner, target) && !Defines(copies.ToString(), ids[i])
-                            && SvgSerializer.Serialize(inner, _svgText, dark: dark, referenced: true) is { } more && copies.Length + more.Length <= MaxSvgCopyChars)
-                        {
-                            copies.Append(more);
-                            CollectReferencedIds(more, ids);
-                        }
-                    }
+                    CopyNamedInFile(file, target, copy, dark, copies);
                 }
             }
 
@@ -318,6 +306,97 @@ public sealed partial class HtmlFrontEnd
                 if (n.Index == svg.Index)
                 {
                     n = default;
+                }
+            }
+        }
+
+        return CopyPaintFileTargets(resolver, idx, markup, dark, copies, ref files);
+    }
+
+    // What a copied element names (a gradient, another symbol) is in the same file.
+    private void CopyNamedInFile(Document file, Node target, string copy, bool dark, StringBuilder copies)
+    {
+        var ids = new List<string>();
+        CollectReferencedIds(copy, ids);
+        for (int i = 0; i < ids.Count && i < MaxSvgCopies; i++)
+        {
+            Node inner = file.GetElementById(ids[i]);
+            if (!inner.IsNull && inner.Namespace == ElementNamespace.Svg && !Contains(inner, target) && !Defines(copies.ToString(), ids[i])
+                && SvgSerializer.Serialize(inner, _svgText, dark: dark, referenced: true) is { } more && copies.Length + more.Length <= MaxSvgCopyChars)
+            {
+                copies.Append(more);
+                CollectReferencedIds(more, ids);
+            }
+        }
+    }
+
+    // SVG 2 section 13.1: fill, stroke, the markers and the effects of an element may name a paint server or effect in another file,
+    // as url(file.svg#id). It is copied like a use target and the reference pointed at the copy.
+    private string CopyPaintFileTargets(IResourceResolver resolver, int idx, string markup, bool dark, StringBuilder copies, ref int files)
+    {
+        Dictionary<string, string?>? done = null;
+        for (int at = markup.IndexOf("url(", StringComparison.Ordinal); at >= 0 && (done?.Count ?? 0) < MaxSvgCopies; at = markup.IndexOf("url(", at + 4, StringComparison.Ordinal))
+        {
+            int end = markup.IndexOf(')', at + 4);
+            if (end < 0 || end - at > 2048)
+            {
+                continue;
+            }
+
+            ReadOnlySpan<char> inner = markup.AsSpan(at + 4, end - at - 4).Trim();
+            foreach (string quote in (ReadOnlySpan<string>)["&quot;", "&apos;", "&#39;", "\"", "'"])
+            {
+                if (inner.Length >= 2 * quote.Length && inner.StartsWith(quote, StringComparison.Ordinal) && inner.EndsWith(quote, StringComparison.Ordinal))
+                {
+                    inner = inner[quote.Length..^quote.Length].Trim();
+                    break;
+                }
+            }
+
+            int hash = inner.IndexOf('#');
+            if (hash <= 0 || hash == inner.Length - 1)
+            {
+                continue;
+            }
+
+            string written = markup.Substring(at, end + 1 - at);
+            if ((done ??= new(StringComparer.Ordinal)).ContainsKey(written))
+            {
+                continue;
+            }
+
+            done[written] = null;
+            if (SpriteAddress(inner[..hash].ToString().Replace("&amp;", "&", StringComparison.Ordinal)) is not { } address
+                || SpriteFile(resolver, address, idx) is not { } file)
+            {
+                continue;
+            }
+
+            Node target = file.GetElementById(Uri.UnescapeDataString(inner[(hash + 1)..].ToString()));
+            if (target.IsNull || target.Namespace != ElementNamespace.Svg
+                || target.LocalName is not ("linearGradient" or "radialGradient" or "pattern" or "marker" or "filter" or "clipPath" or "mask"))
+            {
+                continue;
+            }
+
+            string name = "or-file-" + (++files).ToString(System.Globalization.CultureInfo.InvariantCulture);
+            if (SvgSerializer.Serialize(target, _svgText, dark: dark, referenced: true, idOverride: name) is not { } copy || copies.Length + copy.Length > MaxSvgCopyChars)
+            {
+                continue;
+            }
+
+            done[written] = "url(#" + name + ")";
+            copies.Append(copy);
+            CopyNamedInFile(file, target, copy, dark, copies);
+        }
+
+        if (done is not null)
+        {
+            foreach ((string written, string? local) in done)
+            {
+                if (local is not null)
+                {
+                    markup = markup.Replace(written, local, StringComparison.Ordinal);
                 }
             }
         }
