@@ -63,6 +63,15 @@ public sealed class MulticolInlineTests
         Assert.Contains("box div [0, 0, 50 x 100]", d[c1..], StringComparison.Ordinal);
     }
 
+    // Balanced outer columns are a third of the 300px inside them, so the nested rows are 100px tall (CSS Multi-column 1 section 7).
+    [Fact]
+    public void NestedColumnsFollowTheHeightOfBalancedOuterColumns()
+    {
+        string d = Dump("<div style='columns:3;column-gap:0;width:300px;height:200px'><div style='columns:2;column-gap:0;height:300px'><div style='height:600px'></div></div></div>");
+        Assert.Contains("column 2 [200, 0, 100 x 100]", d, StringComparison.Ordinal);
+        Assert.DoesNotContain("x 200]", d[d.IndexOf("column 0", StringComparison.Ordinal)..], StringComparison.Ordinal);
+    }
+
     // Positioned content of a nested container continues in the outer columns (CSS Break 3 section 5.1), and the uncut strip
     // does not count as overflow of the page.
     [Fact]

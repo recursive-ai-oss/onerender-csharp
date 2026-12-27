@@ -177,6 +177,12 @@ public sealed partial class BlockLayoutEngine
         }
 
         double firstRow = _frag.FirstRowHeight(in plan);
+        if (plan.RowCount == 1)
+        {
+            double share = Math.Ceiling(strip / Math.Max(1, t.McCount));
+            _frag.NoteColumnHeight(t.Box, firstRow, double.IsNaN(height) ? share : Math.Min(share, height));
+        }
+
         if (v.Ext.Continue == 1 && !double.IsNaN(firstRow) && double.IsNaN(t.SpecH))
         {
             // continue: discard drops the rows below the first, so the container ends with the first row's columns.
@@ -279,13 +285,16 @@ public sealed partial class BlockLayoutEngine
         ref Frame o = ref _frames[m];
         ref readonly ComputedValues ov = ref _boxes.Make(o.Box).Values;
         double h = double.NaN;
-        if (ov.ColumnHeight.Kind == LengthKind.Px)
+        bool balanced = ov.ColumnFill == ColumnFillKind.Balance && ov.ColumnHeight.Kind != LengthKind.Px
+            && !(ov.ColumnWrap == ColumnWrapKind.Wrap && !double.IsNaN(o.SpecH));
+        if (balanced)
+        {
+            // Multicol 1 section 7: the outer columns are as tall as balancing makes them, which a definite height only limits.
+            h = _frag.BalancedColumnHeight(o.Box);
+        }
+        else if (ov.ColumnHeight.Kind == LengthKind.Px)
         {
             h = ov.ColumnHeight.Value;
-            if (ov.ColumnWrap != ColumnWrapKind.Nowrap)
-            {
-                return false;
-            }
         }
         else if (!double.IsNaN(o.SpecH))
         {

@@ -594,7 +594,8 @@ internal sealed partial class Fragmenter
         SliceResult res = Slice(0, CandidateCount, 0, ce, new ReadOnlySpan<double>(_nestSizes, 0, n), int.MaxValue, true);
         _emptyOk = false;
         balancedH = double.NaN;
-        if (balance && _fkN > 0)
+        // Content that overflows the rows of a definite height leaves nothing to balance: the columns keep the height of their row.
+        if (balance && _fkN > 0 && (!definite || _fkN <= rows * cols))
         {
             // Multicol 1 section 7: the columns of the row that ends the content are balanced, within the room the outer column leaves.
             int lastRow = (_fkN - 1) / cols;
@@ -613,6 +614,8 @@ internal sealed partial class Fragmenter
         _monoH = 0;
         _nestMode = false;
         cost = res.Overflow ? 3 : res.MaxLevel;
+        // Content that does not fit a whole outer column, cut or not.
+        _nestedDidNotFit |= res.Overflow || res.MaxExtent > rest + Eps;
     }
 
     internal bool IsNested(int frag) => frag < _nm.Length && _nm[frag] > 0;
