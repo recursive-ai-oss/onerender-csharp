@@ -207,6 +207,20 @@ internal sealed partial class Fragmenter
 
     private bool ScrollContainer(Box b) => b.Values.IsScrollContainer && b.Index != _viewportSource;
 
+    // CSS Break 3 section 4.1: a scroll container may be kept whole. On pages one that only hides what overflows it, and grows with
+    // its content, is cut like any block, as shipping browsers print it; in columns they keep it whole.
+    private bool KeptWholeScroller(Box b)
+    {
+        if (!ScrollContainer(b))
+        {
+            return false;
+        }
+
+        ref readonly ComputedValues v = ref b.Values;
+        return _kind != FragmentationKind.Page || v.OverflowX is OverflowKind.Scroll or OverflowKind.Auto || v.OverflowY is OverflowKind.Scroll or OverflowKind.Auto
+            || v.Height.Kind != LengthKind.Auto || v.MaxHeight.Kind != LengthKind.None;
+    }
+
     private bool ClipsBlockOverflow(Box b) => b.Index == _viewportSource ? b.Values.ClipsDescendantPaint : b.Values.ClipsBlockOverflow;
 
     private bool Monolithic(Box b)
@@ -236,7 +250,8 @@ internal sealed partial class Fragmenter
         // A header or footer group that avoids breaks inside, as thead and tfoot do in print, stays whole: a break inside it would
         // leave a table page with half a header, and the group is the thing a break repeats (CSS 2 §17.5.2.2). One that does not
         // avoid them breaks between its rows like a row group.
-        if (b.Context is FormattingContext.TableHeaderGroup or FormattingContext.TableFooterGroup && AvoidInside(b.Values.BreakInside))
+        if (b.Context is FormattingContext.TableHeaderGroup or FormattingContext.TableFooterGroup && AvoidInside(b.Values.BreakInside)
+            && FitsAPage(_t.BorderBoxOf(_t.FragmentOf(b).Index).Height))
         {
             return true;
         }
@@ -264,7 +279,7 @@ internal sealed partial class Fragmenter
         }
 
         ref readonly ComputedValues v = ref b.Values;
-        return ScrollContainer(b) || v.IsMulticol;
+        return KeptWholeScroller(b) || v.IsMulticol;
     }
 
     // A box with size containment and nothing in it is monolithic but its (empty) box can still be cut where it overflows the
