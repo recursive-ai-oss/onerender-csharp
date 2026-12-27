@@ -188,8 +188,8 @@ public sealed partial class Painter
                 PaintColor fill = span.Paint.BackgroundIsCurrent ? current : span.Paint.Background;
                 if (!fill.IsTransparent)
                 {
-                    // The selection covers what it covers without custom highlights; they cover the text's own box.
-                    (double y, double tall) = !turned && ReferenceEquals(span.Paint, _hlSelection) ? SelectionExtent(f, top, height) : (top, height);
+                    // A selection alone covers what it covers without decorations; over custom highlights, the text's own box as theirs do.
+                    (double y, double tall) = !turned && _hlSpans.Count == 1 && ReferenceEquals(span.Paint, _hlSelection) ? SelectionExtent(f, top, height) : (top, height);
                     _list.FillRect(Id2(f, PartHighlight, _hlItem++), HighlightRect(f, in g, piece.From, piece.To, y, tall), fill);
                 }
 
