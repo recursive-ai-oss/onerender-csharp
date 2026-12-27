@@ -199,6 +199,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- A translucent `accent-color` is composited over white; the control defaults no longer reach elements outside the HTML namespace; `background-position-inline` and `-block` keep a control's native look.
+- `caret-shape` (`block`, `underscore`) and `caret-animation: manual` are drawn; a color input computes Chrome's background and border; a selection a script puts into an editing host shows its caret.
 - Anchored boxes with `position-try-fallbacks` no longer lose the content of flex boxes inside them.
 - An inherited `color` written with `currentcolor` inside a function (such as `color-mix`) is no longer applied again by each descendant.
 - A change of `image-orientation` gives a picture its other size at once.

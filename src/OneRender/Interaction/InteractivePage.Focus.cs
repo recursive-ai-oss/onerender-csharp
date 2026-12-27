@@ -417,6 +417,7 @@ public sealed partial class InteractivePage
         _focusReason = reason;
         _focusVisible = !target.IsNull && visible;
         MarkDirty();
+        _selectionSinceFocus = false;
         PlaceCaretOnFocus(target);
         RefreshHostView(_lastTime, restart: true);
         if (!target.IsNull)

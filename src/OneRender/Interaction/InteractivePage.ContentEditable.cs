@@ -21,6 +21,7 @@ public sealed partial class InteractivePage
     private readonly HostEditView _hostView = new();
     private double _hostActivity;
     private bool _hostVisible;
+    private bool _selectionSinceFocus;
     private bool _hostDrag;
     private bool _pressMayBeCancelled;
     private MutableNode _hostDragAnchor;
@@ -181,6 +182,10 @@ public sealed partial class InteractivePage
 
     // Above zero while execCommand or one of its queries is running.
     private int _scriptCommand;
+
+    // Chrome 156 draws the caret of a selection that was put into an editing host without focusing it (the Selection API moves no focus),
+    // until the focus next changes.
+    private bool ShowsCaret(Node host) => HostAcceptsKeys(host) || (_selectionSinceFocus && (_focused.IsNull || !FocusRules.IsTextEntry(_focused)));
 
     private Node SnapNode(MutableNode m) => !m.IsNull && _snap is not null && _snap.Contains(m) ? _snap.ToNode(m) : default;
 
@@ -1419,7 +1424,7 @@ public sealed partial class InteractivePage
         }
 
         Node host = _mutable is null || _snap is null ? default : HostOf(_selFocus);
-        if (_mutable is null || _snap is null || host.IsNull || !HostOf(_selAnchor).Equals(host) || !HostAcceptsKeys(host))
+        if (_mutable is null || _snap is null || host.IsNull || !HostOf(_selAnchor).Equals(host) || !ShowsCaret(host))
         {
             // Not an editing host: the selected page text is drawn selected, and there is no caret.
             ShowPageSelection();
@@ -1472,7 +1477,7 @@ public sealed partial class InteractivePage
             }
         }
 
-        _hostVisible = collapsed && BlinkOn(time);
+        _hostVisible = collapsed && (v.Caret.Manual || BlinkOn(time));
         v.CaretVisible = _hostVisible;
         _page.Form.HostView = v;
     }
@@ -1506,19 +1511,9 @@ public sealed partial class InteractivePage
         ref readonly ComputedValues cv = ref sn.Values;
         ColorValue r = cv.CaretColor.Resolve(cv.Color);
         v.CaretColor = cv.CaretColorAuto ? default : new PaintColor(r.R, r.G, r.B, r.A);
+        Node inSnapshot = InSnapshot(element);
+        v.Caret = CaretLook.Read(_live is not null ? _live.GetStyle(inSnapshot) : _view.GetStyle(inSnapshot), in cv);
         v.LineHeight = FormMetrics.LineSpacing(_page.Options.Fonts, in cv, withGap: false);
-        // The caret is as tall as the font's ascent and descent (each rounded) and sits on the baseline of the line, so inside a taller line
-        // it starts after the half-leading, rounded down as line layout does (CSS Inline 3 section 4.2).
-        v.CaretAscent = v.LineHeight * 0.8;
-        v.CaretLeading = 0;
-        if (_page.Options.Fonts is { } fonts && cv.FontSize > 0)
-        {
-            OneRender.Text.FontMetricsInfo m = fonts.GetMetrics(in cv);
-            double a = FormMetrics.Round(m.Ascent), d = FormMetrics.Round(m.Descent);
-            double l = OneRender.Layout.InlineWorker.LineHeightOf(in cv, a, d, FormMetrics.Round(m.LineGap));
-            v.CaretAscent = a;
-            v.CaretLeading = Math.Floor((l - (a + d)) / 2);
-        }
     }
 
     private void AddSelectionSegments(HostEditView v)
@@ -1572,7 +1567,7 @@ public sealed partial class InteractivePage
             return InputOutcome.None;
         }
 
-        bool on = BlinkOn(now);
+        bool on = v.Caret.Manual || BlinkOn(now);
         if (on == _hostVisible)
         {
             return InputOutcome.None;
