@@ -43,7 +43,7 @@ internal static class AllowOrigins
             }
             else if (source.Contains("://", StringComparison.Ordinal) && Uri.TryCreate(source.ToString(), UriKind.Absolute, out Uri? listed)
                 && listed.AbsolutePath == "/" && SchemeMatches(listed.Scheme, outer!.Scheme)
-                && string.Equals(listed.IdnHost, outer.IdnHost, StringComparison.OrdinalIgnoreCase)
+                && string.Equals(listed.Host, outer.Host, StringComparison.OrdinalIgnoreCase)
                 && (listed.Scheme == outer.Scheme ? listed.Port == outer.Port : listed.IsDefaultPort && outer.IsDefaultPort))
             {
                 return true;
@@ -58,5 +58,5 @@ internal static class AllowOrigins
         listed.Equals(scheme, StringComparison.OrdinalIgnoreCase) || (scheme == "https" && listed.Equals("http", StringComparison.OrdinalIgnoreCase));
 
     private static bool SameOrigin(Uri a, Uri b) =>
-        a.Scheme is "http" or "https" && a.Scheme == b.Scheme && a.Port == b.Port && string.Equals(a.IdnHost, b.IdnHost, StringComparison.OrdinalIgnoreCase);
+        a.Scheme is "http" or "https" && a.Scheme == b.Scheme && a.Port == b.Port && string.Equals(a.Host, b.Host, StringComparison.OrdinalIgnoreCase);
 }

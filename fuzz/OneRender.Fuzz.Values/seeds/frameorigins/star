@@ -1,0 +1,3 @@
+allow-origins=*
+http://a.test/x
+http://b.test/

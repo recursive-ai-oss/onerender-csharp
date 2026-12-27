@@ -19,6 +19,7 @@ internal static class Targets
     {
         ["noop"] = static _ => { },
         ["values"] = Values,
+        ["frameorigins"] = FrameOrigins,
         ["tree"] = Tree,
         ["html"] = Html,
         ["layout"] = Layout,
@@ -32,6 +33,13 @@ internal static class Targets
         ["script"] = ScriptTarget.Run,
         ["temporal"] = TemporalTarget.Run,
     };
+
+    // The responsive-embedded-sizing meta's content and the two addresses, one a line: the parser must take anything without throwing.
+    private static void FrameOrigins(ReadOnlySpan<byte> input)
+    {
+        string[] parts = System.Text.Encoding.UTF8.GetString(input).Split('\n', 3);
+        AllowOrigins.Permits(parts[0], parts.Length > 1 ? parts[1] : null, parts.Length > 2 ? parts[2] : null);
+    }
 
     private static readonly string[] PropertyNames =
     [

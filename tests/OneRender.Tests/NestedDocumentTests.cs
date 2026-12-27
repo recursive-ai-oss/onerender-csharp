@@ -145,6 +145,7 @@ public class NestedDocumentTests
     [InlineData("allow-origins='self'", 400)]
     [InlineData("allow-origins=https://other.example http:", 400)]
     [InlineData("allow-origins=http://host", 400)]
+    [InlineData("allow-origins=http://h\ud800\udb00t\uffff", 150)]
     [InlineData("allow-origins=https://other.example", 150)]
     [InlineData("allow-origins='none'", 150)]
     [InlineData("allow-origins=", 150)]
