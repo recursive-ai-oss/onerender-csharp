@@ -219,6 +219,11 @@ public sealed partial class InteractivePage
             return outcome | hostOutcome | FlushStates(cancellationToken);
         }
 
+        if (input.Down && TryCopyPageSelection(in input, out InputOutcome copyOutcome))
+        {
+            return outcome | copyOutcome | FlushStates(cancellationToken);
+        }
+
         if (input.Down && TrySelectKey(key, input.ShortcutKey, input.Modifiers, cancellationToken, out InputOutcome selectOutcome))
         {
             return outcome | selectOutcome | FlushStates(cancellationToken);

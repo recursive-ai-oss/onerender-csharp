@@ -387,4 +387,16 @@ public class EditingCommandEdgeTests
         p.Paste();
         Assert.Equal(string.Empty, t.LocalName == "div" ? t.TextContent : p.GetValue(p.NodeOf(t)));
     }
+
+    [Fact]
+    public void CtrlCCopiesASelectionThatIsNotEditable()
+    {
+        (MutableDocument md, InteractivePage p) = Make("<pre id=s>abc\ndef</pre>");
+        var clip = new Clip();
+        p.Clipboard = clip;
+        Node pre = p.NodeOf(md.GetElementById("s"));
+        p.SetBaseAndExtent(pre, 0, pre, 1);
+        p.HandleKey(Ix.Key("c", true, KeyModifiers.Control));
+        Assert.Equal("abc\ndef", clip.Text);
+    }
 }
