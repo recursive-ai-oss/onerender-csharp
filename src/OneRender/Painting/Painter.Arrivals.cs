@@ -71,6 +71,12 @@ public sealed partial class Painter
         for (int i = 0; i < list.Count; i++)
         {
             DisplayItem item = list[i];
+            if (item.Kind == ItemKind.SvgImage && item.SvgImageCount > 0)
+            {
+                SwapSvgFrames(list, in item, retained.Damage);
+                continue;
+            }
+
             if (item.Kind != ItemKind.Image || !_frameSwaps.TryGetValue(item.Image.Value, out ImageHandle next))
             {
                 continue;
@@ -99,6 +105,36 @@ public sealed partial class Painter
         }
 
         return true;
+    }
+
+    private ImageHandle?[] _svgFrames = new ImageHandle?[4];
+
+    // The same for the animated pictures an inline svg names.
+    private void SwapSvgFrames(DisplayList list, in DisplayItem item, DamageRegion damage)
+    {
+        int count = item.SvgImageCount;
+        if (_svgFrames.Length < count)
+        {
+            _svgFrames = new ImageHandle?[count];
+        }
+
+        bool swapped = false;
+        for (int i = 0; i < count; i++)
+        {
+            ImageHandle? image = item.GetSvgImage(i);
+            if (image is { } handle && _frameSwaps.TryGetValue(handle.Value, out ImageHandle next))
+            {
+                image = next;
+                swapped = true;
+            }
+
+            _svgFrames[i] = image;
+        }
+
+        if (swapped)
+        {
+            list.PatchSvg(item.Id, item.SvgMarkup!, _svgFrames.AsSpan(0, count), damage);
+        }
     }
 
     /// <summary>True when the source now answers differently for some address the list was painted with, or when that cannot be told.</summary>

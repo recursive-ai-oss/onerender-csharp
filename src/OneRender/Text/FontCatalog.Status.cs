@@ -120,6 +120,49 @@ public sealed partial class FontCatalog
         return true;
     }
 
+    // Loads the faces of every @font-face family a drawing names, for text that is set by a backend and never shaped here. A family is
+    // looked for anywhere in the markup and bold and italic by their words, which can only load a face the text does not ask for.
+    internal void LoadFacesNamedIn(string markup)
+    {
+        if (_web.Count == 0)
+        {
+            return;
+        }
+
+        bool bold = markup.Contains("bold", StringComparison.OrdinalIgnoreCase) || markup.Contains("font-weight", StringComparison.Ordinal);
+        bool italic = markup.Contains("italic", StringComparison.OrdinalIgnoreCase) || markup.Contains("oblique", StringComparison.OrdinalIgnoreCase);
+        List<string>? named = null;
+        foreach (string family in _web.Keys)
+        {
+            if (markup.Contains(family, StringComparison.OrdinalIgnoreCase))
+            {
+                (named ??= []).Add(family);
+            }
+        }
+
+        if (named is null)
+        {
+            return;
+        }
+
+        foreach (string family in named)
+        {
+            for (int i = 0; i < 4; i++)
+            {
+                bool heavy = (i & 1) != 0, slanted = (i & 2) != 0;
+                if ((heavy && !bold) || (slanted && !italic))
+                {
+                    continue;
+                }
+
+                foreach (FaceEntry e in Matching(family, markup, heavy ? 700 : 400, slanted ? FontStyleKind.Italic : FontStyleKind.Normal, 0, 100))
+                {
+                    e.EnsureLoaded(this);
+                }
+            }
+        }
+    }
+
     /// <summary>Loads one <c>@font-face</c> face by itself, whatever it covers, as <c>FontFace.load()</c> does.</summary>
     /// <param name="index">The <see cref="PageFontFace.Index"/> of the face.</param>
     /// <returns>The face with its status after loading.</returns>

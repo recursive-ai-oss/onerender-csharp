@@ -449,7 +449,7 @@ public sealed partial class Painter
 
                 for (int j = s; j < e && !_mappedImages; j++)
                 {
-                    _mappedImages = _list[j].Kind == ItemKind.Image;
+                    _mappedImages = _list.NamesImage(j);
                 }
 
                 AddRemovedRange(s, e);
@@ -990,7 +990,7 @@ public sealed partial class Painter
 
                 for (int j = tail; j < _list.Count && !_mappedImages; j++)
                 {
-                    _mappedImages = _list[j].Kind == ItemKind.Image;
+                    _mappedImages = _list.NamesImage(j);
                 }
 
                 op.Built = _list.Count - tail;
