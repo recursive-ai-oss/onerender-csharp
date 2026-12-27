@@ -1232,6 +1232,33 @@ internal sealed partial class SvgHitScene
         return _clipRefs.Count - 1;
     }
 
+    /// <summary>A scene of <c>clipPath</c> elements alone, for the boxes of the page that reference them.</summary>
+    internal static SvgHitScene ForClips(string markup)
+    {
+        var s = new SvgHitScene(markup, null, -1);
+        for (int i = 0; i < s._count; i++)
+        {
+            if (s._nodes[i].Name != "#text" && s.Attr(i, "id") is { Length: > 0 } id)
+            {
+                s._ids.TryAdd(id, i);
+            }
+        }
+
+        return s;
+    }
+
+    /// <summary>Whether a point is inside the clip path <paramref name="id"/> of a box, both measured from the box's corner in the clip path's user units.</summary>
+    internal bool ClipContains(string id, double x, double y, double width, double height)
+    {
+        if (!_ids.TryGetValue(id, out int target) || _nodes[target].Name != "clipPath")
+        {
+            return true;
+        }
+
+        var box = new ClipRef { Parent = -1, ClipEl = target, RefEl = -1, Ctm = M.Identity, BoxDone = true, BoxValid = width > 0 && height > 0, Bw = width, Bh = height };
+        return InClip(ref box, -1, x, y, 0);
+    }
+
     private bool TryUrlRef(string v, out int target)
     {
         target = -1;
@@ -1283,6 +1310,13 @@ internal sealed partial class SvgHitScene
         inv.Apply(x, y, out double ux, out double uy);
         if (def.BoundingBox)
         {
+            if (!def.Own.TryInvert(out M own))
+            {
+                return false;
+            }
+
+            own.Apply(ux, uy, out ux, out uy);
+
             if (!r.BoxDone)
             {
                 r.BoxValid = LocalBounds(r.RefEl, in r.Ctm, out r.Bx, out r.By, out r.Bw, out r.Bh) && r.Bw > 0 && r.Bh > 0;
@@ -1321,6 +1355,7 @@ internal sealed partial class SvgHitScene
             ClipRef own = _clipRefs[def.Own2];
             own.Ctm = r.Ctm;
             own.RefEl = r.RefEl;
+            (own.BoxDone, own.BoxValid, own.Bx, own.By, own.Bw, own.Bh) = (r.BoxDone, r.BoxValid, r.Bx, r.By, r.Bw, r.Bh);
             return InClip(ref own, def.Own2, x, y, depth + 1);
         }
 
@@ -1378,6 +1413,9 @@ internal sealed partial class SvgHitScene
         var def = new ClipDef { BoundingBox = string.Equals(Attr(clipEl, "clipPathUnits"), "objectBoundingBox", StringComparison.Ordinal) };
         _clipDefs[clipEl] = def;
         def.Own = Transform(clipEl);
+
+        // The clip path's transform applies to the referencing element's user space, outside the bounding box units.
+        M start = def.BoundingBox ? M.Identity : def.Own;
         string? own = Prop(clipEl, "clip-path");
         if (own is not null && TryUrlRef(own.Trim(), out int ot))
         {
@@ -1392,7 +1430,7 @@ internal sealed partial class SvgHitScene
             var props = new Props { Events = Pe.All, Visible = true, FillPainted = true, StrokeWidth = 0, FontSize = 16, FontWeight = 400, Clip = -1 };
             for (int c = _nodes[clipEl].FirstChild; c >= 0 && _frames++ < MaxFrames; c = _nodes[c].NextSibling)
             {
-                AddClipChild(c, in def.Own, in props, 0);
+                AddClipChild(c, in start, in props, 0);
             }
         }
         finally

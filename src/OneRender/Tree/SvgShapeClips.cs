@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using OneRender.Interaction;
 using OneRender.Painting;
 using OneRender.Style;
 using RecursiveAI.OneHtml;
@@ -12,7 +13,7 @@ namespace OneRender.Tree;
 internal static class SvgShapeClips
 {
     /// <summary>The value of the clip-path of <paramref name="clip"/> when it is a shape this can lower, with the markup of its clip path.</summary>
-    public static bool TryLower(Node element, string clip, int serial, StringBuilder defs, out string id)
+    public static bool TryLower(Node element, string clip, int serial, StringBuilder defs, out string id, StyleSource styles = default)
     {
         id = string.Empty;
         ReadOnlySpan<char> t = clip.AsSpan().Trim();
@@ -21,7 +22,7 @@ internal static class SvgShapeClips
             return false;
         }
 
-        if (!BoundingBox(element, out double x, out double y, out double w, out double h))
+        if (!Boxes(element, styles, out RectF fill, out RectF outer))
         {
             return false;
         }
@@ -38,7 +39,7 @@ internal static class SvgShapeClips
             case GeometryBox.FillBox:
             case GeometryBox.ContentBox:
             case GeometryBox.PaddingBox:
-                r = new RectF((float)x, (float)y, (float)w, (float)h);
+                r = fill;
                 break;
             case GeometryBox.ViewBox:
                 if (!ViewBox(element, out _, out _, out double vw, out double vh))
@@ -50,8 +51,7 @@ internal static class SvgShapeClips
                 r = new RectF(0, 0, (float)vw, (float)vh);
                 break;
             default:
-                double sw = StrokeWidth(element);
-                r = new RectF((float)(x - (sw / 2)), (float)(y - (sw / 2)), (float)(w + sw), (float)(h + sw));
+                r = outer;
                 break;
         }
 
@@ -72,15 +72,60 @@ internal static class SvgShapeClips
         return true;
     }
 
-    internal static double StrokeWidth(Node e)
+    // The value of a property as CSS declares it, else the presentation attribute.
+    private static string? Declared(Node e, StyleSource styles, string name)
     {
-        string? stroke = e.GetAttribute("stroke");
+        if (!styles.IsNull && styles.GetStyle(e) is { } style && style.IsDeclared(name) && style.GetValue(name) is { IsInitial: false } v)
+        {
+            return v.Text;
+        }
+
+        return e.GetAttribute(name);
+    }
+
+    // stroke and stroke-width inherit (SVG 2 section 13.5): the nearest element that declares one.
+    private static string? Inherited(Node e, StyleSource styles, string name)
+    {
+        for (Node a = e; !a.IsNull && a.Kind == NodeKind.Element && a.Namespace == ElementNamespace.Svg; a = a.Parent)
+        {
+            if (Declared(a, styles, name) is { } value)
+            {
+                return value;
+            }
+        }
+
+        return null;
+    }
+
+    internal static double StrokeWidth(Node e, StyleSource styles = default)
+    {
+        string? stroke = Inherited(e, styles, "stroke");
         if (stroke is null || stroke.Trim().Equals("none", StringComparison.Ordinal))
         {
             return 0;
         }
 
-        return Number(e.GetAttribute("stroke-width"), 1);
+        return Number(Inherited(e, styles, "stroke-width"), 1);
+    }
+
+    // The fill box and the stroke box of a shape or of a group of shapes, in the element's own user space.
+    private static bool Boxes(Node e, StyleSource styles, out RectF fill, out RectF stroke)
+    {
+        fill = stroke = default;
+        if (e.LocalName == "g")
+        {
+            return GroupBounds(e, styles, out fill, out stroke);
+        }
+
+        if (!BoundingBox(e, out double x, out double y, out double w, out double h, styles))
+        {
+            return false;
+        }
+
+        double sw = StrokeWidth(e, styles);
+        fill = new RectF((float)x, (float)y, (float)w, (float)h);
+        stroke = new RectF((float)(x - (sw / 2)), (float)(y - (sw / 2)), (float)(w + sw), (float)(h + sw));
+        return true;
     }
 
     internal static double Number(string? s, double fallback)
@@ -132,7 +177,7 @@ internal static class SvgShapeClips
     }
 
     // SVG 2 §8.11: the fill box of the basic shapes; other elements have no box this computes, so their shapes stay unlowered.
-    internal static bool BoundingBox(Node e, out double x, out double y, out double w, out double h)
+    internal static bool BoundingBox(Node e, out double x, out double y, out double w, out double h, StyleSource styles = default)
     {
         x = y = w = h = 0;
         switch (e.LocalName)
@@ -140,25 +185,25 @@ internal static class SvgShapeClips
             case "rect":
             case "image":
             case "foreignObject":
-                x = Number(e.GetAttribute("x"), 0);
-                y = Number(e.GetAttribute("y"), 0);
-                w = Number(e.GetAttribute("width"), 0);
-                h = Number(e.GetAttribute("height"), 0);
+                x = Number(Declared(e, styles, "x"), 0);
+                y = Number(Declared(e, styles, "y"), 0);
+                w = Number(Declared(e, styles, "width"), 0);
+                h = Number(Declared(e, styles, "height"), 0);
                 return true;
             case "circle":
             {
-                double r = Number(e.GetAttribute("r"), 0);
-                x = Number(e.GetAttribute("cx"), 0) - r;
-                y = Number(e.GetAttribute("cy"), 0) - r;
+                double r = Number(Declared(e, styles, "r"), 0);
+                x = Number(Declared(e, styles, "cx"), 0) - r;
+                y = Number(Declared(e, styles, "cy"), 0) - r;
                 w = h = 2 * r;
                 return true;
             }
 
             case "ellipse":
             {
-                double rx = Number(e.GetAttribute("rx"), 0), ry = Number(e.GetAttribute("ry"), 0);
-                x = Number(e.GetAttribute("cx"), 0) - rx;
-                y = Number(e.GetAttribute("cy"), 0) - ry;
+                double rx = Number(Declared(e, styles, "rx"), 0), ry = Number(Declared(e, styles, "ry"), 0);
+                x = Number(Declared(e, styles, "cx"), 0) - rx;
+                y = Number(Declared(e, styles, "cy"), 0) - ry;
                 w = 2 * rx;
                 h = 2 * ry;
                 return true;
@@ -166,7 +211,7 @@ internal static class SvgShapeClips
 
             case "line":
             {
-                double x1 = Number(e.GetAttribute("x1"), 0), y1 = Number(e.GetAttribute("y1"), 0), x2 = Number(e.GetAttribute("x2"), 0), y2 = Number(e.GetAttribute("y2"), 0);
+                double x1 = Number(Declared(e, styles, "x1"), 0), y1 = Number(Declared(e, styles, "y1"), 0), x2 = Number(Declared(e, styles, "x2"), 0), y2 = Number(Declared(e, styles, "y2"), 0);
                 x = Math.Min(x1, x2);
                 y = Math.Min(y1, y2);
                 w = Math.Abs(x2 - x1);
@@ -180,49 +225,55 @@ internal static class SvgShapeClips
             case "path":
                 return PathBounds(e.GetAttribute("d"), out x, out y, out w, out h);
             case "g":
-                return GroupBounds(e, out x, out y, out w, out h);
+            {
+                bool found = GroupBounds(e, styles, out RectF fill, out _);
+                (x, y, w, h) = (fill.X, fill.Y, fill.Width, fill.Height);
+                return found;
+            }
+
             default:
                 return false;
         }
     }
 
-    // The union of the shapes below a group, when none of them is transformed (a transform would need a matrix this does not apply).
-    private static bool GroupBounds(Node g, out double x, out double y, out double w, out double h)
+    // The union of the boxes of the shapes below a group (SVG 2 section 8.11), each through the transform attributes above it. A child
+    // with a CSS transform is not computed.
+    private static bool GroupBounds(Node g, StyleSource styles, out RectF fill, out RectF stroke)
     {
-        x = y = w = h = 0;
-        double x0 = double.MaxValue, y0 = double.MaxValue, x1 = double.MinValue, y1 = double.MinValue;
-        var stack = new Stack<Node>();
-        stack.Push(g.FirstChild);
+        fill = stroke = default;
+        float x0 = float.MaxValue, y0 = float.MaxValue, x1 = float.MinValue, y1 = float.MinValue;
+        float s0 = float.MaxValue, t0 = float.MaxValue, s1 = float.MinValue, t1 = float.MinValue;
+        var stack = new Stack<(Node Node, SvgHitScene.M Transform)>();
+        stack.Push((g.FirstChild, SvgHitScene.M.Identity));
         int visited = 0;
-        while (stack.Count > 0 && ++visited <= 2048)
+        while (stack.Count > 0 && visited++ < 4096)
         {
-            Node n = stack.Pop();
+            (Node n, SvgHitScene.M above) = stack.Pop();
             if (n.IsNull)
             {
                 continue;
             }
 
-            stack.Push(n.NextSibling);
+            stack.Push((n.NextSibling, above));
             if (n.Kind != NodeKind.Element)
             {
                 continue;
             }
 
-            if (n.HasAttribute("transform"))
+            if (!styles.IsNull && styles.GetStyle(n) is { } style && style.IsDeclared("transform"))
             {
                 return false;
             }
 
+            SvgHitScene.M m = n.GetAttribute("transform") is { } t ? above.Then(SvgHitScene.ParseTransform(t)) : above;
             if (n.LocalName == "g")
             {
-                stack.Push(n.FirstChild);
+                stack.Push((n.FirstChild, m));
             }
-            else if (BoundingBox(n, out double bx, out double by, out double bw, out double bh))
+            else if (Boxes(n, styles, out RectF own, out RectF outer))
             {
-                x0 = Math.Min(x0, bx);
-                y0 = Math.Min(y0, by);
-                x1 = Math.Max(x1, bx + bw);
-                y1 = Math.Max(y1, by + bh);
+                Add(m, own, ref x0, ref y0, ref x1, ref y1);
+                Add(m, outer, ref s0, ref t0, ref s1, ref t1);
             }
         }
 
@@ -231,11 +282,21 @@ internal static class SvgShapeClips
             return false;
         }
 
-        x = x0;
-        y = y0;
-        w = x1 - x0;
-        h = y1 - y0;
+        fill = new RectF(x0, y0, x1 - x0, y1 - y0);
+        stroke = new RectF(s0, t0, s1 - s0, t1 - t0);
         return true;
+
+        static void Add(SvgHitScene.M m, RectF r, ref float x0, ref float y0, ref float x1, ref float y1)
+        {
+            for (int k = 0; k < 4; k++)
+            {
+                m.Apply((k & 1) == 0 ? r.X : r.Right, (k & 2) == 0 ? r.Y : r.Bottom, out double x, out double y);
+                x0 = Math.Min(x0, (float)x);
+                y0 = Math.Min(y0, (float)y);
+                x1 = Math.Max(x1, (float)x);
+                y1 = Math.Max(y1, (float)y);
+            }
+        }
     }
 
     private static bool Points(string? pts, out double x, out double y, out double w, out double h)
