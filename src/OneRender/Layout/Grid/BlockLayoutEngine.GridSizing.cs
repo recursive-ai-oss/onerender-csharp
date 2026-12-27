@@ -1852,6 +1852,8 @@ public sealed partial class BlockLayoutEngine
         double areaStart = ax.Count == 0 ? 0 : ax.Start[Math.Min(s, ax.Count - 1)];
         double areaEnd = ax.Count == 0 ? 0 : ax.End[Math.Min(Math.Max(e, 1), ax.Count) - 1];
         double areaW = Math.Max(0, areaEnd - areaStart);
+        it.AreaWidth = areaW;
+        it.HasAreaWidth = true;
         bool rtl = cx.Sub0 ? L.Ctx[cx.Owner0].Rtl : cx.Rtl;
         bool mirrored = cx.Sub0 && cx.Dir0 != L.Ctx[cx.Owner0].Dir0;
         double mlv = MarginPx(v.MarginLeft, areaW), mrv = MarginPx(v.MarginRight, areaW);
@@ -2130,7 +2132,8 @@ public sealed partial class BlockLayoutEngine
         Box b = _boxes.Make(it.Box);
         ref readonly ComputedValues v = ref b.Values;
         ref GCtx cx = ref L.Ctx[it.Ctx];
-        double areaW = cx.CW;
+        // Grid 2 §6: percentages of an item's margins and padding are of its grid area's inline size, once the columns are sized.
+        double areaW = it.HasAreaWidth && cx.LaneAxis < 0 ? it.AreaWidth : cx.CW;
         double basisW = double.IsNaN(areaW) ? 0 : areaW;
         double mt = BlockMargin(v.MarginTop, basisW), mb = BlockMargin(v.MarginBottom, basisW);
         it.MT = mt;
