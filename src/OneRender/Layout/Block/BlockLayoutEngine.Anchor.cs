@@ -21,6 +21,9 @@ public sealed partial class BlockLayoutEngine
 
     private AnchorEvalEnv? _anEnv;
 
+    /// <summary>The page's scroll positions, which anchored boxes are placed by; null when the page keeps none.</summary>
+    internal ScrollState? AnchorScrollState { get; set; }
+
     // Boxes that declare anchor names, in tree order; rebuilt once per layout pass, on first use.
     private int[] _anNamed = new int[16];
     private int _anNamedCount;
@@ -44,6 +47,8 @@ public sealed partial class BlockLayoutEngine
     private int _anDefault = -2; // -2 not looked up yet, -1 none
     private double _anDefL, _anDefT, _anDefR, _anDefB;
     private bool _anDefaultMissing;
+    private double _anScrollX, _anScrollY; // the default anchor's scroll and sticky displacement that its rectangle includes
+    private bool _anScrolls; // whether anything that scrolls or sticks lies between the default anchor and the box
     private int _anRefAxes; // page axes an anchor() on the default anchor was evaluated in (bit 0 horizontal, bit 1 vertical)
 
     // What the resolution of one box leaves for the fallback loop and for position-visibility.
@@ -498,6 +503,7 @@ public sealed partial class BlockLayoutEngine
             _anDefT = t;
             _anDefR = r;
             _anDefB = b;
+            ApplyAnchorScroll(found);
         }
         else
         {
@@ -505,6 +511,35 @@ public sealed partial class BlockLayoutEngine
         }
 
         return _anDefault;
+    }
+
+    // Anchor Positioning 1 §3.5: the default anchor is measured where scrolling and sticky positioning show it, so the position area, the
+    // fallback choice and position-visibility all answer to the current scroll. Later scrolling only translates the box until the next flush.
+    private void ApplyAnchorScroll(int found)
+    {
+        int f = AnchorScrollState is null ? -1 : _out.FirstFragmentOfBox(found);
+        if (f < 0)
+        {
+            return;
+        }
+
+        _anScrolls = AnchorScroll.Of(_out, AnchorScrollState!, f, _anCbFrag, _anIsFixed && _anCbFrag < 0, _vpSource, _icbW, _icbH, out _anScrollX, out _anScrollY);
+        for (int pageAxis = 0; pageAxis < 2; pageAxis++)
+        {
+            double d = pageAxis == 0 ? _anScrollX : _anScrollY;
+            PageAxisInFrame(_anFrame, pageAxis, out int frameAxis, out bool pageMinIsFrameMin);
+            d = pageMinIsFrameMin ? d : -d;
+            if (frameAxis == 0)
+            {
+                _anDefL += d;
+                _anDefR += d;
+            }
+            else
+            {
+                _anDefT += d;
+                _anDefB += d;
+            }
+        }
     }
 
     // Anchor Positioning 1 §2 (fragmented anchors): a box outside the fragmentation context that holds the anchor measures the bounding
@@ -854,6 +889,15 @@ public sealed partial class BlockLayoutEngine
         }
 
         target = FindAnchor(name, _anQuery);
+        if (target >= 0 && target == ResolveDefaultAnchor())
+        {
+            l = _anDefL;
+            t = _anDefT;
+            r = _anDefR;
+            b = _anDefB;
+            return true;
+        }
+
         return target >= 0 && RectOfBox(target, out l, out t, out r, out b);
     }
 

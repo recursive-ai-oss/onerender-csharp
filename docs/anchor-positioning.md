@@ -67,7 +67,9 @@ A box that has a default anchor and whose containing block is a scroll container
 
 ## Default scroll shift
 
-A box aligned to its default anchor in an axis (a `position-area`, `anchor-center`, or an `anchor()` on that anchor in one of its insets there) follows the anchor when a scroll container that holds the anchor but not the box is scrolled (§3.5), and a fixed box follows the viewport's scroll too. Layout records the anchor box and the axes on the fragment; painting applies the shift as a translation scope patched by `PatchScroll`, and hit testing adds the same shift to its chain, so scrolling needs no relayout and no allocation.
+Layout measures a box's default anchor where scrolling and sticky positioning currently show it, so the position area, the fallback choice and `position-visibility` answer to the current scroll. The scroll offsets counted are those of scroll containers that move the anchor and not the box, the offsets of sticky boxes on the way, and for a fixed box the viewport's scroll (§3.5). The fragment records the anchor box, the axes the box is aligned to it in (a `position-area`, `anchor-center`, or an `anchor()` on that anchor in one of its insets there) and the displacement used.
+
+Scrolling after layout translates the box in those axes by the change in displacement: painting patches it with `PatchScroll` and hit testing adds the same shift, without layout or allocation. An interactive page lays out the boxes whose displacement changed again at the next flush or layout query, so that what depends on the anchor's place is decided afresh.
 
 ## Descendants that inherit from an option
 

@@ -23,6 +23,8 @@ public sealed partial class FragmentTree
     private byte[] _traits = new byte[64];
     private int[] _anchorBox = new int[64]; // 1 + the box a positioned fragment follows when that box's scroll container scrolls (default scroll shift); 0 for none
     private byte[] _anchorAxes = new byte[64]; // bit 0: the horizontal axis compensates, bit 1: the vertical one
+    private double[] _anchorDx = new double[64]; // the scroll and sticky displacement of that box which layout used
+    private double[] _anchorDy = new double[64];
     private int[] _box = new int[64];
     private int[] _parent = new int[64];
     private int[] _first = new int[64];
@@ -845,8 +847,13 @@ public sealed partial class FragmentTree
     /// <summary>True once a fragment of this tree was given a default scroll shift; it stays set (a cheap guard for the paint and hit-test walks).</summary>
     internal bool AnyScrollShift { get; private set; }
 
-    internal void SetScrollShift(int i, int box, int axes)
+    /// <summary>The scroll and sticky displacement of the followed box that this fragment was placed with.</summary>
+    internal (double X, double Y) ScrollShiftUsedOf(int i) => (_anchorDx[i], _anchorDy[i]);
+
+    internal void SetScrollShift(int i, int box, int axes, double usedX, double usedY)
     {
+        _anchorDx[i] = usedX;
+        _anchorDy[i] = usedY;
         _anchorBox[i] = box + 1;
         _anchorAxes[i] = (byte)axes;
         AnyScrollShift = true;
@@ -943,6 +950,8 @@ public sealed partial class FragmentTree
         _traits[i] = 0;
         _anchorBox[i] = 0;
         _anchorAxes[i] = 0;
+        _anchorDx[i] = 0;
+        _anchorDy[i] = 0;
         _box[i] = box;
         _parent[i] = p;
         _first[i] = -1;
@@ -1068,6 +1077,8 @@ public sealed partial class FragmentTree
         Array.Resize(ref _traits, n);
         Array.Resize(ref _anchorBox, n);
         Array.Resize(ref _anchorAxes, n);
+        Array.Resize(ref _anchorDx, n);
+        Array.Resize(ref _anchorDy, n);
         Array.Resize(ref _box, n);
         Array.Resize(ref _parent, n);
         Array.Resize(ref _first, n);

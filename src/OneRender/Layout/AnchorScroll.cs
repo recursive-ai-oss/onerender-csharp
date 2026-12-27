@@ -1,0 +1,241 @@
+using OneRender.Style;
+using OneRender.Tree;
+
+namespace OneRender.Layout;
+
+/// <summary>
+/// How far scrolling and sticky positioning currently carry an anchor box from where layout put it, as seen by a box anchored to it
+/// (CSS Anchor Positioning 1 §3.5, default scroll shift). Layout measures the anchor with it; painting and hit testing move the box by the
+/// difference between what it is now and what layout used. Both fragments are walked up only as far as what moves the two alike.
+/// </summary>
+internal static class AnchorScroll
+{
+    private const int MaxSteps = 4096;
+    private const int MaxSticky = 16;
+
+    /// <param name="tree">The laid-out fragments.</param>
+    /// <param name="scroll">The scroll positions.</param>
+    /// <param name="anchor">The anchor's fragment.</param>
+    /// <param name="containing">The fragment of the anchored box's containing block, -1 for the initial one.</param>
+    /// <param name="fixedBox">Whether the anchored box stays still in the viewport.</param>
+    /// <param name="vpSource">The box whose overflow the viewport took over, or -1.</param>
+    /// <param name="vw">The viewport width.</param>
+    /// <param name="vh">The viewport height.</param>
+    /// <param name="dx">The horizontal displacement: sticky offsets less scroll offsets.</param>
+    /// <param name="dy">The vertical displacement.</param>
+    /// <returns>Whether anything that scrolls or sticks lies between the two, so the displacement can change without a layout.</returns>
+    public static bool Of(FragmentTree tree, ScrollState scroll, int anchor, int containing, bool fixedBox, int vpSource, double vw, double vh, out double dx, out double dy)
+    {
+        dx = dy = 0;
+        bool depends = false;
+        BoxTree boxes = tree.Boxes;
+        Span<int> sticky = stackalloc int[MaxSticky];
+        int stickies = 0;
+        bool underFixed = false;
+        bool inside = false;
+        for (int f = anchor, steps = 0; f >= 0 && steps < MaxSteps; f = tree.ParentOf(f), steps++)
+        {
+            inside |= f != anchor && IsAncestorOrSelf(tree, f, containing);
+            if ((FragmentKind)tree.KindOf(f) != FragmentKind.Box || tree.BoxOf(f) < 0)
+            {
+                continue;
+            }
+
+            int bi = tree.BoxOf(f);
+            Box b = boxes.Make(bi);
+            if (b.IsAnonymous)
+            {
+                continue;
+            }
+
+            ref readonly ComputedValues v = ref b.Values;
+            underFixed |= v.Position == PositionKind.Fixed;
+            if (inside)
+            {
+                continue; // what moves from here up moves both boxes; only a fixed box further up still matters
+            }
+
+            if (v.Position == PositionKind.Sticky && stickies < MaxSticky)
+            {
+                sticky[stickies++] = f;
+            }
+
+            if (f != anchor && bi != vpSource && v.IsScrollContainer)
+            {
+                Offsets(tree, scroll, f, out double sx, out double sy);
+                depends = true;
+                dx -= sx;
+                dy -= sy;
+            }
+        }
+
+        depends |= stickies > 0;
+
+        // Outermost first, so a sticky box inside another is measured where the outer one has carried it.
+        double bx = 0, by = 0;
+        for (int i = stickies - 1; i >= 0; i--)
+        {
+            Sticky(tree, scroll, sticky[i], vpSource, vw, vh, ref bx, ref by);
+        }
+
+        dx += bx;
+        dy += by;
+        if (fixedBox && !underFixed)
+        {
+            ScrollRange page = ScrollState.GetViewportRange(tree, vw, vh);
+            dx -= page.ClampX(scroll.ViewportX);
+            dy -= page.ClampY(scroll.ViewportY);
+            depends = true;
+        }
+
+        return depends;
+    }
+
+    /// <summary>The fragment of the containing block of an out-of-flow fragment, or -1 for the initial one (a fixed box no box holds).</summary>
+    public static int ContainingBlockOf(FragmentTree tree, int f, PositionKind position)
+    {
+        for (int a = tree.ParentOf(f); a >= 0; a = tree.ParentOf(a))
+        {
+            if ((FragmentKind)tree.KindOf(a) != FragmentKind.Box)
+            {
+                continue;
+            }
+
+            ref readonly ComputedValues av = ref tree.Boxes.Make(tree.BoxOf(a)).Values;
+            // Transforms 1 §2 and Filter Effects 1 §5: a transform, perspective, filter or will-change that implies one makes its box the
+            // containing block of fixed boxes as well as absolute ones, so a fixed box scrolls with the scroll container that is that block.
+            bool formsBlock = av.CreatesTransformContext || (av.CreatesFilterContainingBlock && a != 0);
+            if (position == PositionKind.Fixed)
+            {
+                if (formsBlock)
+                {
+                    return a;
+                }
+
+                continue;
+            }
+
+            if (a == 0 || av.Position != PositionKind.Static || formsBlock)
+            {
+                return a;
+            }
+        }
+
+        return -1;
+    }
+
+    private static bool IsAncestorOrSelf(FragmentTree tree, int ancestor, int f)
+    {
+        for (int p = f, n = 0; p >= 0 && n < MaxSteps; p = tree.ParentOf(p), n++)
+        {
+            if (p == ancestor)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static void Offsets(FragmentTree tree, ScrollState scroll, int f, out double x, out double y)
+    {
+        x = y = 0;
+        BoxTree boxes = tree.Boxes;
+        int bi = tree.BoxOf(f);
+        int node = boxes.NodeIndexOf(bi);
+        if (node < 0)
+        {
+            return;
+        }
+
+        ScrollRange range = ScrollRange.Of(tree, f, in boxes.Make(bi).Values);
+        if (range.CanScroll)
+        {
+            int generation = boxes.Styled.GenerationOf(node);
+            x = range.ClampX(scroll.RequestedX(node, generation));
+            y = range.ClampY(scroll.RequestedY(node, generation));
+        }
+    }
+
+    private static void Origin(FragmentTree tree, int f, out double x, out double y)
+    {
+        x = y = 0;
+        for (int p = f, n = 0; p >= 0 && n < MaxSteps; p = tree.ParentOf(p), n++)
+        {
+            Rect r = tree.BorderBoxOf(p);
+            x += r.X;
+            y += r.Y;
+        }
+    }
+
+    // The sticky offset of fragment f (CSS Position 3 §3.4), added to what the sticky boxes around it have moved (bx, by).
+    private static void Sticky(FragmentTree tree, ScrollState scroll, int f, int vpSource, double vw, double vh, ref double bx, ref double by)
+    {
+        int p = tree.ParentOf(f);
+        if (p < 0 || (FragmentKind)tree.KindOf(p) != FragmentKind.Box)
+        {
+            return;
+        }
+
+        BoxTree boxes = tree.Boxes;
+        ref readonly ComputedValues v = ref boxes.Make(tree.BoxOf(f)).Values;
+        int s = -1;
+        for (int c = p, n = 0; c >= 0 && n < MaxSteps; c = tree.ParentOf(c), n++)
+        {
+            int ci = tree.BoxOf(c);
+            if ((FragmentKind)tree.KindOf(c) == FragmentKind.Box && ci >= 0 && ci != vpSource && !boxes.Make(ci).IsAnonymous && boxes.Make(ci).Values.IsScrollContainer)
+            {
+                s = c;
+                break;
+            }
+        }
+
+        Rect port;
+        double sx, sy;
+        if (s < 0)
+        {
+            port = new Rect(0, 0, vw, vh);
+            ScrollRange page = ScrollState.GetViewportRange(tree, vw, vh);
+            sx = page.ClampX(scroll.ViewportX);
+            sy = page.ClampY(scroll.ViewportY);
+        }
+        else
+        {
+            Origin(tree, s, out double ax, out double ay);
+            Rect sb = tree.BorderBoxOf(s);
+            Insets si = tree.BorderOf(s), sp = tree.PaddingOf(s);
+            port = new Rect(ax + si.Left + sp.Left, ay + si.Top + sp.Top, Math.Max(0, sb.Width - si.Horizontal - sp.Horizontal), Math.Max(0, sb.Height - si.Vertical - sp.Vertical));
+            Offsets(tree, scroll, s, out sx, out sy);
+        }
+
+        Rect pb = tree.BorderBoxOf(p);
+        Insets pBorder = tree.BorderOf(p), pPad = tree.PaddingOf(p);
+        double cbW = Math.Max(0, pb.Width - pBorder.Horizontal - pPad.Horizontal);
+        double cbH = Math.Max(0, pb.Height - pBorder.Vertical - pPad.Vertical), cbRectW = cbW;
+        if (p == s)
+        {
+            ScrollRange pr = ScrollRange.Of(tree, s, in boxes.Make(tree.BoxOf(s)).Values);
+            cbRectW = Math.Max(cbW, port.Width + (pr.MaxX - pr.MinX));
+            cbH = Math.Max(cbH, port.Height + (pr.MaxY - pr.MinY));
+        }
+
+        Origin(tree, p, out double px, out double py);
+        Origin(tree, f, out double x, out double y);
+        Rect bb = tree.BorderBoxOf(f);
+        StickyPositioning.ReversedAxes(in boxes.Make(tree.BoxOf(p)).Values, out bool endX, out bool endY);
+        StickyPositioning.Offset(
+            new Rect(x + bx, y + by, bb.Width, bb.Height), Margin(v.MarginTop, cbW), Margin(v.MarginRight, cbW), Margin(v.MarginBottom, cbW), Margin(v.MarginLeft, cbW),
+            new Rect(px + bx + pBorder.Left + pPad.Left, py + by + pBorder.Top + pPad.Top, cbRectW, cbH), port, sx, sy,
+            Inset(v.Top, port.Height), Inset(v.Right, port.Width), Inset(v.Bottom, port.Height), Inset(v.Left, port.Width), out double ox, out double oy, endX, endY);
+        bx += ox;
+        by += oy;
+    }
+
+    private static double Inset(Length l, double basis) => l.Kind is LengthKind.Px or LengthKind.Percent or LengthKind.Calc ? l.Resolve(basis) : double.NaN;
+
+    private static double Margin(Length l, double basis)
+    {
+        double m = l.Kind is LengthKind.Px or LengthKind.Percent or LengthKind.Calc ? l.Resolve(basis) : 0;
+        return double.IsNaN(m) ? 0 : m;
+    }
+}
