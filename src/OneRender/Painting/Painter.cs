@@ -2041,12 +2041,29 @@ public sealed partial class Painter
         MeasureSticky(f, in v, ref e);
         e.Fragment = f;
         // A box inside a fixed box does not move when the viewport scrolls, so it sticks as if the viewport were not scrolled.
-        int s = _scrollerFor[f];
+        int s = StickyScrollerOf(f);
         e.ScrollerEntry = s >= 0 ? _scrollEntryOf[s] : ScrollUndoneAround(f) ? -1 : _vpEntry;
         int above = _stickyAbove[f];
         e.ParentEntry = above >= 0 ? _stickyEntryOf[above] : -1;
         _stickyEntryOf[f] = k;
         return k;
+    }
+
+    // The scroll container a sticky box sticks to is the nearest one on its containing block chain: a fixed or absolutely positioned box
+    // around it may leave a scroll container it is written in. -1 for the viewport.
+    private int StickyScrollerOf(int f)
+    {
+        int s = _scrollerFor[f];
+        if (s >= 0)
+        {
+            s = ContainingBlockOf(f);
+            for (int steps = 0; s >= 0 && (_flags[s] & FlagScroller) == 0 && steps < MaxClipSteps; steps++)
+            {
+                s = ContainingBlockOf(s);
+            }
+        }
+
+        return s;
     }
 
     // CSS Position 3 §3.4: everything the shift needs is recorded in document space, so a scroll change is arithmetic only. False when the box cannot stick.
@@ -2058,18 +2075,7 @@ public sealed partial class Painter
             return false;
         }
 
-        // The scroll container the box sticks to is the nearest one on its containing block chain: a fixed or absolutely positioned box
-        // around it may leave a scroll container it is written in.
-        int s = _scrollerFor[f];
-        if (s >= 0)
-        {
-            s = ContainingBlockOf(f);
-            for (int steps = 0; s >= 0 && (_flags[s] & FlagScroller) == 0 && steps < MaxClipSteps; steps++)
-            {
-                s = ContainingBlockOf(s);
-            }
-        }
-
+        int s = StickyScrollerOf(f);
         Rect port;
         if (s < 0)
         {
