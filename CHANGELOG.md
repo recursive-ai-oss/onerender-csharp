@@ -138,6 +138,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- Editing hosts: two spaces a deletion brings together from different text nodes both stay visible.
+- Ctrl+C copies a selection of text that is not editable.
 - `execCommand` run by a listener of another command does nothing; `insertText` edits a focused text control; what a listener writes to the clipboard during a paste is not pasted.
 - Editing hosts: typing at the start or end of a link goes outside it, and typing over a link's text stays in it.
 - Editing hosts: deleting by word runs on through inline elements; paste as plain text (Ctrl+Shift+V) keeps line feeds in the text where white-space shows them; an element whose class sets `white-space` keeps it when it joins a line.
