@@ -244,6 +244,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 - `text-fit` (CSS Text 5): `grow` and `shrink`, one factor for the block or one per line, with a percentage limit.
 - Decorations reach ruby base text; `text-autospace` is spaced correctly after `::first-line` and before right-to-left text.
+- Table cells left in ruby boxes are wrapped in an inline table instead of disappearing.
 - Ruby: `ruby-overhang: spaces` overhangs spaces, tabs and the blank half of fullwidth punctuation; spaces at the edges of a base are kept; `text-indent` and transforms no longer move ruby text; blocks inside ruby are laid out inline.
 - `text-autospace` judges a combining mark or variation selector by the character it follows.
 - `text-spacing-trim` (CSS Text 4): the blank half of fullwidth CJK punctuation is trimmed between adjacent marks, at the start and end of lines as the value says; the initial value `normal` applies to all text.
