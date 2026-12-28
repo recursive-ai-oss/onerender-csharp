@@ -42,6 +42,16 @@ Absolutely positioned content of a nested container may need more rows of inner 
 
 ## Grid containers
 
-A grid breaks between its rows. When a break pushes down content inside an item, the row grows to hold it, unless the grid has a set height (Grid 2 §13). This is done only for grids whose rows can be told apart by where their items lie: not with an item spanning rows, a positioned child, `break-before` or `break-after: avoid` on an item, gap decorations, `display: grid-lanes`, or content too tall for any column. Those keep the plain cut.
+A grid breaks between its rows. When a break pushes down content inside an item, the row grows to hold it, unless the grid has a set height (Grid 2 §13). This is done only for grids whose rows can be told apart by where their items lie: not with an item spanning rows, a positioned child, `break-before` or `break-after: avoid` on an item, gap decorations, or content too tall for any column. Those keep the plain cut.
+
+In a grid-lanes container whose lanes are columns, each lane breaks on its own, like a line of a wrapping column flex container. It keeps the plain cut when an item spans lanes or is itself a grid-lanes container, when a child is positioned, with gap decorations, or with `fill-reverse`.
 
 In balanced columns the unfolding starts from the column height of the plan before it. Content it pushes down can make balancing choose taller columns. When the result then has more columns than the container asks for, a later layout pass (the same repeat as for nested containers) unfolds for the height balancing ended with, and the columns are not balanced lower than that. When an item holds content taller than the first balanced height, the container's set height is used.
+
+## Flex items at a break
+
+The items of a row line break independently (CSS Flexbox 1 §12). A monolithic item that cannot start where its line stands moves to the next fragmentainer alone while its neighbours stay; an item aligned to the line's end does not follow a line made taller only by such a move. When nothing in the line can start there, or an item asks to avoid breaks inside, the whole line moves. In a column container an item keeps its block-start margin when its margin box starts after the boundary.
+
+## Pages
+
+Printed pages use the same unfolding of flex and grid containers as columns, when every page has the same size. A container that clips its overflow, or lies in a box that does, is cut like any other content on pages. With pages of different sizes (named or first pages) the containers are cut like any other content.

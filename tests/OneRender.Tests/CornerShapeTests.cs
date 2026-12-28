@@ -81,6 +81,43 @@ public class CornerShapeTests
     }
 
     [Fact]
+    public void OneConcaveCornerAmongSquareOnesKeepsItsRadius()
+    {
+        // The opposite corner is square, so nothing can meet the scoop: it takes the disc of its whole radius.
+        RgbaImage img = Render("<div style='width:100px;height:50px;border-radius:0 40px 0 0;corner-top-right-shape:scoop;background:#f00'></div>");
+        Is(White, img, 90, 10);
+        Is(Red, img, 10, 10);
+        Is(Red, img, 90, 45);
+    }
+
+    [Fact]
+    public void AClipPathMarginBoxFollowsTheCornerShape()
+    {
+        // The margin box is 60 x 60 at the origin; a bevel grown from a 20px radius by a 10px margin still cuts (4,4) off.
+        RgbaImage img = Render("<div style='width:40px;height:40px;margin:10px;border-radius:20px;corner-shape:bevel;clip-path:margin-box;box-shadow:0 0 0 30px #f00'></div>");
+        Is(White, img, 4, 4);
+        Is(Red, img, 30, 3);
+    }
+
+    [Fact]
+    public void ABorderAreaBackgroundFollowsTheCornerShape()
+    {
+        RgbaImage img = Render("<div style='box-sizing:border-box;width:80px;height:80px;border:10px solid transparent;border-radius:30px;corner-shape:bevel;background:#f00 border-area;background-clip:border-area'></div>");
+        Is(White, img, 6, 6);
+        Is(Red, img, 40, 4);
+        Is(Red, img, 18, 18);
+        Is(White, img, 40, 40);
+    }
+
+    [Fact]
+    public void ARowBackgroundIsCutByTheShapeOfEachCell()
+    {
+        RgbaImage img = Render("<table style='border-collapse:separate;border-spacing:0'><tr style='background:#f00'><td style='box-sizing:border-box;width:60px;height:60px;padding:0;border-radius:30px;corner-shape:bevel'></td></tr></table>");
+        Is(White, img, 5, 5);
+        Is(Red, img, 30, 30);
+    }
+
+    [Fact]
     public void TheBorderFollowsTheShapeAndTheBackgroundStaysInsideIt()
     {
         // A 4 px blue ring on a bevelled box with a green background: the top edge is blue, the middle green, the bevelled corner empty.

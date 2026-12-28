@@ -666,22 +666,16 @@ public sealed partial class Painter
 
                     double mt = MarginOf(v.MarginTop, cbW), mr = MarginOf(v.MarginRight, cbW), mb = MarginOf(v.MarginBottom, cbW), ml = MarginOf(v.MarginLeft, cbW);
                     RectF b = g.Border;
-                    // Shapes 1 §3.3: a corner grows by the margin on its sides, by less where the radius is smaller than the margin, so that a
-                    // square corner stays square.
+                    // Borders 4 §3.9.4.2: a margin box takes the outset-adjusted radii a shadow spread does, so a square corner stays
+                    // square and a corner small against the margin does not become disproportionately round. A negative margin
+                    // takes its length off the radius.
                     CornerRadii br = g.BorderRadii;
-                    static float Grow(float r, double m)
-                    {
-                        if (!(r > 0f) || !(m > 0))
-                        {
-                            return r > 0f ? r : 0f;
-                        }
-
-                        double short0 = r / m - 1;
-                        return C(r + (r < m ? m * (1 + (short0 * short0 * short0)) : m));
-                    }
+                    double cov(float rx, float ry) => b.Width > 0 && b.Height > 0 ? 2 * Math.Min(rx / b.Width, ry / b.Height) : 0;
+                    static float Grow(double coverage, float r, double m) => r > 0f ? C(Math.Max(0, CornerContour.AdjustedDimension(coverage, r, m))) : 0f;
+                    double tl = cov(br.TopLeftX, br.TopLeftY), tr = cov(br.TopRightX, br.TopRightY), bre = cov(br.BottomRightX, br.BottomRightY), bl = cov(br.BottomLeftX, br.BottomLeftY);
                     radii = br.IsZero ? CornerRadii.Zero : new CornerRadii(
-                        Grow(br.TopLeftX, ml), Grow(br.TopLeftY, mt), Grow(br.TopRightX, mr), Grow(br.TopRightY, mt),
-                        Grow(br.BottomRightX, mr), Grow(br.BottomRightY, mb), Grow(br.BottomLeftX, ml), Grow(br.BottomLeftY, mb));
+                        Grow(tl, br.TopLeftX, ml), Grow(tl, br.TopLeftY, mt), Grow(tr, br.TopRightX, mr), Grow(tr, br.TopRightY, mt),
+                        Grow(bre, br.BottomRightX, mr), Grow(bre, br.BottomRightY, mb), Grow(bl, br.BottomLeftX, ml), Grow(bl, br.BottomLeftY, mb));
                     return new RectF(C(b.X - ml), C(b.Y - mt), C(Math.Max(0, b.Width + ml + mr)), C(Math.Max(0, b.Height + mt + mb)));
                 }
 
@@ -713,7 +707,14 @@ public sealed partial class Painter
 
         if (cp.Kind == ClipPathKind.Box)
         {
-            if (radii.IsZero)
+            if (g.Shape == 1 && cp.Box != GeometryBox.ViewBox)
+            {
+                // corner-shape follows the box edge the reference box sits on.
+                _shC.Clear();
+                RectPath(f, in g, EdgeKind.Border, in r, _shC);
+                _list.PushClipPath(id, _shC);
+            }
+            else if (radii.IsZero)
             {
                 _list.PushClipRect(id, r);
             }

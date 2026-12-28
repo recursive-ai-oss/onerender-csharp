@@ -10,6 +10,8 @@ public class EdgeValueTests
     [InlineData("<div style='padding:10px'><div style='float:left;width:100%'><div style='height:340px'></div></div></div><div style='display:grid;grid-template-columns:1fr 1fr'><div style='columns:3'><div style='width:60px'></div></div>kept1</div>", "kept1")]
     [InlineData("<div style='columns:3;height:150px'><div style='display:flex'>kept1<div style='height:630px;contain:size'>kept2</div></div><div style='height:340px;break-inside:avoid'>kept3</div></div>", "kept1 kept2 kept3")]
     [InlineData("<div style='columns:3;height:150px'><div style='height:630px'></div><div style='float:right'>kept1</div></div><div style='height:340px'></div>", "kept1")]
+    [InlineData("<div style='height:200px'></div><div style='display:flex;flex-wrap:wrap'><div style='width:50%;height:40px'>kept1</div><div style='width:50%;height:200px;contain:size'>kept2</div><div style='width:50%'>kept3</div></div>", "kept1 kept2 kept3")]
+    [InlineData("<div style='height:200px'></div><div style='display:flex;flex-direction:column;gap:20px'><div style='height:70px'>kept1</div><div style='margin-top:20px;height:70px'>kept2</div><div style='height:250px'>kept3</div></div>", "kept1 kept2 kept3")]
     public void TextThatRunsOverToALaterPageIsDrawn(string body, string words)
     {
         string html = "<!DOCTYPE html><style>@page{size:300px 300px;margin:0}body{margin:0;font:10px/20px Liberation Sans}</style>" + body;

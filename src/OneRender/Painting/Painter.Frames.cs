@@ -383,6 +383,14 @@ public sealed partial class Painter
             _list.PushClipRoundedRect(Id2(f, PartFrameClip, 0), cr, g.ContentRadii);
         }
 
+        // The inner contour of concave corners can reach outside the border contour, where the box has nothing to show.
+        bool outer = g.Shape == 1 && g.Ks.AnyConcave && _scopes + 3 < MaxScopes;
+        if (outer)
+        {
+            PushShapeClip(f, in g, EdgeKind.Border, Id2(f, PartFrameClip, 1), ShapeBleedInset(f, in v, in g));
+            _scopes++;
+        }
+
         _list.PushTransform(Id2(f, PartFrameOrigin, 0), Matrix3x2.CreateTranslation(cr.X, cr.Y));
         _scopes += 2;
 
@@ -421,6 +429,12 @@ public sealed partial class Painter
         _list.PopTransform();
         _list.PopClip();
         _scopes -= 2;
+        if (outer)
+        {
+            _list.PopClip();
+            _scopes--;
+        }
+
         return true;
     }
 }

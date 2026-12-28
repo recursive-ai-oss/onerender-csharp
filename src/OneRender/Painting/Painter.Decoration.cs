@@ -761,7 +761,7 @@ public sealed partial class Painter
             }
             else if (ring)
             {
-                PushBorderRingClip(Id2(f, 4, 0x7fff), in g);
+                PushBorderRingClip(f, Id2(f, 4, 0x7fff), in g);
             }
 
             if (!cr.IsEmpty)
@@ -772,14 +772,15 @@ public sealed partial class Painter
                 }
                 else if (g.Shape != 0 && colorClip != BackgroundBoxKind.MarginBox)
                 {
-                    if (EdgeRoundRect(f, in g, FillEdgeOf(colorClip), 0, out RectF frr, out CornerRadii fradii))
+                    double under = colorClip == BackgroundBoxKind.BorderBox ? ShapeBleedInset(f, in v, in g) : 0;
+                    if (EdgeRoundRect(f, in g, FillEdgeOf(colorClip), under, out RectF frr, out CornerRadii fradii))
                     {
                         _list.FillRoundedRect(Id(f, 0), frr, fradii, c);
                     }
                     else
                     {
                         _shC.Clear();
-                        EdgePath(f, in g, FillEdgeOf(colorClip), 0, 0, 0, _shC);
+                        EdgePath(f, in g, FillEdgeOf(colorClip), under, 0, 0, _shC);
                         _list.FillPath(Id(f, 0), _shC, c);
                     }
                 }
@@ -867,12 +868,13 @@ public sealed partial class Painter
         FormattingContext ctx = _boxes.Make(_tree.BoxOf(f)).Context;
         bool column = ctx is FormattingContext.TableColumn or FormattingContext.TableColumnGroup;
         if (!(column || ctx is FormattingContext.TableRow or FormattingContext.TableRowGroup or FormattingContext.TableHeaderGroup or FormattingContext.TableFooterGroup)
-            || v.BorderCollapse != BorderCollapseKind.Separate || !radii.IsZero || !(v.BorderSpacingH > 0 || v.BorderSpacingV > 0))
+            || v.BorderCollapse != BorderCollapseKind.Separate || !radii.IsZero)
         {
             return -1;
         }
 
         int k = 0;
+        _shapedCells = false;
         if (column)
         {
             // The cells that lie in the column's span, cut to it, in document order.
@@ -913,10 +915,34 @@ public sealed partial class Painter
             }
         }
 
-        return k;
+        // Cells that touch leave the layer one rectangle, unless a cell's own shape cuts it.
+        return _shapedCells || v.BorderSpacingH > 0 || v.BorderSpacingV > 0 ? k : -1;
     }
 
     private RectF[] _cellRects = new RectF[16];
+    private int[] _cellFragments = new int[16];
+    private bool _shapedCells;
+
+    // CSS Borders 4: a row's or column's background in a cell with a border-shape or corner-shape is cut by the cell's own shape.
+    private bool PushCellShape(int f, int k)
+    {
+        int cell = _cellFragments[k];
+        ref readonly ComputedValues v = ref _boxes.Make(_tree.BoxOf(cell)).Values;
+        if ((v.Ext.BorderShapeOuter is null && !v.Ext.HasCornerShape) || _scopes + 6 >= MaxScopes)
+        {
+            return false;
+        }
+
+        BoxGeometry g = GeometryOf(cell, in v);
+        if (g.Shape == 0)
+        {
+            return false;
+        }
+
+        PushShapeClip(cell, in g, EdgeKind.Fill, Id2(f, PartShapeClip, 0x1000 + k));
+        _scopes++;
+        return true;
+    }
 
     // A non-empty clip cuts each cell to it (a column's span); an empty one leaves the cell whole.
     private void CollectCells(int row, ref int k, in RectF clip)
@@ -945,8 +971,12 @@ public sealed partial class Painter
                 if (k == _cellRects.Length)
                 {
                     Array.Resize(ref _cellRects, k * 2);
+                    Array.Resize(ref _cellFragments, k * 2);
                 }
 
+                ref readonly ComputedValues cv = ref _boxes.Make(_tree.BoxOf(cell)).Values;
+                _shapedCells |= cv.Ext.BorderShapeOuter is not null || cv.Ext.HasCornerShape;
+                _cellFragments[k] = cell;
                 _cellRects[k++] = r;
             }
         }
@@ -958,7 +988,13 @@ public sealed partial class Painter
         int n = CollectTableLayerCells(f, in v, in radii, in area);
         for (int k = 0; k < n; k++)
         {
+            bool shaped = PushCellShape(f, k);
             _list.FillRect(k == 0 ? Id(f, 0) : Id2(f, 44, k), _cellRects[k], c);
+            if (shaped)
+            {
+                _list.PopClip();
+                _scopes--;
+            }
         }
 
         return n >= 0;
@@ -1008,6 +1044,12 @@ public sealed partial class Painter
             rect = g.Padding;
         }
     }
+
+    // The same for a box with shaped corners: its background stops a pixel inside an opaque border (half of a thinner one), so that
+    // the two anti-aliased outer edges do not add up to a fringe of the background's color around the border.
+    private double ShapeBleedInset(int f, in ComputedValues v, in BoxGeometry g) => g.Shape == 1 && OpaqueSolidBorders(f, in v, in g)
+        ? Math.Min(1, Math.Min(Math.Min(v.BorderTopWidth, v.BorderRightWidth), Math.Min(v.BorderBottomWidth, v.BorderLeftWidth)) / 2)
+        : 0;
 
     private bool OpaqueSolidBorders(int f, in ComputedValues v, in BoxGeometry g)
     {
@@ -1146,15 +1188,27 @@ public sealed partial class Painter
         for (int k = 0; k < cells; k++)
         {
             _cellClip = _cellRects[k];
+            bool shaped = PushCellShape(f, k);
             PaintLayer(f, i, in v, in g, image, cur, canvas, in canvasRect);
+            if (shaped)
+            {
+                _list.PopClip();
+                _scopes--;
+            }
         }
 
         _cellClip = RectF.Empty;
     }
 
     // Backgrounds 4 §3.7: an even-odd clip of the border edge and the padding edge leaves the ring the borders occupy.
-    private void PushBorderRingClip(ItemId id, in BoxGeometry g)
+    private void PushBorderRingClip(int f, ItemId id, in BoxGeometry g)
     {
+        if (g.Shape != 0)
+        {
+            PushShapedRingClip(f, id, in g);
+            return;
+        }
+
         _scratchPath.Clear();
         OffsetMotion.AddRoundRect(_scratchPath, g.Border.X, g.Border.Y, g.Border.Right, g.Border.Bottom, in g.BorderRadii);
         if (!g.Padding.IsEmpty)
@@ -1391,7 +1445,7 @@ public sealed partial class Painter
 
         if (ringClip && !textClip && !pushedBorderMask)
         {
-            PushBorderRingClip(Id2(f, 4, i), in g);
+            PushBorderRingClip(f, Id2(f, 4, i), in g);
             pushedClip = true;
         }
         else if (roundedClip && !shapedClip && RadiiOverflow(in clipRect, in clipRadii) && _scopes + 8 < MaxScopes)
@@ -1402,7 +1456,7 @@ public sealed partial class Painter
         {
             if (shapedClip)
             {
-                PushShapeClip(f, in g, FillEdgeOf(clipKind), Id2(f, 4, i));
+                PushShapeClip(f, in g, FillEdgeOf(clipKind), Id2(f, 4, i), clipKind == BackgroundBoxKind.BorderBox ? ShapeBleedInset(f, in v, in g) : 0);
             }
             else
             {

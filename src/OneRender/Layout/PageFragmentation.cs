@@ -126,6 +126,25 @@ public static class PageFragmentation
             break;
         }
 
+        // Flex and grid containers fragment by their own rules where every page has one size; their content moves down, which adds pages.
+        if (!verticalRoot && !truncated && pages > 0 && UniformPages(sizer, names, blank, contentWidth, out double pageHeight)
+            && fragmenter.UnfoldPages(tree, contentWidth, pageHeight, stride, firstPageRight, maxPages))
+        {
+            pages = fragmenter.PlanPages(contentWidth, [pageHeight], false, firstPageRight, maxPages, stride, out truncated);
+            names = new string?[pages];
+            blank = new bool[pages];
+            for (int i = 0; i < pages; i++)
+            {
+                if ((i & 63) == 0)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                }
+
+                blank[i] = fragmenter.IsBlankPage(i);
+                names[i] = blank[i] ? null : fragmenter.PageNameAt(tree, 0, fragmenter.PageStart(i));
+            }
+        }
+
         double[]? widths = null;
         if (!verticalRoot)
         {
@@ -162,6 +181,21 @@ public static class PageFragmentation
         }
 
         return new PaginationResult(Math.Max(1, pages), blank, names, truncated, widths) { Limited = fragmenter.PieceLimitHit, ContentPages = fragmenter.ContentPages };
+    }
+
+    // Named and first pages can have sizes of their own, and content moved for one size would break wrongly on another.
+    private static bool UniformPages(IPageSizer sizer, string?[] names, bool[] blank, double contentWidth, out double height)
+    {
+        height = sizer.ContentHeight(0, names[0], blank[0]);
+        for (int i = 0; i < names.Length; i++)
+        {
+            if (Math.Abs(sizer.ContentHeight(i, names[i], blank[i]) - height) > 0.01 || Math.Abs(sizer.ContentWidth(i, names[i], blank[i]) - contentWidth) > 0.01)
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /// <summary>
