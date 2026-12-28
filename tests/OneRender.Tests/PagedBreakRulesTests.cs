@@ -13,6 +13,19 @@ public class PagedBreakRulesTests
         PagedDocument.Create("<!DOCTYPE html><html><head><style>html,body{margin:0}" + html, new PagedOptions(FontProviders.CreateDefault()) { DefaultPage = page ?? new PageGeometry(400, 300, 20, 20, 20, 20) });
 
     [Fact]
+    public void AFlexItemThatDoesNotFitAPageMovesToTheNextOneAlone()
+    {
+        // Flexbox 1 section 12: the items of a row line are parallel flows. The page content is 100 px tall; the second item, which
+        // cannot be cut, does not fit below its margin, while the first does and stays.
+        const string Item = "width:50px;contain:size;";
+        PagedDocument doc = Doc(
+            "</style></head><body><div style='display:flex'><div id=a style='" + Item + "height:40px;margin-top:50px'></div>"
+            + "<div id=b style='" + Item + "height:80px;margin-top:50px'></div></div>",
+            new PageGeometry(200, 100, 0, 0, 0, 0));
+        Assert.Equal(2, doc.PageCount);
+    }
+
+    [Fact]
     public void ABoxWithATopAgainstTheMulticolContainerLandsWhereTheOffsetSaysWhateverTheColumnsHold()
     {
         // The flex items are cut after the first (the third must not start a column), so column 0 holds only 50 px of content.

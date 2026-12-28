@@ -50,4 +50,17 @@ public class FlexFragmentationTests
         Assert.Equal(200, l["c"].X, 2);
         Assert.Equal(3, l.Pieces("f").Length);
     }
+
+    [Fact]
+    public void EachColumnOfAGridLanesContainerBreaksOnItsOwn()
+    {
+        // Grid 3, grid lanes, with Fragmentation 3 section 4: one lane's unbreakable item moving down leaves the other lane alone.
+        string body = "<div id=m><div style='display:grid-lanes;grid-template-columns:repeat(2,50px)'>" + Box("a", 60, "grid-column:1")
+            + Box("b", 30, "grid-column:2") + Box("c", 60, "grid-column:1;break-inside:avoid") + Box("d", 30, "grid-column:2") + "</div></div>";
+        MulticolTests.Lay l = MulticolTests.Run(body, Columns);
+        Assert.Equal(100, l["c"].X, 2);
+        Assert.Equal(0, l["c"].Y, 2);
+        Assert.Equal(50, l["d"].X, 2);
+        Assert.Equal(30, l["d"].Y, 2);
+    }
 }
