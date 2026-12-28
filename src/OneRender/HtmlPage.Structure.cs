@@ -227,8 +227,8 @@ public sealed partial class HtmlPage
     internal void PrepareForRebuild(WorkingSnapshot to, ReadOnlySpan<int> oldToNew)
     {
         Styled.RemapSource(to.Document, oldToNew, to.Document.NodeCount);
+        Motion?.RemapKeys(oldToNew, Document);
         Document = to.Document;
-        Motion?.RemapKeys(oldToNew);
     }
 
     private const int MaxMadeAgainOfManyChanges = 256;
@@ -290,8 +290,8 @@ public sealed partial class HtmlPage
         }
 
         st.RemapSource(doc, oldToNew, doc.NodeCount);
+        Motion?.RemapKeys(oldToNew, Document);
         Document = doc;
-        Motion?.RemapKeys(oldToNew);
         if (partOwnersMove)
         {
             return Fail("scroll controls");

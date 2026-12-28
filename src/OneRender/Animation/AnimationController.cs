@@ -171,6 +171,20 @@ internal sealed partial class AnimationController : IStyleHolder
     /// <summary>The number of animations and transitions that still change over time.</summary>
     public int LiveElementCount => _active.Count;
 
+    /// <summary>True when a queued event is for a node of <paramref name="document"/>.</summary>
+    public bool HasEventsFor(Document document)
+    {
+        for (int i = 0; i < _eventCount; i++)
+        {
+            if (!_events[i].Target.IsNull && ReferenceEquals(_events[i].Target.Document, document))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     /// <summary>The events queued since the last <see cref="PendingEvents"/>, in dispatch order.</summary>
     public ReadOnlySpan<PendingMotionEvent> PendingEvents => new(_events, 0, _eventCount);
 
@@ -196,7 +210,7 @@ internal sealed partial class AnimationController : IStyleHolder
     /// After the document was replaced by a snapshot with other node indices (a mutable document): effects follow their elements to
     /// the new indices, and those of elements that are gone, and queued events for them, are dropped.
     /// </summary>
-    internal void RemapKeys(ReadOnlySpan<int> oldToNew)
+    internal void RemapKeys(ReadOnlySpan<int> oldToNew, Document old)
     {
         EffectsMayChange();
         if (_effects.Count > 0)
@@ -209,6 +223,8 @@ internal sealed partial class AnimationController : IStyleHolder
                 int n = AnimationKeys.Remap(e.Key, oldToNew);
                 if (n == -1 && e.Key != -1)
                 {
+                    // CSS Animations 1 section 3, CSS Transitions 1 section 3: what runs on a removed element is cancelled.
+                    CancelAll(e, Clock);
                     foreach (AnimationInstance a in e.Animations)
                     {
                         _keyframeBlocks -= a.KeyframeBlocks;
@@ -229,15 +245,18 @@ internal sealed partial class AnimationController : IStyleHolder
         for (int i = 0; i < _eventCount; i++)
         {
             PendingMotionEvent ev = _events[i];
-            if (ev.Key >= 0 || AnimationKeys.IsPseudo(ev.Key))
+            if (ev.Target.IsNull && (ev.Key >= 0 || AnimationKeys.IsPseudo(ev.Key)))
             {
                 int n = AnimationKeys.Remap(ev.Key, oldToNew);
                 if (n == -1)
                 {
-                    continue;
+                    // The element is gone: the event still goes to it, found where it was.
+                    ev.Target = old.GetNode(AnimationKeys.IsPseudo(ev.Key) ? AnimationKeys.ElementOf(ev.Key) : ev.Key);
                 }
-
-                ev.Key = n;
+                else
+                {
+                    ev.Key = n;
+                }
             }
 
             _events[w++] = ev;
@@ -603,11 +622,48 @@ internal sealed partial class AnimationController : IStyleHolder
         }
 
         RecountSiblings(tree, now);
+        RecalcContextBound(tree, now);
         RecalcSvg(tree, now, true);
         RefollowChanged(tree);
         _preserveRows = false;
         SortEvents();
         return _mustRebuild;
+    }
+
+    // A keyframe's `inherit` is no declaration of the element's, so a change of the parent's value does not restyle the element itself:
+    // the elements with such keyframes below a restyled node are looked at here.
+    private void RecalcContextBound(StyledTree tree, double now)
+    {
+        _pendingRemoval.Clear();
+        foreach (KeyValuePair<int, ElementEffects> kv in _effects)
+        {
+            ElementEffects e = kv.Value;
+            if (e.Stamp == _stamp)
+            {
+                continue;
+            }
+
+            foreach (AnimationInstance a in e.Animations)
+            {
+                if (a.ContextBound)
+                {
+                    _pendingRemoval.Add(e);
+                    break;
+                }
+            }
+        }
+
+        foreach (ElementEffects e in _pendingRemoval)
+        {
+            int node = e.NodeIndex;
+            if (node < tree.Count && !tree.IsFreeSlot(node) && KeyOf(tree, node) == e.Key && tree.ParentOf(node) is >= 0 and int parent
+                && (tree.KindsOf(parent) & NodeChanges.Style) != 0)
+            {
+                RecalcNode(tree, node, null, true, tree.StyleOf(node), now);
+            }
+        }
+
+        _pendingRemoval.Clear();
     }
 
     // While a change set is recalculated, the boxes still name the rows the page showed. Rewriting one would hide what changed (a box that
@@ -843,7 +899,7 @@ internal sealed partial class AnimationController : IStyleHolder
         {
             // Script keyframes are computed values too: font-relative units and var() follow the element (Web Animations 1 section 5.3.3),
             // container units the query container (CSS Conditional 5 section 5).
-            if (script.ScriptFrames.Length > 0 && (keyframesMayDiffer || script.ContainerW != baseValues.ContainerW || script.ContainerH != baseValues.ContainerH))
+            if (script.ScriptFrames.Length > 0 && (keyframesMayDiffer || script.ContextBound || script.ContainerW != baseValues.ContainerW || script.ContainerH != baseValues.ContainerH))
             {
                 ResolveScriptTracks(tree, e, i, script);
             }

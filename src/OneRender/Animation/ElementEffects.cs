@@ -1,4 +1,5 @@
 using OneRender.Interaction;
+using RecursiveAI.OneHtml;
 using OneRender.Style;
 using RecursiveAI.OneHtml.Css;
 using RecursiveAI.OneHtml.Mutation;
@@ -42,6 +43,9 @@ internal struct PendingMotionEvent
     public double ElapsedSeconds;
     public double ScheduledTime;
     public int Order;
+
+    /// <summary>Set when the element has left the document: the node the event is for, which its key no longer names.</summary>
+    public Node Target;
 }
 
 /// <summary>A running or delayed CSS transition on one property of one element (CSS Transitions 1 §3).</summary>
@@ -150,6 +154,12 @@ internal sealed class AnimationInstance : TimedAnimation
     /// <summary>The query container size the keyframe values were computed against (-1 for none): container units in them follow it.</summary>
     public double ContainerW = -1;
     public double ContainerH = -1;
+
+    /// <summary>
+    /// The keyframes hold a value that is computed from the parent or from the element's other values (<c>inherit</c>, <c>bolder</c>,
+    /// <c>currentcolor</c>, ...), so they are computed again whenever the element or its parent is styled again (Web Animations 1 §5.3.3).
+    /// </summary>
+    public bool ContextBound;
 
     /// <summary>What this animation counts towards <see cref="AnimationController.MaxKeyframeBlocksHeld"/>.</summary>
     public int KeyframeBlocks;

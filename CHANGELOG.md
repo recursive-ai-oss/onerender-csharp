@@ -6,6 +6,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- Motion: keyframes that take values from elsewhere (`inherit`, `bolder`, `currentcolor`) follow them; removing an element fires `transitioncancel` and `animationcancel`; motion events are dispatched on a frame, not on a style flush; transitions of one style change are ordered by property name.
 - Columns and pages: flex and grid containers cut by a page break now fragment by their own rules, as they do in columns (where all pages have one size); an item of a row that cannot be cut moves to the next page or column alone, a column item keeps its margin after a gap is cut off, and each column of a grid-lanes container breaks on its own.
 - The opacity and mask of an inline box now cover the blocks that split it and the floats in it, and the `clip` property of a scroll container no longer moves with what it scrolls.
 - Interpolation: an `add` keyframe equal to the element's own value is added to it; mask positions keep their zero percentage and whole list; `clip-path` insets write a lone percentage as one.
