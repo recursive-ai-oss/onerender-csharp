@@ -374,7 +374,10 @@ internal static class SvgSerializer
                 // A text element that display: contents hoisted leaves bare character data in a container, which is not rendered.
                 if (!(n.Parent.Kind == NodeKind.Element && n.Parent.Index != rootIndex && n.Parent.LocalName == "text" && IsContents(n.Parent, styles)))
                 {
-                    Escape(sb, n.Data, false);
+                    // The cascade has put each element's transform on it already; a sheet the renderer reads would apply it again, over it and
+                    // about another origin.
+                    bool sheet = !styles.IsNull && n.Parent is { Namespace: ElementNamespace.Svg, LocalName: "style" };
+                    Escape(sb, sheet ? WithoutTransformDeclarations(n.Data.ToString()) : n.Data, false);
                 }
             }
 
@@ -411,6 +414,86 @@ internal static class SvgSerializer
 
     // CSS Display 4 §2.5 (unbox-svg): an SVG container, text content child or use element with display: contents is stripped from the
     // formatting tree and its contents stand in its place; any other SVG element with it computes to none and is left as written.
+    // The style sheet text without its transform declarations; the text itself when it has none. One pass: a declaration begins after a brace
+    // or a semicolon, and ends at the next semicolon or closing brace outside brackets and strings.
+    internal static string WithoutTransformDeclarations(string css)
+    {
+        StringBuilder? kept = null;
+        int copied = 0, depth = 0, round = 0;
+        int start = -1; // where a transform declaration being skipped began
+        bool atStart = false;
+        for (int i = 0; i < css.Length; i++)
+        {
+            char c = css[i];
+            if (c == '/' && i + 1 < css.Length && css[i + 1] == '*')
+            {
+                int close = css.IndexOf("*/", i + 2, StringComparison.Ordinal);
+                i = close < 0 ? css.Length : close + 1;
+            }
+            else if (c is '"' or '\'')
+            {
+                for (i++; i < css.Length && css[i] != c && css[i] != '\n'; i++)
+                {
+                    i += css[i] == '\\' ? 1 : 0;
+                }
+
+                atStart = false;
+            }
+            else if (c == '(')
+            {
+                round++;
+            }
+            else if (c == ')')
+            {
+                round = Math.Max(0, round - 1);
+            }
+            else if (round == 0 && c is '{' or '}' or ';')
+            {
+                if (start >= 0 && c != '{')
+                {
+                    (kept ??= new StringBuilder(css.Length)).Append(css, copied, start - copied);
+                    copied = i;
+                }
+
+                start = -1;
+                depth = Math.Max(0, depth + (c == '{' ? 1 : c == '}' ? -1 : 0));
+                atStart = depth > 0;
+            }
+            else if (atStart && !char.IsWhiteSpace(c))
+            {
+                atStart = false;
+                start = NamesTransform(css.AsSpan(i)) ? i : -1;
+            }
+        }
+
+        return kept is null ? css : kept.Append(css, copied, css.Length - copied).ToString();
+    }
+
+    private static bool NamesTransform(ReadOnlySpan<char> declaration)
+    {
+        int colon = 0;
+        while (colon < declaration.Length && (char.IsAsciiLetter(declaration[colon]) || declaration[colon] == '-'))
+        {
+            colon++;
+        }
+
+        ReadOnlySpan<char> name = declaration[..colon];
+        if (!declaration[colon..].TrimStart().StartsWith(":"))
+        {
+            return false;
+        }
+
+        foreach (string property in (ReadOnlySpan<string>)["transform", "transform-origin", "transform-box", "translate", "rotate", "scale"])
+        {
+            if (name.Equals(property, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private static bool MayHaveCssMask(ComputedStyle style) => style.IsDeclared("mask-image") || style.IsDeclared("mask");
 
     private static bool IsContents(Node n, StyleSource styles)

@@ -10,6 +10,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - Interpolation: an `add` keyframe equal to the element's own value is added to it; mask positions keep their zero percentage and whole list; `clip-path` insets write a lone percentage as one.
 - A CSS `transform` on a `<clipPath>` element, `zoom` on an inline `svg` without a `viewBox`, and `backdrop-filter` under a `clip-path` drawn as a mask now paint as written.
 - `corner-shape` and `border-shape`: a single concave corner is drawn (it was squared off); `clip-path` reference boxes, `background-clip: border-area` and row and column backgrounds in table cells follow the shape; replaced content stays inside the border contour; a margin box takes the same outset-adjusted radii as a shadow spread.
+- Inline SVG: a transform declared in a `<style>` inside the drawing is applied once, about its own reference box (`transform-box`, `transform-origin`).
+
 - SVG: the geometry and paint properties (`cx`, `r`, `fill`, …) animate from `element.animate()` as from CSS, also on elements outside an `svg`, and compose with `add` and `accumulate`.
 
 - Paged output: a safe printable inset is applied as at most a quarter of the sheet's shorter side, so a very large one no longer shrinks the page area to 1px.
