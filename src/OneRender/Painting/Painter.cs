@@ -1029,7 +1029,6 @@ public sealed partial class Painter : IBoxMatrixSource
         bool stacking = (positioned && (v.Position is PositionKind.Fixed or PositionKind.Sticky || !v.ZIndexAuto)) || (item && !v.ZIndexAuto) || ((positioned || item) && v.WillChangeZIndex) || (box.IsTransformable ? v.CreatesEffectContext : v.CreatesEffectContextOnInline || v.HasHostScope || v.WillChangePosition)
             || v.HasLayoutOrPaintContainment // Containment 2 §3.2, §3.3: layout and paint containment make a stacking context
             || v.TopLayerOrder > 0
-            || SplitInlineEffects(boxIndex, out _, out _)
             // Transforms 2 §4.1.5: hiding the back face gives a participant in a 3D rendering context a plane of its own.
             || (v.BackfaceHidden && ThreeDimensional.Participates(this, i))
             // Transforms 2 §4.1.2: a positioned box of a 3D rendering context that no transform above it moves sorts among the planes, so it
@@ -1491,42 +1490,6 @@ public sealed partial class Painter : IBoxMatrixSource
         }
     }
 
-    // The values a box that split inline boxes is painted with; used up before the next box is entered.
-    private ComputedValues _splitValues;
-
-    // The opacity and mask of the inline boxes that hold a box painted apart from them: a block that splits them (CSS2 §9.2.1.1) or a float.
-    private bool SplitInlineEffects(int box, out double opacity, out MaskSpec? mask)
-    {
-        opacity = 1;
-        mask = null;
-        int origin = _boxes.SplitOriginOf(box);
-        if (origin < 0 && _boxes.Make(box) is { Values.Floating: not FloatKind.None, Parent: { IsNull: false, Kind: BoxKind.Inline } holder })
-        {
-            // A float does not split the inline box that holds it, but is painted apart from it all the same.
-            origin = holder.Index;
-        }
-
-        for (int i = origin; i >= 0;)
-        {
-            Box inline = _boxes.Make(i);
-            if (inline.Kind != BoxKind.Inline)
-            {
-                break;
-            }
-
-            ref readonly ComputedValues v = ref inline.Values;
-            opacity *= Math.Clamp(v.Opacity, 0.0, 1.0);
-            if (mask is null && v.Mask.HasImages)
-            {
-                mask = v.Mask;
-            }
-
-            i = inline.Parent.IsNull ? -1 : inline.Parent.Index;
-        }
-
-        return opacity < 1 || mask is not null;
-    }
-
     private bool RootGroupsCanvas()
     {
         Box rootBox = _boxes.Make(_tree.BoxOf(0));
@@ -1836,21 +1799,6 @@ public sealed partial class Painter : IBoxMatrixSource
             _list.PushClipRect(Id2(f, PartClampClip, 0), new RectF(C(-1e6), C(-1e6), C(2e6), C(Snap(clampBottom) + 1e6)));
             _scopes++;
             _stack[top].ClampClip = true;
-        }
-
-        // The opacity and mask of an inline box also cover the blocks that split it (CSS2 §9.2.1.1) and the floats in it. No patch of the
-        // list follows a change of them from the inline box to those.
-        if (SplitInlineEffects(_tree.BoxOf(f), out double splitOpacity, out MaskSpec? splitMask))
-        {
-            _splitValues = v;
-            _splitValues.Opacity *= splitOpacity;
-            if (splitMask is not null && !_splitValues.Mask.HasImages)
-            {
-                _splitValues.Mask = splitMask;
-            }
-
-            v = ref _splitValues;
-            _noPatch = true;
         }
 
         if (_scroll is not null && PushOuterTransform(f, in v))
@@ -2944,39 +2892,10 @@ public sealed partial class Painter : IBoxMatrixSource
             cur = cb;
         }
 
-        // Masking 1 Appendix A: the clip property clips everything inside its element, including a box that paints later in the stacking
-        // context (a fixed box, say), whose containing block is elsewhere. Each goes outside the overflow clip and scrolling of its own element
-        // and of the boxes below it: scrolling moves the content, not the clip rectangle.
-        Span<int> clipped = stackalloc int[16];
-        int nc = 0;
-        for (int a = _tree.ParentOf(entry), steps = 0; a >= 0 && a != context && steps < MaxClipSteps && nc < clipped.Length; a = _tree.ParentOf(a), steps++)
-        {
-            if ((FragmentKind)_tree.KindOf(a) == FragmentKind.Box)
-            {
-                ref readonly ComputedValues av = ref _boxes.Make(_tree.BoxOf(a)).Values;
-                if (av.ClipRect is not null && av.Position is PositionKind.Absolute or PositionKind.Fixed)
-                {
-                    clipped[nc++] = a;
-                }
-            }
-        }
-
         int pushed = 0;
         for (int k = count - 1; k >= 0 && _scopes < MaxScopes; k--)
         {
             int a = _clipChain[k];
-            while (nc > 0 && _scopes < MaxScopes && IsSelfOrAncestor(clipped[nc - 1], a))
-            {
-                nc--;
-                PushDeferredClipProperty(entry, clipped[nc], nc);
-                pushed++;
-            }
-
-            if (_scopes >= MaxScopes)
-            {
-                break;
-            }
-
             Box box = _boxes.Make(_tree.BoxOf(a));
             ref readonly ComputedValues av = ref box.Values;
             ItemId id = ItemId.Of((uint)(_tree.BoxOf(entry) + 1), (ushort)(3 | (k << 4)), (ushort)_ordinal[entry]);
@@ -2994,34 +2913,32 @@ public sealed partial class Painter : IBoxMatrixSource
             }
         }
 
-        while (nc > 0 && _scopes < MaxScopes)
+        // Masking 1 Appendix A: the clip property clips everything inside its element, including a box that paints later in the stacking
+        // context (a fixed box, say), whose containing block is elsewhere.
+        Span<int> clipped = stackalloc int[16];
+        int nc = 0;
+        for (int a = _tree.ParentOf(entry), steps = 0; a >= 0 && a != context && steps < MaxClipSteps && nc < clipped.Length; a = _tree.ParentOf(a), steps++)
         {
-            nc--;
-            PushDeferredClipProperty(entry, clipped[nc], nc);
+            if ((FragmentKind)_tree.KindOf(a) == FragmentKind.Box)
+            {
+                ref readonly ComputedValues av = ref _boxes.Make(_tree.BoxOf(a)).Values;
+                if (av.ClipRect is not null && av.Position is PositionKind.Absolute or PositionKind.Fixed)
+                {
+                    clipped[nc++] = a;
+                }
+            }
+        }
+
+        for (int k = nc - 1; k >= 0 && _scopes < MaxScopes; k--)
+        {
+            int a = clipped[k];
+            ClipRectSpec cr = _boxes.Make(_tree.BoxOf(a)).Values.ClipRect!;
+            _list.PushClipRect(ItemId.Of((uint)(_tree.BoxOf(entry) + 1), (ushort)(12 | (k << 4)), (ushort)_ordinal[entry]), ClipPropertyRect(a, cr));
+            _scopes++;
             pushed++;
         }
 
         return pushed;
-    }
-
-    private void PushDeferredClipProperty(int entry, int a, int k)
-    {
-        ClipRectSpec cr = _boxes.Make(_tree.BoxOf(a)).Values.ClipRect!;
-        _list.PushClipRect(ItemId.Of((uint)(_tree.BoxOf(entry) + 1), (ushort)(12 | (k << 4)), (ushort)_ordinal[entry]), ClipPropertyRect(a, cr));
-        _scopes++;
-    }
-
-    private bool IsSelfOrAncestor(int ancestor, int f)
-    {
-        for (int a = f, steps = 0; a >= 0 && steps < MaxClipSteps; a = _tree.ParentOf(a), steps++)
-        {
-            if (a == ancestor)
-            {
-                return true;
-            }
-        }
-
-        return false;
     }
 
     // Transforms 1 §2: inside a transformed box a fixed box is positioned against that box and scrolls with it.
