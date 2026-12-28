@@ -16,6 +16,9 @@ internal sealed class ScriptKeyframe
     /// <summary>The custom properties the keyframe sets, as written.</summary>
     public List<KeyValuePair<string, string>> Custom = [];
 
+    /// <summary>A value is computed from the parent or from the element's other values.</summary>
+    public bool ContextBound;
+
     /// <summary>Every declaration as written, kept when one is flow-relative and so depends on the element's writing mode.</summary>
     public List<KeyValuePair<string, string>>? Written;
 }
@@ -620,8 +623,10 @@ internal sealed partial class AnimationController
         int pc = Properties.Count;
         var values = new ComputedValues[count];
         var declared = new bool[count * pc];
+        inst.ContextBound = false;
         for (int b = 0; b < count; b++)
         {
+            inst.ContextBound |= frames[b].ContextBound;
             if (frames[b].Written is { } written)
             {
                 var declaration = new StyleDeclaration();

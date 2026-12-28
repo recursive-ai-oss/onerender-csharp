@@ -691,11 +691,6 @@ public sealed partial class InteractivePage : IDisposable
 
         SettleContainers(ct);
         _generation++;
-        if (_page.Motion is { } motion)
-        {
-            DispatchMotionEvents(motion);
-        }
-
         return InputOutcome.Relaid;
     }
 

@@ -524,7 +524,14 @@ internal sealed partial class AnimationController
 
         if (track.Name[0] != '-')
         {
-            return text; // an SVG property: the drawing computes and interpolates it
+            // An SVG property: the drawing computes and interpolates it.
+            // A script's value arrives as written; a rule's has its computed form already.
+            if (track.Name is not ("fill" or "stroke"))
+            {
+                text = SvgValues.Normalize(track.Name, text, null, 0, default, false);
+            }
+
+            return track.Composites[index] == AnimationComposite.Replace ? text : SvgValues.Add(track.Name, underlying, text);
         }
 
         bool attributes = text.Contains("attr(", StringComparison.OrdinalIgnoreCase);
@@ -584,6 +591,12 @@ internal sealed partial class AnimationController
             if (own.Length == 0 && track.Name[0] == '-' && !node.IsNull && _styles.GetStyle(node).TryGetCustomProperty(track.Name, out string initial))
             {
                 own = initial; // a registered property's initial value
+            }
+
+            if (own.Length == 0 && track.Name[0] != '-' && !node.IsNull)
+            {
+                // Outside a drawing the cascade alone has the element's value.
+                own = SvgValues.Underlying(track.Name, _styles.GetStyle(node).GetValue(track.Name)?.Text);
             }
         }
 

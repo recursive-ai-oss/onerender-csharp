@@ -67,7 +67,10 @@ public sealed partial class InteractivePage
 
         if (s.IsNull || !Properties.TryGet(property.ToLowerInvariant(), out PropertyId id))
         {
-            return null;
+            // An SVG property of an element outside a drawing.
+            return !s.IsNull && pseudo == PseudoElementTarget.None && SvgValues.IsName(property) && motion.TryGetCustomValue(_page.Styled, s.Index, property, out string svg)
+                ? SvgValues.Resolved(property, svg)
+                : null;
         }
 
         if (!motion.AffectsProperty(_page.Styled, s.Index, id))

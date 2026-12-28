@@ -89,6 +89,39 @@ internal static class SvgValues
         return sb.ToString();
     }
 
+    /// <summary>The element's own value as the start of a composed one: the cascaded text in computed form, else the initial value.</summary>
+    public static string Underlying(string name, string? cascaded) =>
+        string.IsNullOrWhiteSpace(cascaded) ? Initial(name) : Normalize(name, cascaded, null, 0, default, false);
+
+    /// <summary>
+    /// Web Animations 1 section 5.4.4: <paramref name="value"/> added to the underlying value, number by number (CSS Values 4 section 3).
+    /// Accumulation is the same for these types. Values that do not add (colours, keywords, lists of other units) replace.
+    /// </summary>
+    public static string Add(string name, string underlying, string value)
+    {
+        if (name is "fill" or "stroke" || !TryPairs(name, underlying, value, out double[] a, out double[] b, out bool[] percent, out int n))
+        {
+            return value;
+        }
+
+        var sb = new StringBuilder(n * 8);
+        for (int i = 0; i < n; i++)
+        {
+            if (i > 0)
+            {
+                sb.Append(' ');
+            }
+
+            sb.Append((a[i] + b[i]).ToString("0.#####", CultureInfo.InvariantCulture));
+            if (percent[i])
+            {
+                sb.Append('%');
+            }
+        }
+
+        return sb.ToString();
+    }
+
     /// <summary>The value as <c>getComputedStyle</c> writes it: lengths with their unit (CSSOM section 9).</summary>
     public static string Resolved(string name, string value)
     {

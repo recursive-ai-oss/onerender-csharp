@@ -160,11 +160,6 @@ public sealed partial class InteractivePage
             outcome |= ImageAvailable(cancellationToken);
         }
 
-        if (_page.Motion is { } motion)
-        {
-            DispatchMotionEvents(motion);
-        }
-
         _holdSnapEvents = true;
         try
         {

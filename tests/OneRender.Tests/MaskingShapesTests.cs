@@ -214,4 +214,14 @@ public class MaskingShapesTests
 
         Assert.True(IsRed(img, 20, 20));
     }
+
+    [Theory]
+    [InlineData("<div style='width:40px;height:40px;background:red'></div>")]
+    [InlineData("<div style='float:left;width:40px;height:40px;background:red'></div>")]
+    public void TheOpacityOfAnInlineCoversItsBlocksAndFloats(string child)
+    {
+        RgbaImage img = Render("<span style='opacity:0'>" + child + "</span>");
+
+        Assert.True(IsWhite(img, 20, 20));
+    }
 }

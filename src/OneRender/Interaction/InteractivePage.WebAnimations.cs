@@ -735,7 +735,13 @@ public sealed partial class InteractivePage
                         continue;
                     }
 
-                    var k = new AnimationKeyframe { Offset = frame.Offset, ComputedOffset = frame.Offset, Easing = frame.TimingFunction };
+                    // CSS Animations 2 section 4: the easing in its serialized form.
+                    var k = new AnimationKeyframe
+                    {
+                        Offset = frame.Offset,
+                        ComputedOffset = frame.Offset,
+                        Easing = StyleComputer.ParseEasing(frame.TimingFunction)?.Text ?? frame.TimingFunction,
+                    };
                     foreach (KeyframeValue v in frame.Values)
                     {
                         k.Set(v.Property, v.Value);
@@ -749,14 +755,14 @@ public sealed partial class InteractivePage
             {
                 if (t.CustomName is not null)
                 {
-                    result.Add(new AnimationKeyframe { Offset = 0, ComputedOffset = 0, Easing = t.Easing.Text }.Set(t.CustomName, t.CustomFrom));
-                    result.Add(new AnimationKeyframe { Offset = 1, ComputedOffset = 1 }.Set(t.CustomName, t.CustomTo));
+                    result.Add(new AnimationKeyframe { Offset = 0, ComputedOffset = 0, Easing = "linear" }.Set(t.CustomName, t.CustomFrom));
+                    result.Add(new AnimationKeyframe { Offset = 1, ComputedOffset = 1, Easing = "linear" }.Set(t.CustomName, t.CustomTo));
                     break;
                 }
 
                 string name = Properties.NameOf(t.Property);
-                result.Add(new AnimationKeyframe { Offset = 0, ComputedOffset = 0, Easing = t.Easing.Text }.Set(name, ComputedValueText.Get(name, in t.From) ?? string.Empty));
-                result.Add(new AnimationKeyframe { Offset = 1, ComputedOffset = 1 }.Set(name, ComputedValueText.Get(name, in t.To) ?? string.Empty));
+                result.Add(new AnimationKeyframe { Offset = 0, ComputedOffset = 0, Easing = "linear" }.Set(name, ComputedValueText.Get(name, in t.From) ?? string.Empty));
+                result.Add(new AnimationKeyframe { Offset = 1, ComputedOffset = 1, Easing = "linear" }.Set(name, ComputedValueText.Get(name, in t.To) ?? string.Empty));
                 break;
             }
         }
