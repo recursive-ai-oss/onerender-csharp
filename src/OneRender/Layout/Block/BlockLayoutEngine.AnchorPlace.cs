@@ -50,7 +50,12 @@ public sealed partial class BlockLayoutEngine
         _anRefAxes = 0;
         _anDefaultMissing = false;
         _anScrollX = _anScrollY = 0;
+        _anShiftX = _anShiftY = 0;
         _anScrolls = false;
+        _anAnchoredEdges = 0;
+        int anchoredNode = AnchorScrollState is null ? -1 : _boxes.NodeIndexOf(box);
+        _anRemembered = anchoredNode < 0 ? null : AnchorScrollState!.RememberedScroll.Of(anchoredNode, _boxes.Styled.GenerationOf(anchoredNode));
+        _anRemembered?.Begin(_anOption, _anRecalculate);
         _anEnv ??= new AnchorEvalEnv(this);
         Array.Clear(_anInsetSet);
         _anShrinkX = _anShrinkY = _anZeroX = _anZeroY = false;
@@ -95,6 +100,7 @@ public sealed partial class BlockLayoutEngine
             _anCbW = cbw;
             _anCbH = cbh;
             _anAreaActive = true;
+            _anAnchoredEdges = (y0 >= 1 ? 1 : 0) | (x1 <= 1 ? 2 : 0) | (y1 <= 1 ? 4 : 0) | (x0 >= 1 ? 8 : 0);
             _anZeroX = _anZeroY = true;
         }
 
@@ -209,6 +215,11 @@ public sealed partial class BlockLayoutEngine
 
     private void AnchorAdjustInsets(ref double left, ref double right, ref double top, ref double bottom, ref double mlv, ref double mrv, ref double mtv, ref double mbv)
     {
+        for (int side = 0; side < 4; side++)
+        {
+            _anAnchoredEdges |= _anInsetSet[side] ? 1 << side : 0;
+        }
+
         if (_anInsetSet[0])
         {
             top = _anInset[0];
@@ -501,6 +512,7 @@ public sealed partial class BlockLayoutEngine
         bool fit;
         if (n == 0)
         {
+            _anOption = -1;
             ResolveCore(e, in c.Values, an, NoTactics);
             fit = Fits();
         }
@@ -537,6 +549,14 @@ public sealed partial class BlockLayoutEngine
 
         int used = last;
         bool fit = recorded && RunOption(e, c, an, last, keepIfFit: true);
+        if (recorded && !fit)
+        {
+            // It no longer fits where it was anchored: it comes first again, anchored where its anchors show now.
+            _anRecalculate = true;
+            fit = RunOption(e, c, an, last, keepIfFit: true);
+            _anRecalculate = false;
+        }
+
         if (!fit && an.TryOrder == 0)
         {
             for (int i = -1; i < n && !fit; i++)
@@ -550,8 +570,10 @@ public sealed partial class BlockLayoutEngine
 
             if (!fit)
             {
-                // Nothing avoids the overflow.
+                // Nothing avoids the overflow. The box keeps its option and is anchored afresh, at where its anchors show now.
+                _anRecalculate = true;
                 RunOption(e, c, an, last, keepIfFit: true, always: true);
+                _anRecalculate = false;
             }
         }
         else if (!fit)
@@ -586,7 +608,9 @@ public sealed partial class BlockLayoutEngine
 
             fit = best != -1 || fits[0];
             used = fit ? best : last;
+            _anRecalculate = !fit;
             RunOption(e, c, an, used, keepIfFit: true, always: true);
+            _anRecalculate = false;
         }
 
         if (choice is not null)
@@ -618,10 +642,54 @@ public sealed partial class BlockLayoutEngine
         _anImNegative = false;
     }
 
+    // §6.5: whether the box overflows is asked after its default scroll shift.
     private bool Fits()
     {
         const double eps = 0.01;
-        return !_anImNegative && _anFitL >= _anImL - eps && _anFitR <= _anImR + eps && _anFitT >= _anImT - eps && _anFitB <= _anImB + eps;
+        double l = _anFitL, t = _anFitT, r = _anFitR, b = _anFitB;
+        double iml = _anImL, imt = _anImT, imr = _anImR, imb = _anImB;
+        if (_anDefault >= 0 && (_anShiftX != 0 || _anShiftY != 0))
+        {
+            int axes = CompensatedAxes();
+            double sx = 0, sy = 0, sr = 0, sb = 0;
+            ShiftByPageDistance((axes & 1) != 0 ? _anShiftX : 0, (axes & 2) != 0 ? _anShiftY : 0, ref sx, ref sy, ref sr, ref sb);
+            l += sx;
+            r += sx;
+            t += sy;
+            b += sy;
+
+            // The block's edges that the anchor gave (a position area's lines at the anchor, anchor() insets) move with it;
+            // the containing block's own edges stay.
+            iml += (_anAnchoredEdges & 8) != 0 ? sx : 0;
+            imr += (_anAnchoredEdges & 2) != 0 ? sx : 0;
+            imt += (_anAnchoredEdges & 1) != 0 ? sy : 0;
+            imb += (_anAnchoredEdges & 4) != 0 ? sy : 0;
+        }
+
+        return !_anImNegative && l >= iml - eps && r <= imr + eps && t >= imt - eps && b <= imb + eps;
+    }
+
+    // §3.3: the page axes (bit 0 horizontal, bit 1 vertical) in which the box follows its default anchor's scrolling: those where it is
+    // aligned to that anchor (a position-area, anchor-center) or an inset refers to something that scrolls with it.
+    private int CompensatedAxes()
+    {
+        int axes = _anRefAxes;
+        if (_anAreaActive)
+        {
+            axes |= 3;
+        }
+
+        if (_anModeX == 2)
+        {
+            axes |= 1 << PageAxisOfFrameAxis(_anFrame, 0);
+        }
+
+        if (_anModeY == 2)
+        {
+            axes |= 1 << PageAxisOfFrameAxis(_anFrame, 1);
+        }
+
+        return axes;
     }
 
     /// <summary>Lays the box out with one position option; an option that does not fit is undone when <paramref name="keepIfFit"/> is set (or always, when not).</summary>
@@ -633,6 +701,7 @@ public sealed partial class BlockLayoutEngine
             return false;
         }
 
+        _anOption = option;
         int frag = _abs[e].Frag;
         FragmentMark mark = _out.Mark(new Fragment(_out, frag));
         int absMark = _absCount;
@@ -1073,26 +1142,10 @@ public sealed partial class BlockLayoutEngine
             hidden = true;
         }
 
-        // §3.5 default scroll shift: the box follows its default anchor's scrolling in an axis when it is aligned to that anchor in the axis
-        // (a position-area, anchor-center) or one of its insets there is an anchor() on it.
+        // §3.3 default scroll shift.
         if (_anDefault >= 0)
         {
-            int axes = _anRefAxes;
-            if (_anAreaActive)
-            {
-                axes |= 3;
-            }
-
-            if (_anModeX == 2)
-            {
-                axes |= 1 << PageAxisOfFrameAxis(_anFrame, 0);
-            }
-
-            if (_anModeY == 2)
-            {
-                axes |= 1 << PageAxisOfFrameAxis(_anFrame, 1);
-            }
-
+            int axes = CompensatedAxes();
             if (axes != 0 || _anScrolls)
             {
                 _out.SetScrollShift(_abs[e].Frag, _anDefault, axes, _anScrollX, _anScrollY);

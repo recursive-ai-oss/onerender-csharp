@@ -2744,6 +2744,21 @@ public sealed partial class HitTester
         dy = _stickyTotalY;
     }
 
+    /// <summary>How far sticky positioning and default scroll shifts (CSS Anchor Positioning 1 §3.3) currently carry a fragment from where layout put it.</summary>
+    internal void ShiftOf(int fragment, out double dx, out double dy)
+    {
+        StickyShiftOf(fragment, out dx, out dy);
+        for (int f = fragment; f >= 0 && _tree.AnyScrollShift; f = _tree.ParentOf(f))
+        {
+            if ((_flags[f] & FlagAnchorShift) != 0)
+            {
+                AnchorShift(f, out double ax, out double ay);
+                dx += ax;
+                dy += ay;
+            }
+        }
+    }
+
     private void StickyShift(int a, int k, int count, double bx, double by, out double dx, out double dy)
     {
         dx = dy = 0;

@@ -653,7 +653,7 @@ public sealed partial class LayoutQueries
         }
 
         Rect r = _hits.AbsoluteBox(f.Index);
-        _hits.StickyShiftOf(f.Index, out double sdx, out double sdy);
+        _hits.ShiftOf(f.Index, out double sdx, out double sdy);
         double v = (vertical ? r.Y + sdy : r.X + sdx);
         Node parent = OffsetParent(element);
         // CSSOM View offsetLeft: a null or body offsetParent leaves the value relative to the initial containing block origin.
@@ -663,7 +663,7 @@ public sealed partial class LayoutQueries
             if (!pf.IsNull)
             {
                 Rect pr = _hits.AbsoluteBox(pf.Index);
-                _hits.StickyShiftOf(pf.Index, out double pdx, out double pdy);
+                _hits.ShiftOf(pf.Index, out double pdx, out double pdy);
                 v -= vertical ? pr.Y + pdy + pf.Border.Top : pr.X + pdx + pf.Border.Left;
             }
         }

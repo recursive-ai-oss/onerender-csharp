@@ -94,6 +94,7 @@ public sealed partial class InteractivePage
         // The documents in iframe, object and embed elements run their animations on the same clock.
         own |= SyncAnchorScroll(cancellationToken);
         _page.Scroll.PositionChoices.Record(_page.Boxes);
+        _page.Scroll.RememberedScroll.Record(_page.Boxes);
         RememberSizes();
         InputOutcome frames = AdvanceFrames(nowMs, cancellationToken);
         LastAdvanceMovedBoxes = _motionMoved || !ReferenceEquals(fragments, _page.Fragments) || laidOut != _page.Fragments.Version
