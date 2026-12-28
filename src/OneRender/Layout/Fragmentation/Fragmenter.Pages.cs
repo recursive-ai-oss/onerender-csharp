@@ -62,7 +62,8 @@ internal sealed partial class Fragmenter
         _ufBN = 0;
         ReadOnlySpan<double> sizes = [pageHeight];
         var input = new PlanInput { Frag = _pageRoot, ColW = contentWidth };
-        while (true)
+        // Each round collects the whole document again, so the rounds are bounded; a container pushed whole counts as one too.
+        for (int round = 0; round < MaxUnfolds; round++)
         {
             _pageCt.ThrowIfCancellationRequested();
             CollectPages();
@@ -72,6 +73,8 @@ internal sealed partial class Fragmenter
                 return true;
             }
         }
+
+        return true;
     }
 
     private int _pageRoot;
